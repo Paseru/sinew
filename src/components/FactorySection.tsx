@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/ipc";
 import { useT } from "../lib/i18n";
-import { MODELS } from "../lib/models";
+import { MODELS, modelRefFromId } from "../lib/models";
 import { clampIdle, IDLE_MAX, IDLE_MIN, type FactoryEcosystem, type FactoryPolicy, type FactorySettings } from "../lib/factory";
 import "../styles/factory.css";
 
@@ -10,12 +10,14 @@ const STEPS = ["spec", "implement", "review"] as const;
 
 function ModelSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const t = useT().sections.factoryPage;
-  const options = MODELS.map((m) => `${m.provider}/${m.value}`);
+  // Prime takes `provider/name`; MODELS values are `provider:name` ids.
+  const selector = (id: string) => { const ref = modelRefFromId(id); return `${ref.provider}/${ref.name}`; };
+  const options = MODELS.map((m) => selector(m.value));
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">{t.defaultModel}</option>
       {value && !options.includes(value) && <option value={value}>{value}</option>}
-      {MODELS.map((m) => <option key={`${m.provider}/${m.value}`} value={`${m.provider}/${m.value}`}>{m.label}</option>)}
+      {MODELS.map((m) => <option key={m.value} value={selector(m.value)}>{m.label}</option>)}
     </select>
   );
 }
