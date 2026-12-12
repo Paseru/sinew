@@ -5,7 +5,7 @@
 - Plateformes : macOS, Windows et Linux.
 - RLM Prime est expérimental et disponible sur macOS, Windows et Linux. Sous Windows, son outil bash() demande Git for Windows. Il utilise un Python persistant et un worktree Git ; un dépôt avec au moins un commit est requis. Un worktree n’est pas un bac à sable de sécurité.
 - Les modèles nécessitent vos accès fournisseur ; les requêtes et le contexte utile sont envoyés aux services configurés.
-- Version 0.6.3 : Réglages > Usage et quotas. Quotas réels des fenêtres de 5 heures et de la semaine pour Claude Pro/Max et ChatGPT, lus chez le fournisseur, avec projection et consommation locale. Flux de tokens, coût, carte jour × heure et répartition par modèle. Bulle d’usage persistante. Prix API publics par modèle (entrée, sortie, cache) ; le montant facturé par OpenRouter est affiché à part ; avec un abonnement, la valeur au prix API n’est pas une dépense réelle. Duel chat classique contre RLM sur les tâches d’agent. Benchmark v2 (9 cas vérifiés).
+- Version 0.6.5 : le chat RLM enregistre ses tokens (entrée, sortie, cache lu, cache écrit) dans Réglages > Usage et quotas et dans Performance ; seule la session principale est comptée. Le chat classique ChatGPT envoie une clé de cache stable par conversation. En-tête allégé : avatar du compte en haut à droite, Remote dans Réglages > Remote. TypeSafe retiré. Version 0.6.4 : aperçu Factory (/factory dans un chat RLM : spécification, tests d’acceptation, implémentation et revue sur un worktree séparé).
 
 ## Page unique
 
@@ -15,7 +15,7 @@
 - [Outils, skills et MCP](https://claakecode-web.vercel.app/#outils)
 - [RLM Prime et limites](https://claakecode-web.vercel.app/#rlm)
 - [Leçons et mesures](https://claakecode-web.vercel.app/#apprentissage)
-- [Version 0.6.3 : usage, quotas et prix réels des tokens](https://claakecode-web.vercel.app/#version)
+- [Version 0.6.5 : tokens du chat RLM, cache ChatGPT et en-tête allégé](https://claakecode-web.vercel.app/#version)
 - [Questions fréquentes](https://claakecode-web.vercel.app/#faq)
 - [Téléchargements](https://claakecode-web.vercel.app/#telecharger)
 
