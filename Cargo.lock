@@ -448,6 +448,7 @@ dependencies = [
  "claakecode-anthropic",
  "claakecode-app",
  "claakecode-core",
+ "claakecode-factory",
  "claakecode-google",
  "claakecode-kimi",
  "claakecode-mistral",
@@ -512,6 +513,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "claakecode-core",
+ "claakecode-factory",
  "claakecode-openai",
  "directories",
  "eventsource-stream",
@@ -546,6 +548,21 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "claakecode-factory"
+version = "0.6.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml 0.8.2",
 ]
 
 [[package]]

@@ -399,6 +399,37 @@ pub(super) async fn create_bench_rlm_session(
     }
 }
 
+/// One factory step in a Prime session at `root`: reuses `session` or creates one, selects the
+/// `provider/model`, runs the prompt and returns the session id with the summed usage.
+/// Fails closed: any missing credential, unknown model or Prime error is an `Err`.
+pub(super) async fn factory_prompt(
+    state: &DesktopState, root: &std::path::Path, role: &str, session: Option<String>,
+    model: &str, prompt: &str, idle: u64,
+) -> std::result::Result<(String, serde_json::Value), String> {
+    let (provider, name) = model.split_once('/').filter(|(p, n)| !p.is_empty() && !n.is_empty())
+        .ok_or_else(|| format!("factory model `{model}` must be `provider/model`"))?;
+    let model = ModelInput { provider: provider.to_string(), name: name.to_string(), use_1m_context: None };
+    let (socket, credentials) = {
+        let mut runtime = state.rlm.lock().await;
+        ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?
+    };
+    let session_id = match session {
+        Some(id) => id,
+        None => {
+            let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            prime::create_session(&socket, root, &format!("factory-{role}-{tag:x}"), None)
+                .await.map_err(error_to_string)?
+        }
+    };
+    apply_model(state, &socket, &session_id, &model, None, &credentials).await?;
+    let mut totals = claakecode_app::UsageTotals::default();
+    let started = std::time::Instant::now();
+    prime::run_prompt(&socket, &session_id, prompt, Duration::from_secs(idle), |event| {
+        if let AgentEvent::TokenUsage { usage, .. } = &event { totals.add(usage); }
+    }).await.map_err(error_to_string)?;
+    Ok((session_id, totals.to_json(started.elapsed())))
+}
+
 #[tauri::command]
 pub(super) async fn create_rlm_conversation(
     state: State<'_, DesktopState>,

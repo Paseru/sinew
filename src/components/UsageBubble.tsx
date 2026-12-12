@@ -35,7 +35,7 @@ function Row({ w, now }: { w: QuotaWindow; now: number }) {
   </li>;
 }
 
-/** Persistent usage orb in the workspace corner; click opens Settings → Usage. */
+/** Title bar quota indicator; click opens Settings → Usage. */
 export function UsageBubble({ onOpen }: { onOpen: () => void }) {
   const prefs = useUsagePrefs();
   return prefs.bubble ? <Bubble onOpen={onOpen} /> : null;
@@ -54,8 +54,8 @@ function Bubble({ onOpen }: { onOpen: () => void }) {
   const main = five ?? week;
   const level = main ? tone(main.usedPercent, prefs.warnAt) : "idle";
   const eta = main ? exhaustionAt(main, now) : null;
-  const label = main ? `${Math.round(main.usedPercent)}` : today ? compact(today.tokens) : "–";
-  return <div className="usage-bubble" data-corner={prefs.corner} data-tone={level}>
+  const label = main ? `${Math.round(main.usedPercent)}` : "–";
+  return <div className="usage-bubble" data-tone={level}>
     <button type="button" className="usage-bubble__orb" onClick={onOpen}
       aria-label={main ? t.bubbleAria(PROVIDER_LABEL[focus!.provider], Math.round(main.usedPercent)) : t.bubbleAriaIdle}>
       <Rings five={five} week={week} label={label} />

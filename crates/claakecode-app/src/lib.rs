@@ -7,6 +7,7 @@ pub mod database;
 pub mod database_tool;
 pub mod edit;
 pub mod glob;
+pub mod factory_host;
 pub mod grep;
 pub mod mgrep;
 pub mod image;
@@ -63,6 +64,7 @@ pub use database_tool::{
 };
 pub use edit::EditFileTool;
 pub use glob::GlobTool;
+pub use factory_host::{SandboxRunner, UsageTotals};
 pub use grep::GrepTool;
 pub use image::CreateImageTool;
 pub use mcp::{

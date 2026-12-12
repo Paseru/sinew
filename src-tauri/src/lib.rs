@@ -152,6 +152,8 @@ mod prod;
 mod providers;
 mod redact;
 mod remote;
+mod factory;
+mod factory_git;
 mod rlm;
 mod state;
 mod stats;
@@ -543,6 +545,18 @@ pub fn run() {
             conversations::save_skill_settings,
             turns::check_rewrite_workspace_restore,
             turns::send_message,
+            factory::factory_start,
+            factory::factory_approve,
+            factory::factory_amend,
+            factory::factory_abort,
+            factory::factory_status,
+            factory::factory_list,
+            factory::factory_get_settings,
+            factory::factory_set_settings,
+            factory::factory_policy,
+            factory::factory_init_policy,
+            factory::factory_approve_policy,
+            factory::factory_revoke_policy,
             rlm::create_rlm_conversation,
             rlm::send_rlm_message,
             rlm::stop_rlm_turn,

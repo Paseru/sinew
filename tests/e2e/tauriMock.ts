@@ -102,6 +102,7 @@ export function installTauriMock(options: MockOptions) {
   // Ticket threads by id, shared by the owner and admin views.
   const ticketMessages: Record<string, any[]> = {};
   let statsCleared = false;
+  let factoryRuns: unknown[] = [];
   let prices: any[] = [];
   let claakyOn = true;
   let stopRequested = false;
@@ -316,7 +317,18 @@ export function installTauriMock(options: MockOptions) {
     clear_model_stats: () => { statsCleared = true; return null; },
     get_active_benchmark_runs: () => [],
     get_bench_runs: () => [],
+    factory_list: () => factoryRuns,
+    factory_start: (input: { workspace: string; mode: "feature" | "bug"; intent: string }) => {
+      const run = { id: "run-1", workspace: input.workspace, mode: input.mode, intent: input.intent, state: "AwaitingPolicyApproval", activity: "", attempt: 0, reviewRounds: 0, artifact: "version = 1", question: "", error: "", verdict: "", branch: "factory/run-1", worktree: "", proof: "", policySha256: "abc" };
+      factoryRuns = [run];
+      return run;
+    },
+    factory_get_settings: () => ({ spec: "", implement: "", review: "", idleSeconds: 600 }),
+    factory_set_settings: (input: { settings: unknown }) => input.settings,
+    factory_policy: () => ({ exists: false, approved: false, sha256: "", content: "", error: "" }),
     get_subscription_quotas: () => [],
+    get_model_usage_series: (input: { input: { buckets: { startAtMs: number; endAtMs: number }[] } }) =>
+      input.input.buckets.map((b, i) => ({ ...b, turns: i % 3, promptTokens: (i % 5) * 4000, cacheReadTokens: (i % 5) * 2500, cacheCreationTokens: 0, outputTokens: (i % 4) * 600, estimatedCost: (i % 5) * 0.02, billedUsd: 0 })),
     // Desktop companion settings (Settings > Claaky): the backend always returns a full object.
     companion_get_settings: () => ({
       shortcut: "Control+Alt+Space", defaultMode: "ask", allowedModels: [], defaultModel: null, launchAtLogin: false,

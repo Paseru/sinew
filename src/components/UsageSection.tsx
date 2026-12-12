@@ -42,7 +42,7 @@ function TokenFlow({ series, period }: { series: ModelUsageBucket[]; period: Per
   const t = useT().sections.usagePage;
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
-  const W = 640, H = 200, n = series.length;
+  const W = 640, H = 150, n = series.length;
   const stacks = series.map((b) => split(b));
   const max = Math.max(1, ...stacks.map(total));
   const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
@@ -78,7 +78,7 @@ function TokenFlow({ series, period }: { series: ModelUsageBucket[]; period: Per
 /** API-value bars per bucket; the billed part (OpenRouter) is drawn inside. */
 function CostBars({ series, period }: { series: ModelUsageBucket[]; period: Period }) {
   const t = useT().sections.usagePage;
-  const W = 640, H = 120, n = series.length, gap = n > 40 ? 1 : 3;
+  const W = 640, H = 90, n = series.length, gap = n > 40 ? 1 : 3;
   const value = (b: ModelUsageBucket) => Math.max(b.estimatedCost ?? 0, b.billedUsd);
   const max = Math.max(0.0001, ...series.map(value));
   const bw = W / n - gap;
@@ -141,8 +141,6 @@ function Prefs({ prefs }: { prefs: UsagePrefs }) {
   return <div className="md-card md-card--wide us-prefs">
     <h3>{t.bubbleTitle}</h3>
     <label className="us-switch"><input type="checkbox" checked={prefs.bubble} onChange={(e) => setUsagePrefs({ bubble: e.target.checked })} /><span>{t.bubbleShow}</span></label>
-    <label>{t.bubbleCorner}<select value={prefs.corner} onChange={(e) => setUsagePrefs({ corner: e.target.value as UsagePrefs["corner"] })}>
-      {(["br", "bl", "tr", "tl"] as const).map((c) => <option key={c} value={c}>{t.corners[c]}</option>)}</select></label>
     <label>{t.bubbleFocus}<select value={prefs.focus} onChange={(e) => setUsagePrefs({ focus: e.target.value as UsagePrefs["focus"] })}>
       <option value="auto">{t.focusAuto}</option><option value="anthropic">Claude</option><option value="openai">ChatGPT / Codex</option></select></label>
     <label>{t.warnAt(prefs.warnAt)}<input type="range" min="50" max="100" step="5" value={prefs.warnAt} onChange={(e) => setUsagePrefs({ warnAt: Number(e.target.value) })} /></label>

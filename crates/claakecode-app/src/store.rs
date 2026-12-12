@@ -1312,6 +1312,18 @@ impl AppStore {
         Ok(())
     }
 
+    pub fn save_factory_run(&self, id: &str, workspace: &str, payload: &str) -> Result<()> {
+        self.connection()?.execute("INSERT INTO factory_runs VALUES (?1,?2,?3) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", params![id,workspace,payload])?;
+        Ok(())
+    }
+
+    pub fn factory_runs(&self, workspace: Option<&str>, id: Option<&str>) -> Result<Vec<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare("SELECT payload FROM factory_runs WHERE (?1 IS NULL OR workspace=?1) AND (?2 IS NULL OR id=?2) ORDER BY rowid DESC")?;
+        let rows = stmt.query_map(params![workspace,id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn load_json_setting<T>(&self, key: &str) -> Result<Option<T>>
     where
         T: DeserializeOwned,
@@ -2209,7 +2221,7 @@ impl AppStore {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap_or(0);
 
-        if version >= 13 {
+        if version >= 14 {
             return Ok(());
         }
 
@@ -2276,7 +2288,8 @@ impl AppStore {
             rewritten integer not null default 0,
             record_json text not null
         ); create index if not exists idx_model_turns_time on model_turns(started_at_ms);")?;
-        conn.pragma_update(None, "user_version", 13)
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS factory_runs(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, payload TEXT NOT NULL);")?;
+        conn.pragma_update(None, "user_version", 14)
             .context("unable to set sqlite schema version")?;
         Ok(())
     }

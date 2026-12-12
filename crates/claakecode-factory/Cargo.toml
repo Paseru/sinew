@@ -1,0 +1,29 @@
+[package]
+name = "claakecode-factory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "claake-factory"
+path = "src/bin/claake-factory.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+quick-xml = "0.42"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["process", "time", "rt-multi-thread", "macros"] }
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
