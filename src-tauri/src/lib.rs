@@ -40,7 +40,7 @@ use claakecode_app::{
     ProdProviderCachedStatus, ProdProviderConnectionState, ProdProviderSettings, PythonTool,
     QuestionTool, ReadTool, SavedConversation, SkillSettings, SkillTool, SubAgentConfig, SubAgentSettings,
     SubAgentTool, TeamRuntime, TeamTool, TerminalPathResolution, ToDoListTool, TodoListState,
-    ToolSettings, ToolSettingsView, TurnCancel, TurnContext, TypeSafeSettings, WebFetchTool,
+    ToolSettings, ToolSettingsView, TurnCancel, TurnContext, WebFetchTool,
     WebSearchTool,
     WorkspaceBootstrap, WorkspaceCopyOperation, WorkspaceDeletedEntry, WorkspaceFileChangeEvent,
     WorkspaceSearchResult, WriteFileTool, MCP_OAUTH_CALLBACK_PATH, MCP_OAUTH_REDIRECT_PORT,
@@ -164,7 +164,6 @@ mod tests;
 mod ticket_events;
 mod ticket_git;
 mod turns;
-mod typesafe;
 mod updater;
 mod voice;
 mod workflow;
@@ -478,9 +477,6 @@ pub fn run() {
             ticket_git::ticket_branch_status,
             ticket_git::ticket_branch_diff,
             ticket_git::ticket_branch_merge,
-            typesafe::typesafe_get_settings,
-            typesafe::typesafe_save_token,
-            typesafe::typesafe_clear_token,
             remote::remote_get_status,
             remote::remote_set_enabled,
             remote::remote_start_pairing,

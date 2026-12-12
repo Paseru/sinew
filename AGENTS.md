@@ -174,7 +174,6 @@ Code map:
 │   │       ├── todo.rs
 │   │       ├── tool_names.rs
 │   │       ├── tool_run.rs
-│   │       ├── typesafe.rs
 │   │       ├── web.rs
 │   │       ├── write.rs
 │   │       └── workspace.rs
@@ -332,7 +331,6 @@ Code map:
 
 │       ├── swarm.rs
 │       ├── terminal.rs
-│       ├── typesafe.rs
 │       ├── tests.rs
 │       ├── turns.rs (system_prompt_for_workspace : base rules CLAAKE.md en premier)
 │       ├── updater.rs
@@ -357,7 +355,6 @@ Code map:
 │   ├── ModelStatsSection.tsx — Settings « Performance » : historique distinct des séries exactes calendaires quotidiennes/mensuelles, filtres et tarifs
 │   ├── MeasuredModelTable.tsx — médianes, débit de tour, erreurs/interruption/réécriture, sous-agents et coût estimé
 │   ├── ModelPricesEditor.tsx — grille de tarifs manuels par million de tokens, validation et estimation
-    │   ├── TypeSafeSettingsSection.tsx
     │   ├── SinewDesignDialog.tsx
     │   ├── SinewMark.tsx
     │   ├── Splitter.tsx

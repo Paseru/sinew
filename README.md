@@ -660,7 +660,6 @@ A single flipped run is within model noise, hence the margin of 2.
 | **Database Sources** | Connection profiles used by the [database tools](#t-db), with read-only and confirmation flags per source |
 | **Embedding** | Pick and configure one of seven embedding providers |
 | **Prod** | Connect deploy platforms (Vercel, Railway, Netlify, Render, Fly, Heroku, Cloudflare, Supabase): install their CLI and log in from a visible terminal, tokens stored locally |
-| **TypeSafe (Jev)** | Store a TypeSafe API key and toggle it per project. The raw key never leaves the Rust side; the UI only sees a masked preview |
 
 <a id="architecture"></a>
 ## 🏗️ Architecture
