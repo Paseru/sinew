@@ -151,6 +151,8 @@ pub enum PrimeEvent {
     TurnStarted,
     /// Cumulative assistant text (Prime sends the whole content on each update).
     AssistantText { text: String },
+    /// Final text of one assistant message, with the tokens Prime measured for that model call.
+    AssistantEnd { text: String, provider: String, model: String, usage: Option<claakecode_core::Usage> },
     ToolStarted { id: String, name: String },
     ToolFinished { id: String, name: String, is_error: bool },
     /// Terminal for the run; `error` carries a bounded message when the turn failed.
@@ -166,6 +168,24 @@ pub struct PrimeEnvelope {
     pub sequence: Option<u64>,
     pub replayed: bool,
     pub event: PrimeEvent,
+}
+
+/// Prime normalises every provider like Anthropic: `input` excludes cache reads and writes,
+/// `totalTokens` covers the whole prompt plus output.
+fn prime_usage(usage: &Value) -> Option<claakecode_core::Usage> {
+    let n = |key: &str| usage[key].as_u64().map(|v| u32::try_from(v).unwrap_or(u32::MAX));
+    let (input, output) = (n("input")?, n("output")?);
+    let (cache_read, cache_write) = (n("cacheRead").unwrap_or(0), n("cacheWrite").unwrap_or(0));
+    let total = n("totalTokens")
+        .unwrap_or_else(|| input.saturating_add(output).saturating_add(cache_read).saturating_add(cache_write));
+    Some(claakecode_core::Usage {
+        input_tokens: input,
+        output_tokens: output,
+        total_tokens: total,
+        cache_read_tokens: cache_read,
+        cache_creation_tokens: cache_write,
+        ..Default::default()
+    })
 }
 
 fn assistant_text(message: &Value) -> Option<String> {
@@ -185,10 +205,22 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
     let str_of = |key: &str| event[key].as_str().unwrap_or_default().to_string();
     let mapped = match kind {
         "agent_start" => PrimeEvent::TurnStarted,
-        "message_update" | "message_end" => match assistant_text(&event["message"]) {
+        "message_update" => match assistant_text(&event["message"]) {
             Some(text) => PrimeEvent::AssistantText { text },
             None => PrimeEvent::Other(kind.into()),
         },
+        "message_end" => {
+            let message = &event["message"];
+            match assistant_text(message) {
+                Some(text) => PrimeEvent::AssistantEnd {
+                    text,
+                    provider: message["provider"].as_str().unwrap_or_default().to_string(),
+                    model: message["model"].as_str().unwrap_or_default().to_string(),
+                    usage: prime_usage(&message["usage"]),
+                },
+                None => PrimeEvent::Other(kind.into()),
+            }
+        }
         "tool_execution_start" => PrimeEvent::ToolStarted { id: str_of("toolCallId"), name: str_of("toolName") },
         "tool_execution_end" => PrimeEvent::ToolFinished {
             id: str_of("toolCallId"), name: str_of("toolName"),
@@ -268,6 +300,18 @@ impl RlmStream {
         (out, true)
     }
 
+    fn push_text(&mut self, text: String, out: &mut Vec<crate::AgentEvent>) {
+        use crate::AgentEvent as E;
+        if !self.text_open { self.text_open = true; out.push(E::TextStarted); }
+        // A shorter or divergent text means a new assistant message: restart from scratch.
+        let delta = match text.strip_prefix(self.text.as_str()) {
+            Some(rest) => rest.to_string(),
+            None => { out.push(E::TextFinished); out.push(E::TextStarted); text.clone() }
+        };
+        if !delta.is_empty() { out.push(E::TextChunk { delta }); }
+        self.text = text;
+    }
+
     pub fn push(&mut self, envelope: PrimeEnvelope) -> Vec<crate::AgentEvent> {
         use crate::AgentEvent as E;
         if let Some(seq) = envelope.sequence {
@@ -277,15 +321,14 @@ impl RlmStream {
         let mut out = Vec::new();
         match envelope.event {
             PrimeEvent::TurnStarted => { self.text.clear(); self.text_open = false; out.push(E::TurnStarted); }
-            PrimeEvent::AssistantText { text } => {
-                if !self.text_open { self.text_open = true; out.push(E::TextStarted); }
-                // A shorter or divergent text means a new assistant message: restart from scratch.
-                let delta = match text.strip_prefix(self.text.as_str()) {
-                    Some(rest) => rest.to_string(),
-                    None => { out.push(E::TextFinished); out.push(E::TextStarted); text.clone() }
-                };
-                if !delta.is_empty() { out.push(E::TextChunk { delta }); }
-                self.text = text;
+            PrimeEvent::AssistantText { text } => self.push_text(text, &mut out),
+            PrimeEvent::AssistantEnd { text, provider, model, usage } => {
+                self.push_text(text, &mut out);
+                // Prime owns the RLM context window, so the window fields stay unknown (0).
+                if let Some(usage) = usage {
+                    out.push(E::TokenUsage { provider, model, context_window: 0, preferred_window: 0,
+                        max_output_tokens: 0, usage });
+                }
             }
             PrimeEvent::ToolStarted { id, name } => {
                 if self.text_open { self.text_open = false; out.push(E::TextFinished); }
@@ -1230,6 +1273,23 @@ mod tests {
             PrimeEvent::Other("message_end".into()));
         let end = json!({"type":"agent_end","messages":[{"role":"assistant","stopReason":"stop"}]});
         assert_eq!(map_session_event(&session_event(end)).unwrap().event, PrimeEvent::TurnEnded { error: None });
+    }
+    #[test]
+    fn message_end_carries_prime_usage_into_token_usage() {
+        use crate::AgentEvent as E;
+        let reply = json!({"role":"assistant","provider":"openai-codex","model":"gpt-6.3-astra",
+            "content":[{"type":"text","text":"OK"}],
+            "usage":{"input":1200,"output":30,"cacheRead":8800,"cacheWrite":0,"totalTokens":10030,"cost":{"total":0}}});
+        let mapped = map_session_event(&session_event(json!({"type":"message_end","message":reply}))).unwrap();
+        let mut stream = RlmStream::default();
+        let events = stream.push(PrimeEnvelope { replayed: false, ..mapped });
+        let usage = events.iter().find_map(|e| match e { E::TokenUsage { usage, model, .. } if model == "gpt-6.3-astra" => Some(*usage), _ => None })
+            .expect("token usage event");
+        assert_eq!((usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.total_tokens), (1200, 30, 8800, 10030));
+        // A message without usage still renders its text and reports nothing.
+        let bare = json!({"role":"assistant","content":[{"type":"text","text":"OK"}]});
+        let mapped = map_session_event(&session_event(json!({"type":"message_end","message":bare}))).unwrap();
+        assert!(!RlmStream::default().push(mapped).iter().any(|e| matches!(e, E::TokenUsage { .. })));
     }
     #[test]
     fn failed_or_aborted_run_is_not_success() {

@@ -588,6 +588,11 @@ async fn ensure_observer(
                     reply.push_str(delta);
                     if let Some(m) = measurement.as_mut() { m.first_token(); }
                 }
+                AgentEvent::TokenUsage { usage, .. } => {
+                    if let Some(m) = measurement.as_mut() { m.usage(*usage); }
+                    // Prime manages the RLM context, so the chat context meter is not fed from here.
+                    continue;
+                }
                 AgentEvent::ToolStarted { .. } => if let Some(m) = measurement.as_mut() { m.record.tool_calls += 1; },
                 AgentEvent::ToolFinished { is_error: true, .. } => if let Some(m) = measurement.as_mut() { m.record.tool_errors += 1; },
                 AgentEvent::TurnFinished { .. } | AgentEvent::Interrupted | AgentEvent::Error { .. } => {

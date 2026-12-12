@@ -416,9 +416,7 @@ fn build_responses_request<'a>(
         instructions: response_instructions(request, is_oauth),
         input: to_input_items(transcript, !is_oauth)?,
         tools: request.tools.iter().map(to_wire_tool).collect(),
-        prompt_cache_key: (!is_oauth)
-            .then_some(request.cache_key.as_deref())
-            .flatten(),
+        prompt_cache_key: request.cache_key.as_deref(),
         max_output_tokens: (!is_oauth).then_some(request.output_token_budget(&caps)),
         reasoning: effort_to_reasoning(&request.model.name, request.effective_effort()),
         temperature: request.temperature,
@@ -888,21 +886,24 @@ mod tests {
         )
         .with_system("be helpful")
         .with_cache_key("conversation-1");
-        let body = build_responses_request(
-            &request,
-            &request.transcript,
-            false,
-            Some(false),
-            Some(true),
-        )
-        .expect("body should serialize");
-        let value = serde_json::to_value(&body).expect("body should be json");
+        for is_oauth in [false, true] {
+            let body = build_responses_request(
+                &request,
+                &request.transcript,
+                is_oauth,
+                Some(false),
+                Some(true),
+            )
+            .expect("body should serialize");
+            let value = serde_json::to_value(&body).expect("body should be json");
 
-        assert!(value.as_object().unwrap().get("type").is_none());
-        assert_eq!(value["store"], false);
-        assert_eq!(value["stream"], true);
-        assert_eq!(value["prompt_cache_key"], "conversation-1");
-        assert_eq!(value["input"].as_array().unwrap().len(), 1);
+            assert!(value.as_object().unwrap().get("type").is_none());
+            assert_eq!(value["store"], false);
+            assert_eq!(value["stream"], true);
+            // ChatGPT subscriptions need the key too, or every turn re-reads the whole context.
+            assert_eq!(value["prompt_cache_key"], "conversation-1");
+            assert_eq!(value["input"].as_array().unwrap().len(), 1);
+        }
     }
 
     #[test]
