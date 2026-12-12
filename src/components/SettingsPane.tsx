@@ -28,7 +28,6 @@ import { ClaakeCodeMark } from "./ClaakeCodeMark";
 import { LanguagePicker } from "./LanguagePicker";
 import { DatabaseSection } from "./DatabaseSettingsSection";
 import { ProdSection } from "./ProdSettingsSection";
-import { TypeSafeSection } from "./TypeSafeSettingsSection";
 import { ClaakySettingsSection } from "./claaky/ClaakySettingsSection";
 import { PythonRuntimeSection } from "./PythonRuntimeSection";
 import { IdeHooksSection } from "./IdeHooksSection";
@@ -102,7 +101,6 @@ import type {
   XAiProviderStatus,
   ProdProviderDefinition,
   ProdSettings,
-  TypeSafeSettings,
   SkillSettings,
   SkillRepositoryUpstreamStatus,
   SkillRepositoryUpdateReport,
@@ -144,7 +142,6 @@ type Section =
   | "tools"
   | "database"
   | "prod"
-  | "typesafe"
   | "account"
   | "support"
   | "mcp"
@@ -231,11 +228,7 @@ export function SettingsPane({ workspacePath }: Props) {
   const [prodTokenSavingProviderId, setProdTokenSavingProviderId] = useState<string | null>(null);
   const [prodStatus, setProdStatus] = useState<string | null>(null);
 
-  const [typeSafeSettings, setTypeSafeSettings] = useState<TypeSafeSettings | null>(null);
   const [account, setAccount] = useState<AccountStatus | null>(null);
-  const [typeSafeLoading, setTypeSafeLoading] = useState(false);
-  const [typeSafeSaving, setTypeSafeSaving] = useState(false);
-  const [typeSafeStatus, setTypeSafeStatus] = useState<string | null>(null);
 
   // Embedding
   const _initialEmbeddingSettings = normalizeEmbeddingSettings(EMPTY_EMBEDDING_SETTINGS);
@@ -265,9 +258,6 @@ export function SettingsPane({ workspacePath }: Props) {
   const [providersBusy, setProvidersBusy] = useState(false);
   const [providersMessage, setProvidersMessage] = useState<string | null>(null);
   const [configuredProviders, setConfiguredProviders] = useState<string[]>([]);
-  const [quotaRows, setQuotaRows] = useState<Array<{ provider: string; available: boolean; observation: null | {
-    requestsRemaining: string | null; inputTokensRemaining: string | null; outputTokensRemaining: string | null; observedAt: string;
-  } }>>([]);
 
 
   useEffect(() => {
@@ -819,43 +809,6 @@ export function SettingsPane({ workspacePath }: Props) {
     }
   }, [databaseSettings]);
 
-  const loadTypeSafeSettings = useCallback(async () => {
-    setTypeSafeLoading(true);
-    try {
-      setTypeSafeSettings(await api.typesafeGetSettings());
-    } catch (err) {
-      setTypeSafeStatus(errorMessage(err));
-    } finally {
-      setTypeSafeLoading(false);
-    }
-  }, []);
-
-  const saveTypeSafeToken = useCallback(async (token: string) => {
-    setTypeSafeSaving(true);
-    setTypeSafeStatus(null);
-    try {
-      setTypeSafeSettings(await api.typesafeSaveToken(token));
-      setTypeSafeStatus(messages().settings.pane.apiKeySaved);
-    } catch (err) {
-      setTypeSafeStatus(errorMessage(err));
-    } finally {
-      setTypeSafeSaving(false);
-    }
-  }, []);
-
-  const clearTypeSafeToken = useCallback(async () => {
-    setTypeSafeSaving(true);
-    setTypeSafeStatus(null);
-    try {
-      setTypeSafeSettings(await api.typesafeClearToken());
-      setTypeSafeStatus(messages().settings.pane.apiKeyRemoved);
-    } catch (err) {
-      setTypeSafeStatus(errorMessage(err));
-    } finally {
-      setTypeSafeSaving(false);
-    }
-  }, []);
-
   const loadProdSettings = useCallback(
     async (refreshStatus = false) => {
       setProdLoading(true);
@@ -888,15 +841,6 @@ export function SettingsPane({ workspacePath }: Props) {
     },
     [],
   );
-
-  useEffect(() => {
-    void loadTypeSafeSettings();
-  }, [loadTypeSafeSettings]);
-
-  useEffect(() => {
-    if (section !== "typesafe") return;
-    void loadTypeSafeSettings();
-  }, [loadTypeSafeSettings, section]);
 
   useEffect(() => {
     void loadProdSettings(false);
@@ -1151,13 +1095,11 @@ export function SettingsPane({ workspacePath }: Props) {
 
   const loadConfiguredProviders = useCallback(async () => {
     try {
-      const [providers, models, mModels, quota] = await Promise.all([
+      const [providers, models, mModels] = await Promise.all([
         api.listConfiguredModelProviders(),
         api.listOpenRouterModels().catch(() => []),
         api.listMistralModels().catch(() => []),
-        api.getProviderQuotaRemaining().catch(() => []),
       ]);
-      setQuotaRows(quota);
       setConfiguredProviders(providers);
       setOpenRouterModels(models);
       setMistralModels(mModels);
@@ -2333,16 +2275,6 @@ export function SettingsPane({ workspacePath }: Props) {
         <button
           type="button"
           className="settings-pane__nav-item"
-          data-active={section === "typesafe" ? "true" : "false"}
-          onClick={() => setSection("typesafe")}
-        >
-          <Icon icon="solar:bolt-circle-linear" width={15} height={15} className="settings-pane__nav-icon" />
-          <span className="settings-pane__nav-label">{t.settings.nav.typeSafe}</span>
-          <span className="settings-pane__nav-count">{typeSafeLoading ? "·" : typeSafeSettings?.hasToken ? 1 : 0}</span>
-        </button>
-        <button
-          type="button"
-          className="settings-pane__nav-item"
           data-active={section === "mcp" ? "true" : "false"}
           onClick={() => setSection("mcp")}
         >
@@ -2592,7 +2524,6 @@ export function SettingsPane({ workspacePath }: Props) {
             onOpenRouterStatusChange={setOpenRouterStatus}
             onOpenRouterModelsChange={setOpenRouterModels}
             onOpenRouterChanged={handleOpenRouterChanged}
-            quotaRows={quotaRows}
           />
         ) : section === "tools" ? (
           <ToolsSection
@@ -2656,17 +2587,6 @@ export function SettingsPane({ workspacePath }: Props) {
             onClearToken={(providerId) => void clearProdToken(providerId)}
             onRunAction={runProdAction}
             onOpenInstallUrl={openProdInstallUrl}
-          />
-        ) : section === "typesafe" ? (
-          <TypeSafeSection
-            settings={typeSafeSettings}
-            loading={typeSafeLoading}
-            saving={typeSafeSaving}
-            status={typeSafeStatus}
-            workspacePath={workspacePath}
-            onRefresh={() => void loadTypeSafeSettings()}
-            onSave={(token) => void saveTypeSafeToken(token)}
-            onClear={() => void clearTypeSafeToken()}
           />
         ) : section === "mcp" ? (
           <McpSection
@@ -2974,9 +2894,6 @@ type ProvidersSectionProps = {
   onOpenRouterStatusChange: (status: OpenRouterProviderStatus) => void;
   onOpenRouterModelsChange: (models: OpenRouterModel[]) => void;
   onOpenRouterChanged: () => void;
-  quotaRows: Array<{ provider: string; available: boolean; observation: null | {
-    requestsRemaining: string | null; inputTokensRemaining: string | null; outputTokensRemaining: string | null; observedAt: string;
-  } }>;
 };
 
 function ProvidersSection({
@@ -3018,7 +2935,6 @@ function ProvidersSection({
   onOpenRouterStatusChange,
   onOpenRouterModelsChange,
   onOpenRouterChanged,
-  quotaRows,
 }: ProvidersSectionProps) {
   const t = useT();
   return (
@@ -3052,29 +2968,6 @@ function ProvidersSection({
       </header>
 
       <div className="settings-pane__body settings-pane__body--providers">
-        <section className="provider-quota" aria-labelledby="provider-quota-title">
-          <div className="provider-quota__heading">
-            <h2 id="provider-quota-title">{t.settings.providers.quotaTitle}</h2>
-            <p>{t.settings.providers.quotaNote}</p>
-          </div>
-          {quotaRows.length === 0 && <p className="provider-quota__unavailable">{t.settings.providers.noProviders}</p>}
-          {quotaRows.map(({ provider, available, observation }) => (
-            <div className="provider-quota__row" key={provider}>
-              <span>{provider}</span>
-              <span className="provider-quota__unavailable">{available && observation
-                ? t.settings.providers.quotaLine(
-                    provider,
-                    String(observation.requestsRemaining ?? "—"),
-                    String(observation.inputTokensRemaining ?? "—"),
-                    String(observation.outputTokensRemaining ?? "—"),
-                    observation.observedAt
-                      ? new Date(Number(observation.observedAt) * 1000).toLocaleString()
-                      : null,
-                  )
-                : t.settings.providers.quotaUnavailable}</span>
-            </div>
-          ))}
-        </section>
         <ProviderCard
           name="Anthropic"
           icon="simple-icons:anthropic"

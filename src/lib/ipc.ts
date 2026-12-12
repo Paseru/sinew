@@ -78,7 +78,6 @@ import type {
   TerminalSpawnResult,
   ThinkingLevel,
   ToolSettings,
-  TypeSafeSettings,
   UpdateInfo,
   WorkspaceBootstrap,
   WorkspaceDeletedEntry,
@@ -781,17 +780,7 @@ export const api = {
   ticketBranchMerge(workspacePath: string, branch: string) {
     return invoke<TicketBranchStatus>("ticket_branch_merge", { input: { workspacePath, branch } });
   },
-  typesafeGetSettings() {
-    return invoke<TypeSafeSettings>("typesafe_get_settings");
-  },
-  typesafeSaveToken(token: string) {
-    return invoke<TypeSafeSettings>("typesafe_save_token", {
-      input: { token },
-    });
-  },
-  typesafeClearToken() {
-    return invoke<TypeSafeSettings>("typesafe_clear_token");
-  },
+
   prodSaveToken(providerId: string, token: string) {
     return invoke<ProdProviderRuntimeStatus>("prod_save_token", {
       input: { providerId, token },
@@ -830,14 +819,7 @@ export const api = {
       input: { settings },
     });
   },
-  getProviderQuotaRemaining() {
-    return invoke<Array<{ provider: string; available: boolean; observation: null | {
-      requestsRemaining: string | null; requestsLimit: string | null; requestsReset: string | null;
-      inputTokensRemaining: string | null; inputTokensLimit: string | null; inputTokensReset: string | null;
-      outputTokensRemaining: string | null; outputTokensLimit: string | null; outputTokensReset: string | null;
-      observedAt: string;
-    } }>>("get_provider_quota_remaining");
-  },
+
   listConfiguredModelProviders() {
     return invoke<string[]>("list_configured_model_providers");
   },

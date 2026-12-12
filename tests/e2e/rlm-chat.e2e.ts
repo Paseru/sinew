@@ -114,6 +114,32 @@ test('Settings: Factory section shows models and the repository policy', async (
   expect((await calls(browser, 'factory_policy')).length).toBeGreaterThan(0);
 });
 
+test('Settings: Usage page scrolls inside Settings', async ({ app }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /Usage/ }).first().click();
+  const usage = page.locator('section.us');
+  await usage.waitFor();
+  await page.screenshot({ path: '.e2e/shots/usage-top.png' });
+  const box = await usage.evaluate((el: HTMLElement) => ({ overflow: getComputedStyle(el).overflowY, client: el.clientHeight, scroll: el.scrollHeight }));
+  expect(box.overflow).toBe('auto');
+  await usage.evaluate((el: HTMLElement) => el.scrollTo(0, el.scrollHeight));
+  await page.screenshot({ path: '.e2e/shots/usage-bottom.png' });
+});
+
+test('Settings: providers page has no rate-limit block and TypeSafe is gone', async ({ app, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /Fournisseurs/ }).first().click();
+  await page.getByText('Anthropic').first().waitFor();
+  await page.screenshot({ path: '.e2e/shots/providers.png' });
+  await expect(screen.getByText('Limite de débit restante')).not.toBeVisible();
+  expect(await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /TypeSafe/ }).count()).toBe(0);
+});
+
 test('RLM chat: creation failure is shown to the user', async ({ app, browser, screen }) => {
   await openApp(app, { rlmCreateFails: true });
   await expect(screen.getByText('Classic chat')).toBeVisible();

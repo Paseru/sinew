@@ -42,7 +42,7 @@ function TokenFlow({ series, period }: { series: ModelUsageBucket[]; period: Per
   const t = useT().sections.usagePage;
   const [hover, setHover] = useState<number | null>(null);
   const ref = useRef<SVGSVGElement>(null);
-  const W = 640, H = 200, n = series.length;
+  const W = 640, H = 150, n = series.length;
   const stacks = series.map((b) => split(b));
   const max = Math.max(1, ...stacks.map(total));
   const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
@@ -78,7 +78,7 @@ function TokenFlow({ series, period }: { series: ModelUsageBucket[]; period: Per
 /** API-value bars per bucket; the billed part (OpenRouter) is drawn inside. */
 function CostBars({ series, period }: { series: ModelUsageBucket[]; period: Period }) {
   const t = useT().sections.usagePage;
-  const W = 640, H = 120, n = series.length, gap = n > 40 ? 1 : 3;
+  const W = 640, H = 90, n = series.length, gap = n > 40 ? 1 : 3;
   const value = (b: ModelUsageBucket) => Math.max(b.estimatedCost ?? 0, b.billedUsd);
   const max = Math.max(0.0001, ...series.map(value));
   const bw = W / n - gap;

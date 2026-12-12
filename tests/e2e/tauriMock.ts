@@ -327,6 +327,8 @@ export function installTauriMock(options: MockOptions) {
     factory_set_settings: (input: { settings: unknown }) => input.settings,
     factory_policy: () => ({ exists: false, approved: false, sha256: "", content: "", error: "" }),
     get_subscription_quotas: () => [],
+    get_model_usage_series: (input: { input: { buckets: { startAtMs: number; endAtMs: number }[] } }) =>
+      input.input.buckets.map((b, i) => ({ ...b, turns: i % 3, promptTokens: (i % 5) * 4000, cacheReadTokens: (i % 5) * 2500, cacheCreationTokens: 0, outputTokens: (i % 4) * 600, estimatedCost: (i % 5) * 0.02, billedUsd: 0 })),
     // Desktop companion settings (Settings > Claaky): the backend always returns a full object.
     companion_get_settings: () => ({
       shortcut: "Control+Alt+Space", defaultMode: "ask", allowedModels: [], defaultModel: null, launchAtLogin: false,
