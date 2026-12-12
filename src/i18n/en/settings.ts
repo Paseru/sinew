@@ -52,6 +52,7 @@ export const settings = {
     sections: "Settings sections",
     performanceTitle: "Model performance",
     usage: "Usage & quotas",
+    factory: "Factory",
   },
   about: {
     blurb1: "Claake Code is a flexible AI coding harness. You shape it: tweak the description of every tool, turn the ones you don't need off, and the assistant only sees what you keep.",

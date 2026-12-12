@@ -34,6 +34,7 @@ import { PythonRuntimeSection } from "./PythonRuntimeSection";
 import { IdeHooksSection } from "./IdeHooksSection";
 import { ModelStatsSection } from "./ModelStatsSection";
 import { UsageSection } from "./UsageSection";
+import { FactorySection } from "./FactorySection";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { EmbeddingSection } from "./EmbeddingSettingsSection";
 import {
@@ -154,6 +155,7 @@ type Section =
   | "hooks"
   | "modelStats"
   | "usage"
+  | "factory"
   | "claaky"
   | "voice";
 
@@ -2432,6 +2434,21 @@ export function SettingsPane({ workspacePath }: Props) {
         <button
           type="button"
           className="settings-pane__nav-item"
+          data-active={section === "factory" ? "true" : "false"}
+          onClick={() => setSection("factory")}
+        >
+          <Icon
+            icon="solar:factory-linear"
+            width={15}
+            height={15}
+            className="settings-pane__nav-icon"
+          />
+          <span className="settings-pane__nav-label">{t.settings.nav.factory}</span>
+          <span className="settings-pane__nav-count" />
+        </button>
+        <button
+          type="button"
+          className="settings-pane__nav-item"
           data-active={section === "account" ? "true" : "false"}
           onClick={() => setSection("account")}
         >
@@ -2717,6 +2734,8 @@ export function SettingsPane({ workspacePath }: Props) {
           <ModelStatsSection />
         ) : section === "usage" ? (
           <UsageSection />
+        ) : section === "factory" ? (
+          <FactorySection workspacePath={workspacePath} />
         ) : section === "account" ? (
           <AccountSection account={account} onChange={publishAccount} />
         ) : section === "support" ? (

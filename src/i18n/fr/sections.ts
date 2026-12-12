@@ -1,5 +1,21 @@
 /** Settings sections in their own files, and their helpers. */
 export const sections = {
+  factoryPage: {
+    title: "Factory",
+    intro: "Modèles de chaque étape de la factory et politique de qualité du dépôt. Vide = modèle par défaut.",
+    spec: "Modèle de spec", implement: "Modèle d'implémentation", review: "Modèle de relecture (une autre famille est recommandée)",
+    defaultModel: "Modèle par défaut",
+    idle: (s: number) => `Arrêter une session après ${s} s sans événement`,
+    saved: "Enregistré",
+    policyTitle: "Politique du dépôt (.claake/factory.toml)",
+    noWorkspace: "Ouvrez un projet pour gérer sa politique.",
+    ecosystem: "Écosystème",
+    create: "Créer la politique",
+    approved: "Approuvée",
+    notApproved: "Non approuvée",
+    approve: "Valider",
+    revoke: "Révoquer l'approbation",
+  },
   usagePage: {
     title: "Usage & quotas",
     periods: { "24h": "24 h", "7d": "7 jours", "30d": "30 jours", "90d": "90 jours" },

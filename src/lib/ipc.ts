@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CatalogModel } from "./models";
 import type {
+  FactoryEcosystem, FactoryMode, FactoryPolicy, FactoryRun, FactorySettings,
+} from "./factory";
+import type {
   AttachmentInput,
   ActiveTurnReplay,
   ActiveTurnSummary,
@@ -583,6 +586,24 @@ export const api = {
       input: { workspacePath },
     });
   },
+  factoryStart(workspace: string, mode: FactoryMode, intent: string) {
+    return invoke<FactoryRun>("factory_start", { workspace, mode, intent });
+  },
+  factoryApprove(runId: string) { return invoke<FactoryRun>("factory_approve", { runId }); },
+  factoryAmend(runId: string, text: string) { return invoke<FactoryRun>("factory_amend", { runId, text }); },
+  factoryAbort(runId: string) { return invoke<FactoryRun>("factory_abort", { runId }); },
+  factoryStatus(runId: string) { return invoke<FactoryRun>("factory_status", { runId }); },
+  factoryList(workspace: string) { return invoke<FactoryRun[]>("factory_list", { workspace }); },
+  factoryGetSettings() { return invoke<FactorySettings>("factory_get_settings"); },
+  factorySetSettings(settings: FactorySettings) { return invoke<FactorySettings>("factory_set_settings", { settings }); },
+  factoryPolicy(workspace: string) { return invoke<FactoryPolicy>("factory_policy", { workspace }); },
+  factoryInitPolicy(workspace: string, ecosystem: FactoryEcosystem) {
+    return invoke<FactoryPolicy>("factory_init_policy", { workspace, ecosystem });
+  },
+  factoryApprovePolicy(workspace: string, sha256: string) {
+    return invoke<FactoryPolicy>("factory_approve_policy", { workspace, sha256 });
+  },
+  factoryRevokePolicy(workspace: string) { return invoke<FactoryPolicy>("factory_revoke_policy", { workspace }); },
   sendRlmMessage(
     workspacePath: string,
     conversationId: string,

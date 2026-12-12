@@ -190,6 +190,8 @@ type Props = {
     revertWorkspaceChanges?: boolean,
     voice?: boolean,
   ) => Promise<void>;
+  /** Handles a composer command (e.g. /factory) without sending it to the model; true when handled. */
+  onSlashCommand?: (text: string) => Promise<boolean>;
   onCompact: (
     model: ModelRef,
     thinking: ThinkingLevel,
@@ -437,6 +439,7 @@ export function ChatPane({
   history,
   subscribeEvents,
   onSend,
+  onSlashCommand,
   onCompact,
   onModeChange,
   onModelPreferenceChange,
@@ -1859,6 +1862,11 @@ export function ChatPane({
       setSendTick((t) => t + 1);
       return;
     }
+    if (onSlashCommand && (await onSlashCommand(value))) {
+      setText("");
+      setSkillMention(null);
+      return;
+    }
     const rewriteFromHistoryIndex = rewriteState?.historyIndex;
     const rewriteRestoreCheckKey =
       rewriteFromHistoryIndex === undefined
@@ -1922,6 +1930,7 @@ export function ChatPane({
     composerAttachments,
     conversationId,
     editingQueuedPrompt,
+    onSlashCommand,
     history.length,
     history,
     onSend,

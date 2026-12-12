@@ -1,5 +1,21 @@
 /** Settings sections in their own files, and their helpers. */
 export const sections = {
+  factoryPage: {
+    title: "Factory",
+    intro: "Models for each factory step and the quality policy of the repository. Empty means the default model.",
+    spec: "Spec model", implement: "Implementation model", review: "Review model (another family is recommended)",
+    defaultModel: "Default model",
+    idle: (s: number) => `Stop a session after ${s} s without events`,
+    saved: "Saved",
+    policyTitle: "Repository policy (.claake/factory.toml)",
+    noWorkspace: "Open a project to manage its policy.",
+    ecosystem: "Ecosystem",
+    create: "Create policy",
+    approved: "Approved",
+    notApproved: "Not approved",
+    approve: "Approve",
+    revoke: "Revoke approval",
+  },
   usagePage: {
     title: "Usage & quotas",
     periods: { "24h": "24 h", "7d": "7 days", "30d": "30 days", "90d": "90 days" },

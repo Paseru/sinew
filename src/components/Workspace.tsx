@@ -41,6 +41,8 @@ import { RemotePanel } from "./RemotePanel";
 import { SearchPane } from "./SearchPane";
 import { ChatPane, type ExternalDropFeed } from "./chat/ChatPane";
 import { RlmBanner } from "./chat/RlmBanner";
+import { FactoryRuns } from "./chat/FactoryRuns";
+import { handleFactoryText, publishFactoryRun } from "../lib/factory";
 import {
   ChatSurfaceTabs,
   RlmEmptyState,
@@ -1546,6 +1548,25 @@ export function Workspace({
     };
   }, [workspacePath, findFolderTargetAt, refreshFileTree]);
 
+  // /factory commands never reach the model: handled before the optimistic message, title or streaming state.
+  const interceptFactoryCommand = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (conversations.find((c) => c.id === activeConv.id)?.harness !== "rlm") return false;
+      const factory = await handleFactoryText(text, workspacePath, api.factoryStart);
+      if (!factory.handled) return false;
+      if (factory.run) {
+        publishFactoryRun(factory.run);
+        setRlmError(null);
+      } else if (factory.error === "empty") {
+        setRlmError(messages().chat.factory.emptyIntent(factory.mode ?? "feature"));
+      } else {
+        setRlmError(factory.error ?? null);
+      }
+      return true;
+    },
+    [conversations, activeConv.id, workspacePath],
+  );
+
   const sendMessage = useCallback(
     async (
       text: string,
@@ -1562,6 +1583,7 @@ export function Workspace({
     ) => {
       const conversationId = activeConv.id;
       const workspaceAtRequest = workspacePath;
+      if (await interceptFactoryCommand(text)) return;
       const optimisticTitle = titleFromOutgoingUserText(text);
       const shouldUpdateTitleFromUserMessage =
         messageVisibility !== "systemReminder" &&
@@ -1618,6 +1640,7 @@ export function Workspace({
       activeConv.id,
       activeConv.history.length,
       conversations,
+      interceptFactoryCommand,
       applyOptimisticConversationTitle,
       markConversationStreaming,
       markConversationStreamingModel,
@@ -2806,6 +2829,7 @@ export function Workspace({
               activeSurface === "rlm" ? (
                 <>
                   <RlmBanner workspacePath={workspacePath} conversationId={activeConv.id} />
+                  <FactoryRuns workspacePath={workspacePath} />
                   {rlmError && <div className="rlm-error" role="alert">{rlmError}</div>}
                 </>
               ) : null
@@ -2821,6 +2845,7 @@ export function Workspace({
             history={activeConv.history}
             subscribeEvents={subscribeEvents}
             onSend={sendMessage}
+            onSlashCommand={interceptFactoryCommand}
             onCompact={compactConversation}
             onModeChange={changeConversationMode}
             onModelPreferenceChange={changeConversationModelPreference}

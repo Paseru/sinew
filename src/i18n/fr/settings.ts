@@ -53,6 +53,7 @@ export const settings: typeof en = {
     sections: "Sections des réglages",
     performanceTitle: "Performance des modèles",
     usage: "Usage & quotas",
+    factory: "Factory",
   },
   about: {
     blurb1: "Claake Code est un harnais de codage IA flexible. Vous le façonnez : ajustez la description de chaque outil, désactivez ceux dont vous n'avez pas besoin, et l'assistant ne voit que ce que vous gardez.",
