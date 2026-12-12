@@ -549,6 +549,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "claakecode-factory"
+version = "0.6.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml 0.8.2",
+]
+
+[[package]]
 name = "claakecode-google"
 version = "0.6.3"
 dependencies = [
