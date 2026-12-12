@@ -141,8 +141,6 @@ function Prefs({ prefs }: { prefs: UsagePrefs }) {
   return <div className="md-card md-card--wide us-prefs">
     <h3>{t.bubbleTitle}</h3>
     <label className="us-switch"><input type="checkbox" checked={prefs.bubble} onChange={(e) => setUsagePrefs({ bubble: e.target.checked })} /><span>{t.bubbleShow}</span></label>
-    <label>{t.bubbleCorner}<select value={prefs.corner} onChange={(e) => setUsagePrefs({ corner: e.target.value as UsagePrefs["corner"] })}>
-      {(["br", "bl", "tr", "tl"] as const).map((c) => <option key={c} value={c}>{t.corners[c]}</option>)}</select></label>
     <label>{t.bubbleFocus}<select value={prefs.focus} onChange={(e) => setUsagePrefs({ focus: e.target.value as UsagePrefs["focus"] })}>
       <option value="auto">{t.focusAuto}</option><option value="anthropic">Claude</option><option value="openai">ChatGPT / Codex</option></select></label>
     <label>{t.warnAt(prefs.warnAt)}<input type="range" min="50" max="100" step="5" value={prefs.warnAt} onChange={(e) => setUsagePrefs({ warnAt: Number(e.target.value) })} /></label>

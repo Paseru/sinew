@@ -82,7 +82,7 @@ export function SubscriptionQuotas() {
     {!loading && !error && !shown.length && <p className="python-runtime__muted">{t.none}</p>}
     {shown.map((r) => <div key={r.provider} className="md-quotas__provider">
       <h4>{PROVIDER_LABEL[r.provider]}{r.quota?.plan && <small> · {r.quota.plan}</small>}</h4>
-      {r.error ? <p className="python-runtime__error">{t.failed(r.error)}</p>
+      {r.error ? <p className="python-runtime__error">{/invalid_grant|refresh token not found/i.test(r.error) ? t.reconnect(PROVIDER_LABEL[r.provider]) : t.failed(r.error)}</p>
         : !r.quota?.windows.length ? <p className="python-runtime__muted">{t.noWindows}</p>
         : <div className="md-quotas__grid">{r.quota.windows.map((w) => {
           const key = usageKey(r.provider, w);

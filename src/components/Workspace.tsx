@@ -2387,7 +2387,6 @@ export function Workspace({
 
   return (
     <div className="workspace">
-      <UsageBubble onOpen={() => openSettings("usage")} />
       <div
         className="titlebar"
         data-tauri-drag-region
@@ -2461,6 +2460,7 @@ export function Workspace({
             <Icon icon="solar:chart-2-linear" width={14} height={14} />
             {t.ide.workspace.modelsDashboardLabel}
           </button>
+          <UsageBubble onOpen={() => openSettings("usage")} />
           <AccountButton onStatus={onAccountStatus} onOpenAccount={() => openSettings("account")} />
           <button
             className="titlebar__btn"

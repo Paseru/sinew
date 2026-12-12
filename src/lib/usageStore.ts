@@ -7,10 +7,9 @@ export type LocalUsage = { tokens: number; turns: number; apiCost: number };
 export type QuotaSnapshot = { at: number; used: number };
 export type UsagePrefs = {
   bubble: boolean;
-  corner: "br" | "bl" | "tr" | "tl";
   /** Provider shown by the bubble; "auto" = the most used 5-hour window. */
   focus: "auto" | "anthropic" | "openai";
-  /** Percent from which the bubble turns red and pulses. */
+  /** Percent from which the bubble turns red. */
   warnAt: number;
 };
 export type UsageState = {
@@ -27,7 +26,7 @@ const REFRESH_MS = 120_000;
 const HISTORY_KEY = "claakecode:quota-history";
 const PREFS_KEY = "claakecode:usage-prefs";
 const HISTORY_DAYS = 8;
-const DEFAULT_PREFS: UsagePrefs = { bubble: true, corner: "br", focus: "auto", warnAt: 85 };
+const DEFAULT_PREFS: UsagePrefs = { bubble: true, focus: "auto", warnAt: 85 };
 
 const readJson = <T,>(key: string, fallback: T): T => {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) ?? "null") }; } catch { return fallback; }
