@@ -7,6 +7,8 @@ license.workspace = true
 description = "Headless desktop runtime for ClaakeCode"
 
 [dependencies]
+async-trait = { workspace = true }
+claakecode-factory = { path = "../claakecode-factory" }
 claakecode-core = { workspace = true }
 claakecode-openai = { workspace = true }
 

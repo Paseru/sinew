@@ -1,6 +1,6 @@
 # Factory — spécification v0 (juge en Rust, exécution dans Prime)
 
-Statut : à implémenter. Branche : `plan/factory`. Prompt d'implémentation : [`PROMPT.md`](PROMPT.md).
+Statut : v0 implémentée (L0 à L4, voir §14). L5 reste à faire. Branche : `plan/factory`. Prompt d'implémentation : [`PROMPT.md`](PROMPT.md).
 
 ## 1. But
 
@@ -302,3 +302,13 @@ Tests : `cargo test`, sans réseau ni modèle, sauf les tests marqués `#[ignore
 ## 13. Hors périmètre v0
 
 Score de mutation (ajoutable plus tard comme simple `[[guard]]` sur le diff : mutmut, Stryker, cargo-mutants), tests de propriétés, modes refactor et évolution d'architecture, runs parallèles, registre de plusieurs factories, factories qui s'appellent entre elles, préférences du dev, Windows.
+
+## 14. Écarts de l'implémentation v0
+
+- **Pas de trait `Worker` ni de pilote générique dans la crate.** La crate garde ce qui décide : politique, oracle, gardes, `verify()`, et la machine à états pure (`machine.rs`, transitions seulement). L'orchestration des étapes est dans `src-tauri/src/factory.rs`, qui appelle Prime par `rlm::factory_prompt`, car le choix du fournisseur et les identifiants sont dans `src-tauri`. Conséquence : pas de test d'orchestration avec un faux Worker en v0.
+- **Modèles :** Contract utilise le modèle de `spec`. Ordre de choix : `[models]` de la politique, puis Réglages › Factory, puis le modèle du mode Act.
+- **Un seul run actif à la fois dans l'app**, et un seul run non terminé par dépôt.
+- **La politique doit être commitée** avant de lancer un run : le worktree part de `HEAD`, et la politique approuvée doit être celle de `HEAD`.
+- **Stockage :** chaque run est un JSON dans la table `factory_runs` (`id`, `workspace`, `payload`). L'empreinte de politique approuvée est un réglage `factory.policy:<dépôt>`.
+- **Redémarrage :** un run qui était en cours passe en `Escalated` (« interrompu »). Le dev vérifie le worktree, puis répond pour reprendre l'étape.
+- **Réglages › Factory :** modèle par étape (avertissement si la relecture utilise le même fournisseur que l'implémentation), délai d'inactivité d'une session (60 à 3600 s, 600 par défaut), politique du projet ouvert (création d'un modèle python, node ou rust, validation, retrait de l'approbation).

@@ -86,6 +86,34 @@ test('RLM chat: create, isolation banner, streamed reply, same model as classic 
   expect(await calls(browser, 'send_message')).toHaveLength(0);
 });
 
+test('RLM chat: /factory starts a Factory run and never reaches the model', async ({ app, browser, screen }) => {
+  await openApp(app);
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await expect(screen.getByText('RLM · confiance locale')).toBeVisible();
+
+  const composer = browser.locator('textarea').first();
+  await composer.fill('/factory ajouter un export CSV');
+  await composer.press('Enter');
+
+  await expect(screen.getByText('ajouter un export CSV')).toBeVisible();
+  const starts = await calls(browser, 'factory_start');
+  expect(starts).toHaveLength(1);
+  expect(starts[0]).toMatchObject({ mode: 'feature', intent: 'ajouter un export CSV' });
+  expect(await calls(browser, 'send_rlm_message')).toHaveLength(0);
+});
+
+test('Settings: Factory section shows models and the repository policy', async ({ app, browser }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /^\s*Factory\s*$/ }).click();
+  await page.getByText('Modèle de spec').waitFor();
+  await page.getByText('Politique du dépôt (.claake/factory.toml)').waitFor();
+  expect((await calls(browser, 'factory_get_settings')).length).toBeGreaterThan(0);
+  expect((await calls(browser, 'factory_policy')).length).toBeGreaterThan(0);
+});
+
 test('RLM chat: creation failure is shown to the user', async ({ app, browser, screen }) => {
   await openApp(app, { rlmCreateFails: true });
   await expect(screen.getByText('Classic chat')).toBeVisible();

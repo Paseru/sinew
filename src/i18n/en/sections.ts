@@ -5,6 +5,7 @@ export const sections = {
     intro: "Models for each factory step and the quality policy of the repository. Empty means the default model.",
     spec: "Spec model", implement: "Implementation model", review: "Review model (another family is recommended)",
     defaultModel: "Default model",
+    sameFamily: "Review uses the same provider as implementation.",
     idle: (s: number) => `Stop a session after ${s} s without events`,
     saved: "Saved",
     policyTitle: "Repository policy (.claake/factory.toml)",

@@ -58,6 +58,9 @@ export function FactorySection({ workspacePath }: { workspacePath: string }) {
           {STEPS.map((step) => (
             <label key={step}>{t[step]}<ModelSelect value={settings[step]} onChange={(v) => save({ [step]: v })} /></label>
           ))}
+          {settings.review && settings.review.split("/")[0] === settings.implement.split("/")[0] && (
+            <p className="python-runtime__muted" role="status">{t.sameFamily}</p>
+          )}
           <label>
             {t.idle(settings.idleSeconds)}
             <input

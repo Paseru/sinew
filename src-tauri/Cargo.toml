@@ -15,6 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { workspace = true }
 
 [dependencies]
+claakecode-factory = { path = "../crates/claakecode-factory" }
 claakecode-anthropic = { workspace = true }
 claakecode-app = { workspace = true }
 claakecode-core = { workspace = true }

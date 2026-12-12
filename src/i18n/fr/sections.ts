@@ -5,6 +5,7 @@ export const sections = {
     intro: "Modèles de chaque étape de la factory et politique de qualité du dépôt. Vide = modèle par défaut.",
     spec: "Modèle de spec", implement: "Modèle d'implémentation", review: "Modèle de relecture (une autre famille est recommandée)",
     defaultModel: "Modèle par défaut",
+    sameFamily: "La relecture utilise le même fournisseur que l'implémentation.",
     idle: (s: number) => `Arrêter une session après ${s} s sans événement`,
     saved: "Enregistré",
     policyTitle: "Politique du dépôt (.claake/factory.toml)",

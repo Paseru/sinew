@@ -1,6 +1,8 @@
 //! Juge déterministe de la factory : politique, empreintes, gardes, JUnit.
 
 mod junit;
+pub mod machine;
+pub mod prompts;
 mod oracle;
 mod policy;
 mod red;
