@@ -33,6 +33,7 @@ import { PythonRuntimeSection } from "./PythonRuntimeSection";
 import { IdeHooksSection } from "./IdeHooksSection";
 import { ModelStatsSection } from "./ModelStatsSection";
 import { UsageSection } from "./UsageSection";
+import { RemotePanel } from "./RemotePanel";
 import { FactorySection } from "./FactorySection";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { EmbeddingSection } from "./EmbeddingSettingsSection";
@@ -153,6 +154,7 @@ type Section =
   | "modelStats"
   | "usage"
   | "factory"
+  | "remote"
   | "claaky"
   | "voice";
 
@@ -2381,6 +2383,16 @@ export function SettingsPane({ workspacePath }: Props) {
         <button
           type="button"
           className="settings-pane__nav-item"
+          data-active={section === "remote" ? "true" : "false"}
+          onClick={() => setSection("remote")}
+        >
+          <Icon icon="solar:smartphone-2-linear" width={15} height={15} className="settings-pane__nav-icon" />
+          <span className="settings-pane__nav-label">{t.settings.nav.remote}</span>
+          <span className="settings-pane__nav-count" />
+        </button>
+        <button
+          type="button"
+          className="settings-pane__nav-item"
           data-active={section === "account" ? "true" : "false"}
           onClick={() => setSection("account")}
         >
@@ -2656,6 +2668,8 @@ export function SettingsPane({ workspacePath }: Props) {
           <UsageSection />
         ) : section === "factory" ? (
           <FactorySection workspacePath={workspacePath} />
+) : section === "remote" ? (
+          <RemotePanel />
         ) : section === "account" ? (
           <AccountSection account={account} onChange={publishAccount} />
         ) : section === "support" ? (

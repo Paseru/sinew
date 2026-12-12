@@ -37,7 +37,6 @@ import { TicketsBoard } from "./TicketsBoard";
 import { TerminalPanel } from "./TerminalPanel";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { useDiagnostics, type Problem } from "../lib/diagnostics";
-import { RemotePanel } from "./RemotePanel";
 import { SearchPane } from "./SearchPane";
 import { ChatPane, type ExternalDropFeed } from "./chat/ChatPane";
 import { RlmBanner } from "./chat/RlmBanner";
@@ -75,7 +74,6 @@ import type {
   MessageVisibility,
   PlanArtifact,
   PlanControl,
-  RemoteStatus,
   SavedConversation,
   ServiceTier,
   TerminalCommandRequestEventDetail,
@@ -387,13 +385,10 @@ export function Workspace({
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [activeTabIndex, setActiveTabIndex] = useState<number>(-1);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [remoteOpen, setRemoteOpen] = useState(false);
-  const [remoteActive, setRemoteActive] = useState(false);
   const [settingsActive, setSettingsActive] = useState(false);
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const [ticketsActive, setTicketsActive] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [remoteStatus, setRemoteStatus] = useState<RemoteStatus | null>(null);
   const [fileTreeRefreshToken, setFileTreeRefreshToken] = useState(0);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
   const [pendingRootCreate, setPendingRootCreate] = useState<
@@ -564,7 +559,6 @@ export function Workspace({
       if (existing >= 0) {
         setActiveTabIndex(existing);
         setSettingsActive(false);
-        setRemoteActive(false);
         setTicketsActive(false);
         queueReveal();
         return;
@@ -584,14 +578,12 @@ export function Workspace({
           if (existingIndex >= 0) {
             setActiveTabIndex(existingIndex);
             setSettingsActive(false);
-            setRemoteActive(false);
             setTicketsActive(false);
             return prev;
           }
           const next = [...prev, newTab];
           setActiveTabIndex(next.length - 1);
           setSettingsActive(false);
-          setRemoteActive(false);
           setTicketsActive(false);
           return next;
         });
@@ -606,12 +598,10 @@ export function Workspace({
   const activateFileTab = useCallback((index: number) => {
     setActiveTabIndex(index);
     setSettingsActive(false);
-    setRemoteActive(false);
     setTicketsActive(false);
   }, []);
 
   const openSettings = useCallback((section?: "providers" | "account" | "modelStats" | "usage") => {
-    setRemoteActive(false);
     setTicketsActive(false);
     setSettingsOpen(true);
     setSettingsActive(true);
@@ -674,7 +664,6 @@ export function Workspace({
       if (existing >= 0) {
         setActiveTabIndex(existing);
         setSettingsActive(false);
-        setRemoteActive(false);
         setTicketsActive(false);
         queueReveal();
         return;
@@ -695,14 +684,12 @@ export function Workspace({
           if (existingIndex >= 0) {
             setActiveTabIndex(existingIndex);
             setSettingsActive(false);
-            setRemoteActive(false);
             setTicketsActive(false);
             return prev;
           }
           const next = [...prev, newTab];
           setActiveTabIndex(next.length - 1);
           setSettingsActive(false);
-          setRemoteActive(false);
           setTicketsActive(false);
           return next;
         });
@@ -795,16 +782,10 @@ export function Workspace({
     });
   }, []);
 
-  const closeRemote = useCallback(() => {
-    setRemoteOpen(false);
-    setRemoteActive(false);
-  }, []);
-
   const openTickets = useCallback(() => {
     setTicketsOpen(true);
     setTicketsActive(true);
     setSettingsActive(false);
-    setRemoteActive(false);
   }, []);
 
   const closeTickets = useCallback(() => {
@@ -817,16 +798,12 @@ export function Workspace({
       closeTickets();
       return;
     }
-    if (remoteActive) {
-      closeRemote();
-      return;
-    }
     if (settingsActive) {
       closeSettings();
       return;
     }
     if (activeTabIndex >= 0) closeTab(activeTabIndex);
-  }, [activeTabIndex, closeRemote, closeSettings, closeTab, closeTickets, remoteActive, settingsActive, ticketsActive]);
+  }, [activeTabIndex, closeSettings, closeTab, closeTickets, settingsActive, ticketsActive]);
 
   const handleTreeEntryRenamed = useCallback(
     (oldRelativePath: string, entry: WorkspaceEntry) => {
@@ -2211,8 +2188,6 @@ export function Workspace({
       setActiveTabIndex(-1);
       setSettingsOpen(false);
       setSettingsActive(false);
-      setRemoteOpen(false);
-      setRemoteActive(false);
       setTicketsOpen(false);
       setTicketsActive(false);
       setFileSearchOpen(false);
@@ -2373,7 +2348,7 @@ export function Workspace({
   );
 
   const activeFilePath =
-    !settingsActive && !remoteActive && !ticketsActive && activeTabIndex >= 0 && tabs[activeTabIndex]
+    !settingsActive && !ticketsActive && activeTabIndex >= 0 && tabs[activeTabIndex]
       ? tabs[activeTabIndex].relativePath
       : null;
   const terminalVisible = terminalAvailable && terminalOpen;
@@ -2398,23 +2373,6 @@ export function Workspace({
           style={{ left: leftWidth, right: rightWidth }}
         >
           <div className="titlebar__pill">
-          <button
-            className="titlebar__btn titlebar__btn--remote"
-            data-on={remoteActive || remoteStatus?.enabled ? "true" : "false"}
-            onClick={() => {
-              setRemoteOpen(true);
-              setRemoteActive(true);
-              setSettingsActive(false);
-              setTicketsActive(false);
-            }}
-            title={t.ide.workspace.remoteAccess}
-          >
-            <Icon icon="solar:smartphone-2-linear" width={14} height={14} />
-            {t.ide.editor.remote}
-            {remoteStatus?.devices.some((device) => device.connected) && (
-              <span className="titlebar__btn-dot" aria-hidden />
-            )}
-          </button>
           {isAdmin && (
             <button
               className="titlebar__btn"
@@ -2452,16 +2410,7 @@ export function Workspace({
             <Icon icon="solar:settings-linear" width={14} height={14} />
             {t.common.settings}
           </button>
-          <button
-            className="titlebar__btn"
-            onClick={() => openSettings("modelStats")}
-            title={t.ide.workspace.modelsDashboard}
-          >
-            <Icon icon="solar:chart-2-linear" width={14} height={14} />
-            {t.ide.workspace.modelsDashboardLabel}
-          </button>
           <UsageBubble onOpen={() => openSettings("usage")} />
-          <AccountButton onStatus={onAccountStatus} onOpenAccount={() => openSettings("account")} />
           <button
             className="titlebar__btn"
             onClick={() => void openCompanionBubble().catch((err) => console.error("[companion] unable to open Claaky", err))}
@@ -2492,13 +2441,16 @@ export function Workspace({
           </button>
           </div>
         </div>
-        <div className="titlebar__brand" data-tauri-drag-region>
-          <span className="titlebar__brand-mark">
-            <ClaakeCodeMark size={16} decorative />
-          </span>
-          <span className="titlebar__brand-name">Claake Code</span>
+        <div className="titlebar__end" data-tauri-drag-region>
+          <UpdateBadge />
+          <div className="titlebar__brand" data-tauri-drag-region>
+            <span className="titlebar__brand-mark">
+              <ClaakeCodeMark size={16} decorative />
+            </span>
+            <span className="titlebar__brand-name">Claake Code</span>
+          </div>
+          <AccountButton onStatus={onAccountStatus} onOpenAccount={() => openSettings("account")} />
         </div>
-        <UpdateBadge />
         <WindowControls />
       </div>
 
@@ -2703,20 +2655,6 @@ export function Workspace({
               settingsOpen={settingsOpen}
               settingsActive={settingsActive}
               settingsView={<SettingsPane workspacePath={workspacePath} />}
-              remoteOpen={remoteOpen}
-              remoteActive={remoteActive}
-              remoteView={
-                <RemotePanel
-                  initialStatus={remoteStatus}
-                  onStatusChange={setRemoteStatus}
-                />
-              }
-              onRemoteActivate={() => {
-                setRemoteActive(true);
-                setSettingsActive(false);
-                setTicketsActive(false);
-              }}
-              onRemoteClose={closeRemote}
               ticketsOpen={ticketsOpen && isAdmin}
               ticketsActive={ticketsActive && isAdmin}
               ticketsView={
@@ -2731,7 +2669,6 @@ export function Workspace({
               onTicketsClose={closeTickets}
               revealTarget={editorRevealTarget}
               onSettingsActivate={() => {
-                setRemoteActive(false);
                 setTicketsActive(false);
                 setSettingsActive(true);
               }}

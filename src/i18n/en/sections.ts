@@ -717,8 +717,6 @@ export const sections = {
     storage: "The session token is stored on this computer in a private file. It never reaches the interface.",
     signedInOk: "Signed in",
     signedOutOk: "Signed out",
-    headerSignIn: "Sign in",
-    headerSigningIn: "Signing in…",
   },
   support: {
     subtitle: "Report a bug or contact us. Nothing is sent without your click.",

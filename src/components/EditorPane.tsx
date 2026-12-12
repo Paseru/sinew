@@ -80,11 +80,6 @@ type Props = {
   settingsOpen?: boolean;
   settingsActive?: boolean;
   settingsView?: ReactNode;
-  remoteOpen?: boolean;
-  remoteActive?: boolean;
-  remoteView?: ReactNode;
-  onRemoteActivate?: () => void;
-  onRemoteClose?: () => void;
   ticketsOpen?: boolean;
   ticketsActive?: boolean;
   ticketsView?: ReactNode;
@@ -107,11 +102,6 @@ export function EditorPane({
   settingsOpen = false,
   settingsActive = false,
   settingsView,
-  remoteOpen = false,
-  remoteActive = false,
-  remoteView,
-  onRemoteActivate,
-  onRemoteClose,
   ticketsOpen = false,
   ticketsActive = false,
   ticketsView,
@@ -142,13 +132,13 @@ export function EditorPane({
     null,
   );
   const activeTab: EditorTab | undefined =
-    settingsActive || remoteActive || ticketsActive ? undefined : tabs[activeIndex];
+    settingsActive || ticketsActive ? undefined : tabs[activeIndex];
   // Close the image context menu whenever the user switches tabs or
-  // toggles into the settings / remote view, so it never lingers on the
+  // toggles into the settings / tickets view, so it never lingers on the
   // wrong file.
   useEffect(() => {
     setImageMenu(null);
-  }, [activeIndex, settingsActive, remoteActive, ticketsActive]);
+  }, [activeIndex, settingsActive, ticketsActive]);
 
   const activeIsMarkdown = activeTab
     ? isMarkdownPath(activeTab.relativePath)
@@ -350,7 +340,7 @@ export function EditorPane({
           <div
             key={tab.relativePath}
             className="tab"
-            data-active={!settingsActive && !remoteActive && !ticketsActive && index === activeIndex ? "true" : "false"}
+            data-active={!settingsActive && !ticketsActive && index === activeIndex ? "true" : "false"}
             onClick={() => onActivate(index)}
             title={tab.relativePath}
           >
@@ -387,29 +377,6 @@ export function EditorPane({
               onClick={(event) => {
                 event.stopPropagation();
                 onSettingsClose?.();
-              }}
-              title={t.ide.editor.closeTab}
-            >
-              <Icon icon="solar:close-circle-linear" width={13} height={13} />
-            </button>
-          </div>
-        )}
-        {remoteOpen && (
-          <div
-            className="tab"
-            data-active={remoteActive ? "true" : "false"}
-            onClick={onRemoteActivate}
-            title={t.ide.editor.remote}
-          >
-            <span className="tab__icon">
-              <Icon icon="solar:smartphone-2-linear" width={14} height={14} />
-            </span>
-            <span className="tab__name">{t.ide.editor.remote}</span>
-            <button
-              className="tab__close"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRemoteClose?.();
               }}
               title={t.ide.editor.closeTab}
             >
@@ -476,14 +443,6 @@ export function EditorPane({
             {settingsView}
           </div>
         )}
-        {remoteOpen && (
-          <div
-            className="editor-settings-layer"
-            data-active={remoteActive ? "true" : "false"}
-          >
-            {remoteView}
-          </div>
-        )}
         {ticketsOpen && (
           <div
             className="editor-settings-layer"
@@ -492,7 +451,7 @@ export function EditorPane({
             {ticketsView}
           </div>
         )}
-        {!settingsActive && !remoteActive && !ticketsActive &&
+        {!settingsActive && !ticketsActive &&
           (!activeTab ? (
             claakyOn ? (
               <ClaakyEmpty />

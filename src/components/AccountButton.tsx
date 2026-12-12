@@ -15,7 +15,7 @@ type Props = {
   onOpenAccount: () => void;
 };
 
-/** Title bar account entry. The session is stored by the backend, so it survives restarts. */
+/** Title bar account avatar, pinned to the top-right corner. The session is stored by the backend, so it survives restarts. */
 export function AccountButton({ onStatus, onOpenAccount }: Props) {
   const t = useT().sections.account;
   const [account, setAccount] = useState<AccountStatus | null>(null);
@@ -52,16 +52,14 @@ export function AccountButton({ onStatus, onOpenAccount }: Props) {
   if (account?.signedIn) {
     const login = account.login ?? "";
     return (
-      <button type="button" className="titlebar__btn titlebar__account" onClick={onOpenAccount} title={t.signedInAs(login)}>
+      <button type="button" className="titlebar__account" onClick={onOpenAccount} title={t.signedInAs(login)} aria-label={t.signedInAs(login)}>
         <span className="titlebar__avatar" aria-hidden>{login.slice(0, 1).toUpperCase() || "?"}</span>
-        {login}
       </button>
     );
   }
   return (
-    <button type="button" className="titlebar__btn titlebar__account" data-on="true" disabled={busy} onClick={() => void signIn()} title={t.signIn}>
-      <Icon icon="mdi:github" width={14} height={14} />
-      {busy ? t.headerSigningIn : t.headerSignIn}
+    <button type="button" className="titlebar__account" disabled={busy} onClick={() => void signIn()} title={t.signIn} aria-label={t.signIn}>
+      <Icon icon="mdi:github" width={18} height={18} />
     </button>
   );
 }

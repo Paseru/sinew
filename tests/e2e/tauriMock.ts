@@ -334,6 +334,10 @@ export function installTauriMock(options: MockOptions) {
       shortcut: "Control+Alt+Space", defaultMode: "ask", allowedModels: [], defaultModel: null, launchAtLogin: false,
     }),
     save_model_prices: ({ prices: next }) => { prices = next; return null; },
+    remote_get_status: () => ({
+      enabled: false, relayUrl: "https://relay.test", pcId: "pc-test", relayConnected: false, reachable: false,
+      pairing: null, devices: [],
+    }),
     // Account and tickets (Worker API behind the Rust commands).
     account_status: () => (account ? { signedIn: true, login: account.login, isAdmin: !!account.admin } : { signedIn: false, login: null, isAdmin: false }),
     account_sign_in: () => {

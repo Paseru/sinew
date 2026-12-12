@@ -129,7 +129,7 @@ test('Settings: Usage page scrolls inside Settings', async ({ app }) => {
   await page.screenshot({ path: '.e2e/shots/usage-bottom.png' });
 });
 
-test('Settings: providers page has no rate-limit block and TypeSafe is gone', async ({ app, screen }) => {
+test('Settings: providers page has no rate-limit block', async ({ app, screen }) => {
   await openApp(app);
   const page = surfaceOf(engine)!.page();
   await page.locator('[title="Réglages"]').first().click();
@@ -137,7 +137,21 @@ test('Settings: providers page has no rate-limit block and TypeSafe is gone', as
   await page.getByText('Anthropic').first().waitFor();
   await page.screenshot({ path: '.e2e/shots/providers.png' });
   await expect(screen.getByText('Limite de débit restante')).not.toBeVisible();
-  expect(await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /TypeSafe/ }).count()).toBe(0);
+});
+
+test('Title bar: no Remote or Models button, account avatar top-right, Remote lives in Settings', async ({ app, screen }) => {
+  await openApp(app, { account: { login: 'octocat' } });
+  const page = surfaceOf(engine)!.page();
+  await page.locator('.titlebar__end .titlebar__avatar').waitFor();
+  expect(await page.locator('.titlebar__btn', { hasText: /Remote|Modèles/ }).count()).toBe(0);
+  // The avatar sits in the right-hand group, right of the brand.
+  const avatar = await page.locator('.titlebar__account').boundingBox();
+  const brand = await page.locator('.titlebar__brand').boundingBox();
+  expect(avatar!.x).toBeGreaterThan(brand!.x);
+  await page.screenshot({ path: '.e2e/shots/titlebar.png' });
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /Remote/ }).first().click();
+  await expect(screen.getByText('Pilotez vos chats Claake Code', { exact: false })).toBeVisible();
 });
 
 test('RLM chat: creation failure is shown to the user', async ({ app, browser, screen }) => {

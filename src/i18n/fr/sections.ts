@@ -717,8 +717,6 @@ export const sections = {
     storage: "Le jeton de session est stocké sur cet ordinateur dans un fichier privé. Il n'arrive jamais dans l'interface.",
     signedInOk: "Connecté",
     signedOutOk: "Déconnecté",
-    headerSignIn: "Connexion",
-    headerSigningIn: "Connexion…",
   },
   support: {
     subtitle: "Signalez un bug ou contactez-nous. Rien n'est envoyé sans votre clic.",
