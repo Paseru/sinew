@@ -488,6 +488,10 @@ impl BashTool {
 
 #[cfg(not(windows))]
 fn shell_command_builder(workspace_root: &std::path::Path, command: String) -> CommandBuilder {
+    let command = match crate::browser_guard::source_line() {
+        Some(guard) => format!("{guard}\n{command}"),
+        None => command,
+    };
     let (program, args) = crate::sandbox::wrap(workspace_root, "/bin/bash", &["-lc".into(), command]);
     let mut builder = CommandBuilder::new(program);
     builder.args(args);

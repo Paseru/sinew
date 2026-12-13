@@ -1,5 +1,7 @@
 pub mod agent;
 pub mod bash;
+#[cfg(not(windows))]
+mod browser_guard;
 pub mod bench;
 pub mod companion;
 pub mod compact;

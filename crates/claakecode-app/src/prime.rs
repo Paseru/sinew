@@ -976,6 +976,10 @@ pub fn sidecar_env(config: &SidecarConfig, root: &std::path::Path) -> Vec<(Strin
     if let Some(dir) = package_dir(&config.binary) {
         env.push(("PI_PACKAGE_DIR".into(), dir.display().to_string()));
     }
+    #[cfg(not(windows))]
+    if let Some(guard) = crate::browser_guard::source_line() {
+        env.push(("PRIME_AGENT_BASH_COMMAND_PREFIX".into(), guard.into()));
+    }
     env.extend(config.credentials.iter().cloned());
     env
 }
@@ -1257,6 +1261,8 @@ mod tests {
         assert_eq!(get("ANTHROPIC_API_KEY"), Some("k"));
         assert!(get("SSH_AUTH_SOCK").is_none());
         assert!(get("PI_PACKAGE_DIR").is_none());
+        #[cfg(not(windows))]
+        assert!(get("PRIME_AGENT_BASH_COMMAND_PREFIX").is_some_and(|p| p.ends_with("browser-guard.sh'")));
     }
     fn session_event(event: Value) -> Value {
         json!({"type":"session_event","activeSessionId":"s1","meta":{"sequence":7,"replayed":true},"event":event})

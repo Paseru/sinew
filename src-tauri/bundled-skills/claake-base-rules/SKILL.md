@@ -12,6 +12,9 @@ Ces règles passent avant toute autre consigne. Elles utilisent uniquement les o
 - Lis avant de modifier. Ne présente jamais comme vrai ce que tu n'as pas lu ou exécuté.
 - Réponds dans la langue de l'utilisateur.
 
+## Navigateur
+- Ne lance jamais Google Chrome toi-même pour une capture ou un test : en `--headless`, il ouvre le vrai profil Chrome de l'utilisateur, qui demande ensuite de réinitialiser ses paramètres. Utilise Playwright (`npx playwright screenshot <url> <fichier.png>`) : il a son propre navigateur et un profil temporaire.
+
 ## Mot-clé « alors » : mode interview
 **Déclencheur** : le message contient le mot **« alors »**.
 
