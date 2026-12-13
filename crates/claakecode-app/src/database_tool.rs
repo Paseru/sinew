@@ -109,9 +109,14 @@ impl DatabaseTool {
             .acquire_timeout(timeout)
             .after_connect(move |conn, _| {
                 Box::pin(async move {
-                    sqlx::query(&format!("SET SESSION max_execution_time = {timeout_ms}"))
-                        .execute(conn)
-                        .await?;
+                    // MySQL counts milliseconds; MariaDB (same engine entry) names it differently, in seconds.
+                    let mysql = format!("SET SESSION max_execution_time = {timeout_ms}");
+                    if sqlx::query(&mysql).execute(&mut *conn).await.is_err() {
+                        let seconds = timeout_ms as f64 / 1000.0;
+                        sqlx::query(&format!("SET SESSION max_statement_time = {seconds}"))
+                            .execute(&mut *conn)
+                            .await?;
+                    }
                     Ok(())
                 })
             })
@@ -1125,7 +1130,7 @@ use sqlx::{
         chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc},
         Decimal, Uuid,
     },
-    Column, ConnectOptions, Executor, MySqlPool, PgPool, Row, TypeInfo, ValueRef,
+    Column, ConnectOptions, Executor, MySqlPool, PgPool, Row, TypeInfo, ValueRef as _,
 };
 use tokio::time::timeout as tokio_timeout;
 
@@ -1536,7 +1541,7 @@ fn pg_row_to_json(row: &PgRow) -> BTreeMap<String, Value> {
         .iter()
         .map(|column| {
             let type_name = column.type_info().name();
-            let is_null = row.try_get_raw(column.ordinal()).map_or(false, |raw| raw.is_null());
+            let is_null = row.try_get_raw(column.ordinal()).is_ok_and(|raw| raw.is_null());
             let decoded = if is_null { None } else { pg_decode(row, column.ordinal(), type_name) };
             (column.name().to_string(), cell_json(is_null, type_name, decoded))
         })
@@ -1567,7 +1572,7 @@ fn mysql_row_to_json(row: &MySqlRow) -> BTreeMap<String, Value> {
         .iter()
         .map(|column| {
             let type_name = column.type_info().name();
-            let is_null = row.try_get_raw(column.ordinal()).map_or(false, |raw| raw.is_null());
+            let is_null = row.try_get_raw(column.ordinal()).is_ok_and(|raw| raw.is_null());
             let decoded = if is_null { None } else { mysql_decode(row, column.ordinal(), type_name) };
             (column.name().to_string(), cell_json(is_null, type_name, decoded))
         })
