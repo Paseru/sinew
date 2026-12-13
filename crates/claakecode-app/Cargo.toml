@@ -37,6 +37,7 @@ sqlx = { version = "0.8", default-features = false, features = [
     "json",
     "chrono",
     "uuid",
+    "rust_decimal",
 ] }
 tokio = { workspace = true }
 tracing = { workspace = true }

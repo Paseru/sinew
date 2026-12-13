@@ -577,14 +577,8 @@ fn test_sqlite_connection(source: &DatabaseSourceConfig) -> Result<String> {
     if path.is_empty() {
         bail!("SQLite file path is required");
     }
-    let flags = if source.read_only {
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-    } else if source.sqlite.create_if_missing {
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
-    } else {
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-    };
-    let conn = Connection::open_with_flags(Path::new(path), flags)
+    // A connection test must never create the file.
+    let conn = Connection::open_with_flags(Path::new(path), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| "unable to open SQLite database")?;
     conn.query_row("select 1", [], |_row| Ok(()))
         .context("SQLite validation query failed")?;
@@ -1008,6 +1002,17 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sqlite_connection_test_does_not_create_the_file() {
+        let path = std::env::temp_dir().join(format!("claake-missing-{}.sqlite", uuid::Uuid::new_v4()));
+        let mut source = DatabaseSourceConfig::default();
+        source.sqlite.file_path = path.to_string_lossy().into_owned();
+        source.sqlite.create_if_missing = true;
+        source.read_only = false;
+        assert!(test_sqlite_connection(&source).is_err());
+        assert!(!path.exists());
+    }
+
     use super::*;
 
     #[test]

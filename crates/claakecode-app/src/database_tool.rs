@@ -1,6 +1,8 @@
 use std::{
-    collections::BTreeMap,
+    collections::{hash_map::DefaultHasher, BTreeMap, HashMap},
+    hash::{Hash, Hasher},
     path::Path,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -36,11 +38,90 @@ pub const DATABASE_EXECUTE_QUERY_TOOL: &str = "database_execute_query";
 #[derive(Clone)]
 pub struct DatabaseTool {
     store: AppStore,
+    pools: Arc<tokio::sync::Mutex<HashMap<String, (u64, SqlPool)>>>,
+}
+
+/// One cached connection pool per source id, rebuilt when its connection config changes.
+#[derive(Clone)]
+enum SqlPool {
+    Pg(PgPool),
+    My(MySqlPool),
+}
+
+impl SqlPool {
+    async fn close(&self) {
+        match self {
+            Self::Pg(pool) => pool.close().await,
+            Self::My(pool) => pool.close().await,
+        }
+    }
 }
 
 impl DatabaseTool {
     pub fn new(store: AppStore) -> Self {
-        Self { store }
+        Self { store, pools: Default::default() }
+    }
+
+    async fn pg_pool(&self, source: &DatabaseSourceConfig) -> Result<PgPool> {
+        let opts = pg_connect_options(source)?;
+        let timeout = source_timeout(source);
+        let fingerprint = pool_fingerprint(source, 5432, "postgresql", timeout)?;
+        let mut pools = self.pools.lock().await;
+        if let Some((known, SqlPool::Pg(pool))) = pools.get(&source.id) {
+            if *known == fingerprint {
+                return Ok(pool.clone());
+            }
+        }
+        let timeout_ms = timeout.as_millis();
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(timeout)
+            .after_connect(move |conn, _| {
+                Box::pin(async move {
+                    sqlx::query(&format!("SET statement_timeout = {timeout_ms}"))
+                        .execute(conn)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect_with(opts)
+            .await
+            .context("unable to connect to Postgres")?;
+        if let Some((_, old)) = pools.insert(source.id.clone(), (fingerprint, SqlPool::Pg(pool.clone()))) {
+            old.close().await;
+        }
+        Ok(pool)
+    }
+
+    async fn my_pool(&self, source: &DatabaseSourceConfig) -> Result<MySqlPool> {
+        let opts = my_connect_options(source)?;
+        let timeout = source_timeout(source);
+        let fingerprint = pool_fingerprint(source, 3306, "mysql", timeout)?;
+        let mut pools = self.pools.lock().await;
+        if let Some((known, SqlPool::My(pool))) = pools.get(&source.id) {
+            if *known == fingerprint {
+                return Ok(pool.clone());
+            }
+        }
+        let timeout_ms = timeout.as_millis();
+        let pool = MySqlPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(timeout)
+            .after_connect(move |conn, _| {
+                Box::pin(async move {
+                    sqlx::query(&format!("SET SESSION max_execution_time = {timeout_ms}"))
+                        .execute(conn)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect_with(opts)
+            .await
+            .context("unable to connect to MySQL")?;
+        if let Some((_, old)) = pools.insert(source.id.clone(), (fingerprint, SqlPool::My(pool.clone()))) {
+            old.close().await;
+        }
+        Ok(pool)
     }
 
     pub(crate) fn store(&self) -> AppStore { self.store.clone() }
@@ -136,20 +217,32 @@ impl DatabaseTool {
                 .await
             }
             DatabaseSourceEngine::Postgres => {
-                describe_postgres_schema(
-                    &source,
-                    parsed.schema.as_deref(),
-                    parsed.table.as_deref(),
-                )
-                .await
+                match self.pg_pool(&source).await {
+                    Ok(pool) => {
+                        describe_postgres_schema(
+                            &pool,
+                            &source,
+                            parsed.schema.as_deref(),
+                            parsed.table.as_deref(),
+                        )
+                        .await
+                    }
+                    Err(err) => Err(err),
+                }
             }
             DatabaseSourceEngine::Mysql => {
-                describe_mysql_schema(
-                    &source,
-                    parsed.schema.as_deref(),
-                    parsed.table.as_deref(),
-                )
-                .await
+                match self.my_pool(&source).await {
+                    Ok(pool) => {
+                        describe_mysql_schema(
+                            &pool,
+                            &source,
+                            parsed.schema.as_deref(),
+                            parsed.table.as_deref(),
+                        )
+                        .await
+                    }
+                    Err(err) => Err(err),
+                }
             }
             DatabaseSourceEngine::Mssql => Err(anyhow!(
                 "Microsoft SQL Server schema introspection is not bundled in this build"
@@ -228,10 +321,16 @@ impl DatabaseTool {
                 execute_supabase_rest_request(&source, &parsed, rest.expect("validated REST request")).await
             }
             DatabaseSourceEngine::Postgres => {
-                execute_postgres_query(&source, query, parsed.row_limit).await
+                match self.pg_pool(&source).await {
+                    Ok(pool) => execute_postgres_query(&pool, &source, query, parsed.row_limit).await,
+                    Err(err) => Err(err),
+                }
             }
             DatabaseSourceEngine::Mysql => {
-                execute_mysql_query(&source, query, parsed.row_limit).await
+                match self.my_pool(&source).await {
+                    Ok(pool) => execute_mysql_query(&pool, &source, query, parsed.row_limit).await,
+                    Err(err) => Err(err),
+                }
             }
             DatabaseSourceEngine::Mssql => Err(anyhow!(
                 "Microsoft SQL Server query execution is not bundled in this build"
@@ -393,7 +492,7 @@ fn list_sources_descriptor() -> ToolDescriptor {
 fn describe_schema_descriptor() -> ToolDescriptor {
     ToolDescriptor {
         name: DATABASE_DESCRIBE_SCHEMA_TOOL.into(),
-        description: "Describe tables, views, columns, primary keys, foreign keys, and indexes for a configured database source. You may target a schema or table. Large schemas are truncated with a flag. SQLite is introspected locally and Supabase REST returns PostgREST/OpenAPI metadata when available; other direct SQL engines return a clear driver-unavailable error until their driver is installed.".into(),
+        description: "Describe tables, views, columns, primary keys, foreign keys, and indexes for a configured database source. You may target a schema or table. Large schemas are truncated with a flag. SQLite, Postgres and MySQL are introspected directly and Supabase REST returns PostgREST/OpenAPI metadata when available. Only Microsoft SQL Server is unavailable in this build.".into(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -410,7 +509,7 @@ fn describe_schema_descriptor() -> ToolDescriptor {
 fn execute_query_descriptor() -> ToolDescriptor {
     ToolDescriptor {
         name: DATABASE_EXECUTE_QUERY_TOOL.into(),
-        description: "Execute one SQL statement or a Supabase REST request. All writes require approval in the app. In Plan and Ask modes only reads are available. For Supabase supply a path relative to /rest/v1/ and the actual HTTP method.".into(),
+        description: "Execute one SQL statement or a Supabase REST request. Works on SQLite, Postgres, MySQL and Supabase REST (Microsoft SQL Server is unavailable). All writes require approval in the app. In Plan and Ask modes only reads are available. Reads stop at the row limit and set `truncated`. For Supabase supply a path relative to /rest/v1/ and the actual HTTP method.".into(),
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -653,6 +752,9 @@ async fn execute_supabase_rest_request(
         .header("apikey", api_key)
         .bearer_auth(api_key)
         .header(ACCEPT, "application/json");
+    if operation != DatabaseActivityOperation::Read {
+        builder = builder.header("Prefer", "return=representation");
+    }
     if let Some(body) = input.supabase.as_ref().and_then(|r| r.body.as_ref()) {
         builder = builder.json(body);
     }
@@ -1015,10 +1117,15 @@ mod tests {
 
 // --- Postgres / MySQL implementations via sqlx ---
 
+use futures_util::{Stream, TryStreamExt};
 use sqlx::{
     mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlRow, MySqlSslMode},
     postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode},
-    Column, ConnectOptions, MySqlPool, PgPool, Row, TypeInfo,
+    types::{
+        chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc},
+        Decimal, Uuid,
+    },
+    Column, ConnectOptions, Executor, MySqlPool, PgPool, Row, TypeInfo, ValueRef,
 };
 use tokio::time::timeout as tokio_timeout;
 
@@ -1075,6 +1182,34 @@ fn source_timeout(source: &DatabaseSourceConfig) -> Duration {
     Duration::from_millis(source.default_timeout_ms.max(MIN_TIMEOUT_MS).min(MAX_TIMEOUT_MS))
 }
 
+fn pool_fingerprint(
+    source: &DatabaseSourceConfig,
+    default_port: u16,
+    scheme: &str,
+    timeout: Duration,
+) -> Result<u64> {
+    let mut hasher = DefaultHasher::new();
+    build_sql_connection_url(source, default_port, scheme)?.hash(&mut hasher);
+    format!("{:?}", source.fields.ssl_mode).hash(&mut hasher);
+    timeout.hash(&mut hasher);
+    Ok(hasher.finish())
+}
+
+/// Reads at most `limit` items and reports whether the stream had more; stops at `limit + 1`.
+async fn collect_limited<T, S>(mut stream: S, limit: usize) -> sqlx::Result<(Vec<T>, bool)>
+where
+    S: Stream<Item = sqlx::Result<T>> + Unpin,
+{
+    let mut items = Vec::new();
+    while let Some(item) = stream.try_next().await? {
+        if items.len() == limit {
+            return Ok((items, true));
+        }
+        items.push(item);
+    }
+    Ok((items, false))
+}
+
 fn source_row_limit(source: &DatabaseSourceConfig, requested: Option<u32>) -> u32 {
     let source_limit = source.default_row_limit.max(1);
     requested
@@ -1084,18 +1219,12 @@ fn source_row_limit(source: &DatabaseSourceConfig, requested: Option<u32>) -> u3
 }
 
 async fn describe_postgres_schema(
+    pool: &PgPool,
     source: &DatabaseSourceConfig,
     schema: Option<&str>,
     table: Option<&str>,
 ) -> Result<Value> {
-    let opts = pg_connect_options(source)?;
     let timeout = source_timeout(source);
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(timeout)
-        .connect_with(opts)
-        .await
-        .context("unable to connect to Postgres")?;
     let schema_filter = schema
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -1120,7 +1249,7 @@ async fn describe_postgres_schema(
             .bind(&schema_filter)
             .bind(table_filter.as_deref())
             .bind(SCHEMA_OBJECT_LIMIT as i64 + 1)
-            .fetch_all(&pool),
+            .fetch_all(pool),
     )
     .await
     .context("Postgres schema query timed out")?
@@ -1143,7 +1272,7 @@ async fn describe_postgres_schema(
         )
         .bind(&table_schema)
         .bind(&table_name)
-        .fetch_all(&pool)
+        .fetch_all(pool)
         .await
         .unwrap_or_default();
         let columns_json = columns
@@ -1165,7 +1294,6 @@ async fn describe_postgres_schema(
             "columns": columns_json,
         }));
     }
-    pool.close().await;
     Ok(json!({
         "engine": source.engine.agent_id(),
         "source": source.name,
@@ -1176,18 +1304,12 @@ async fn describe_postgres_schema(
 }
 
 async fn describe_mysql_schema(
+    pool: &MySqlPool,
     source: &DatabaseSourceConfig,
     schema: Option<&str>,
     table: Option<&str>,
 ) -> Result<Value> {
-    let opts = my_connect_options(source)?;
     let timeout = source_timeout(source);
-    let pool = MySqlPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(timeout)
-        .connect_with(opts)
-        .await
-        .context("unable to connect to MySQL")?;
     let database_default = source.fields.database.trim().to_string();
     let schema_filter = schema
         .map(str::trim)
@@ -1210,7 +1332,7 @@ async fn describe_mysql_schema(
         .bind(table_filter.as_deref())
         .bind(table_filter.as_deref())
         .bind((SCHEMA_OBJECT_LIMIT + 1) as i64)
-        .fetch_all(&pool),
+        .fetch_all(pool),
     )
     .await
     .context("MySQL schema query timed out")?
@@ -1230,7 +1352,7 @@ async fn describe_mysql_schema(
         )
         .bind(&table_schema)
         .bind(&table_name)
-        .fetch_all(&pool)
+        .fetch_all(pool)
         .await
         .unwrap_or_default();
         let columns_json = columns
@@ -1252,7 +1374,6 @@ async fn describe_mysql_schema(
             "columns": columns_json,
         }));
     }
-    pool.close().await;
     Ok(json!({
         "engine": source.engine.agent_id(),
         "source": source.name,
@@ -1264,249 +1385,219 @@ async fn describe_mysql_schema(
 
 /// Runs a read-classified query in a server-enforced READ ONLY transaction that is always
 /// rolled back. The query is prepared, so the server rejects multi-statement input.
-async fn pg_read_only_rows(pool: &PgPool, query: &str) -> Result<Vec<PgRow>> {
+/// Streams rows and stops at `limit + 1`; returns the rows, a truncation flag and the columns.
+async fn pg_read_only_rows(pool: &PgPool, query: &str, limit: usize) -> Result<(Vec<PgRow>, bool, Vec<String>)> {
     let mut tx = pool.begin_with("BEGIN READ ONLY").await
         .context("unable to start a read-only Postgres transaction")?;
-    let rows = sqlx::query(query).fetch_all(&mut *tx).await;
+    let read = async {
+        let (rows, truncated) = collect_limited(sqlx::query(query).fetch(&mut *tx), limit).await?;
+        let columns = match rows.first() {
+            Some(row) => row.columns().iter().map(|c| c.name().to_string()).collect(),
+            None => (&mut *tx).describe(query).await?.columns().iter().map(|c| c.name().to_string()).collect(),
+        };
+        Ok::<_, sqlx::Error>((rows, truncated, columns))
+    }
+    .await;
     tx.rollback().await.context("unable to roll back the read-only Postgres transaction")?;
-    rows.context("Postgres read failed; writes require a separate, explicitly approved statement")
+    read.context("Postgres read failed; writes require a separate, explicitly approved statement")
 }
 
 async fn execute_postgres_query(
+    pool: &PgPool,
     source: &DatabaseSourceConfig,
     query: &str,
     requested_row_limit: Option<u32>,
 ) -> Result<QueryExecutionOutput> {
-    let opts = pg_connect_options(source)?;
     let timeout = source_timeout(source);
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(timeout)
-        .connect_with(opts)
-        .await
-        .context("unable to connect to Postgres")?;
     let operation = classify_sql_operation(query);
-    let is_read = matches!(operation, DatabaseActivityOperation::Read);
-    let row_limit = source_row_limit(source, requested_row_limit) as usize;
-    let outcome = if is_read {
-        let rows = tokio_timeout(timeout, pg_read_only_rows(&pool, query))
+    let engine = source.engine.agent_id().to_string();
+    if operation == DatabaseActivityOperation::Read {
+        let row_limit = source_row_limit(source, requested_row_limit) as usize;
+        let (rows, truncated, columns) = tokio_timeout(timeout, pg_read_only_rows(pool, query, row_limit))
             .await
             .context("Postgres query timed out")??;
-        let truncated = rows.len() > row_limit;
-        let rows = rows.into_iter().take(row_limit).collect::<Vec<_>>();
-        let columns = rows
-            .first()
-            .map(|row| {
-                row.columns()
-                    .iter()
-                    .map(|c| c.name().to_string())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
         let json_rows = rows.iter().map(pg_row_to_json).collect::<Vec<_>>();
-        QueryExecutionOutput {
+        Ok(QueryExecutionOutput {
             source: source.name.clone(),
-            engine: source.engine.agent_id().to_string(),
+            engine,
             operation,
             row_count: json_rows.len() as u64,
             columns,
             rows: json_rows,
             rows_affected: None,
             truncated,
-        }
+        })
     } else {
-        let result = tokio_timeout(timeout, sqlx::query(query).execute(&pool))
+        let result = tokio_timeout(timeout, sqlx::query(query).execute(pool))
             .await
             .context("Postgres query timed out")?
             .context("Postgres query failed")?;
-        QueryExecutionOutput {
+        Ok(QueryExecutionOutput {
             source: source.name.clone(),
-            engine: source.engine.agent_id().to_string(),
+            engine,
             operation,
             columns: Vec::new(),
             rows: Vec::new(),
             row_count: 0,
             rows_affected: Some(result.rows_affected()),
             truncated: false,
-        }
-    };
-    pool.close().await;
-    Ok(outcome)
+        })
+    }
 }
 
-/// Runs a read-classified query in a server-enforced READ ONLY transaction that is always
-/// rolled back. The query is prepared, so the server rejects multi-statement input.
-async fn my_read_only_rows(pool: &MySqlPool, query: &str) -> Result<Vec<MySqlRow>> {
+/// Same contract as `pg_read_only_rows`, for MySQL.
+async fn my_read_only_rows(pool: &MySqlPool, query: &str, limit: usize) -> Result<(Vec<MySqlRow>, bool, Vec<String>)> {
     let mut tx = pool.begin_with("START TRANSACTION READ ONLY").await
         .context("unable to start a read-only MySQL transaction")?;
-    let rows = sqlx::query(query).fetch_all(&mut *tx).await;
+    let read = async {
+        let (rows, truncated) = collect_limited(sqlx::query(query).fetch(&mut *tx), limit).await?;
+        let columns = match rows.first() {
+            Some(row) => row.columns().iter().map(|c| c.name().to_string()).collect(),
+            None => (&mut *tx).describe(query).await?.columns().iter().map(|c| c.name().to_string()).collect(),
+        };
+        Ok::<_, sqlx::Error>((rows, truncated, columns))
+    }
+    .await;
     tx.rollback().await.context("unable to roll back the read-only MySQL transaction")?;
-    rows.context("MySQL read failed; writes require a separate, explicitly approved statement")
+    read.context("MySQL read failed; writes require a separate, explicitly approved statement")
 }
 
 async fn execute_mysql_query(
+    pool: &MySqlPool,
     source: &DatabaseSourceConfig,
     query: &str,
     requested_row_limit: Option<u32>,
 ) -> Result<QueryExecutionOutput> {
-    let opts = my_connect_options(source)?;
     let timeout = source_timeout(source);
-    let pool = MySqlPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(timeout)
-        .connect_with(opts)
-        .await
-        .context("unable to connect to MySQL")?;
     let operation = classify_sql_operation(query);
-    let is_read = matches!(operation, DatabaseActivityOperation::Read);
-    let row_limit = source_row_limit(source, requested_row_limit) as usize;
-    let outcome = if is_read {
-        let rows = tokio_timeout(timeout, my_read_only_rows(&pool, query))
+    let engine = source.engine.agent_id().to_string();
+    if operation == DatabaseActivityOperation::Read {
+        let row_limit = source_row_limit(source, requested_row_limit) as usize;
+        let (rows, truncated, columns) = tokio_timeout(timeout, my_read_only_rows(pool, query, row_limit))
             .await
             .context("MySQL query timed out")??;
-        let truncated = rows.len() > row_limit;
-        let rows = rows.into_iter().take(row_limit).collect::<Vec<_>>();
-        let columns = rows
-            .first()
-            .map(|row| {
-                row.columns()
-                    .iter()
-                    .map(|c| c.name().to_string())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
         let json_rows = rows.iter().map(mysql_row_to_json).collect::<Vec<_>>();
-        QueryExecutionOutput {
+        Ok(QueryExecutionOutput {
             source: source.name.clone(),
-            engine: source.engine.agent_id().to_string(),
+            engine,
             operation,
             row_count: json_rows.len() as u64,
             columns,
             rows: json_rows,
             rows_affected: None,
             truncated,
-        }
+        })
     } else {
-        let result = tokio_timeout(timeout, sqlx::query(query).execute(&pool))
+        let result = tokio_timeout(timeout, sqlx::query(query).execute(pool))
             .await
             .context("MySQL query timed out")?
             .context("MySQL query failed")?;
-        QueryExecutionOutput {
+        Ok(QueryExecutionOutput {
             source: source.name.clone(),
-            engine: source.engine.agent_id().to_string(),
+            engine,
             operation,
             columns: Vec::new(),
             rows: Vec::new(),
             row_count: 0,
             rows_affected: Some(result.rows_affected()),
             truncated: false,
-        }
-    };
-    pool.close().await;
-    Ok(outcome)
+        })
+    }
+}
+
+/// NULL is always JSON null. A non-null value of a type we cannot decode becomes an explicit
+/// marker string, never null.
+fn cell_json(is_null: bool, type_name: &str, decoded: Option<Value>) -> Value {
+    if is_null {
+        return Value::Null;
+    }
+    decoded.unwrap_or_else(|| Value::String(format!("[unsupported type: {type_name}]")))
+}
+
+fn cell<'r, R, T>(row: &'r R, index: usize) -> Option<T>
+where
+    R: Row,
+    T: sqlx::Decode<'r, R::Database> + sqlx::Type<R::Database>,
+    usize: sqlx::ColumnIndex<R>,
+{
+    row.try_get(index).ok()
+}
+
+fn float_json(value: f64) -> Option<Value> {
+    serde_json::Number::from_f64(value).map(Value::Number)
+}
+
+fn f32_json(value: f32) -> Option<Value> {
+    value.to_string().parse().ok().and_then(float_json)
 }
 
 fn pg_row_to_json(row: &PgRow) -> BTreeMap<String, Value> {
-    let mut out = BTreeMap::new();
-    for column in row.columns() {
-        let name = column.name().to_string();
-        let type_name = column.type_info().name().to_string();
-        let value = pg_value_to_json(row, column.ordinal(), &type_name);
-        out.insert(name, value);
-    }
-    out
+    row.columns()
+        .iter()
+        .map(|column| {
+            let type_name = column.type_info().name();
+            let is_null = row.try_get_raw(column.ordinal()).map_or(false, |raw| raw.is_null());
+            let decoded = if is_null { None } else { pg_decode(row, column.ordinal(), type_name) };
+            (column.name().to_string(), cell_json(is_null, type_name, decoded))
+        })
+        .collect()
 }
 
-fn pg_value_to_json(row: &PgRow, index: usize, type_name: &str) -> Value {
+fn pg_decode(row: &PgRow, i: usize, type_name: &str) -> Option<Value> {
     match type_name {
-        "BOOL" => row
-            .try_get::<Option<bool>, _>(index)
-            .ok()
-            .flatten()
-            .map(Value::Bool)
-            .unwrap_or(Value::Null),
-        "INT2" | "INT4" => row
-            .try_get::<Option<i32>, _>(index)
-            .ok()
-            .flatten()
-            .map(|v| Value::Number(v.into()))
-            .unwrap_or(Value::Null),
-        "INT8" => row
-            .try_get::<Option<i64>, _>(index)
-            .ok()
-            .flatten()
-            .map(|v| Value::Number(v.into()))
-            .unwrap_or(Value::Null),
-        "FLOAT4" => row
-            .try_get::<Option<f32>, _>(index)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::Number::from_f64(v as f64).map(Value::Number))
-            .unwrap_or(Value::Null),
-        "FLOAT8" | "NUMERIC" => row
-            .try_get::<Option<f64>, _>(index)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::Number::from_f64(v).map(Value::Number))
-            .unwrap_or(Value::Null),
-        "JSON" | "JSONB" => row
-            .try_get::<Option<Value>, _>(index)
-            .ok()
-            .flatten()
-            .unwrap_or(Value::Null),
-        _ => row
-            .try_get::<Option<String>, _>(index)
-            .ok()
-            .flatten()
-            .map(Value::String)
-            .unwrap_or_else(|| Value::String(format!("[{type_name}]"))),
+        "BOOL" => cell::<_, bool>(row, i).map(Value::from),
+        "INT2" => cell::<_, i16>(row, i).map(Value::from),
+        "INT4" => cell::<_, i32>(row, i).map(Value::from),
+        "INT8" => cell::<_, i64>(row, i).map(Value::from),
+        "FLOAT4" => cell::<_, f32>(row, i).and_then(f32_json),
+        "FLOAT8" => cell::<_, f64>(row, i).and_then(float_json),
+        "NUMERIC" => cell::<_, Decimal>(row, i).map(|v| Value::String(v.to_string())),
+        "UUID" => cell::<_, Uuid>(row, i).map(|v| Value::String(v.to_string())),
+        "TIMESTAMPTZ" => cell::<_, DateTime<Utc>>(row, i).map(|v| Value::String(v.to_rfc3339())),
+        "TIMESTAMP" => cell::<_, NaiveDateTime>(row, i).map(|v| Value::String(v.to_string())),
+        "DATE" => cell::<_, NaiveDate>(row, i).map(|v| Value::String(v.to_string())),
+        "TIME" => cell::<_, NaiveTime>(row, i).map(|v| Value::String(v.to_string())),
+        "JSON" | "JSONB" => cell::<_, Value>(row, i),
+        _ => cell::<_, String>(row, i).map(Value::String),
     }
 }
 
 fn mysql_row_to_json(row: &MySqlRow) -> BTreeMap<String, Value> {
-    let mut out = BTreeMap::new();
-    for column in row.columns() {
-        let name = column.name().to_string();
-        let type_name = column.type_info().name().to_string();
-        let value = mysql_value_to_json(row, column.ordinal(), &type_name);
-        out.insert(name, value);
-    }
-    out
+    row.columns()
+        .iter()
+        .map(|column| {
+            let type_name = column.type_info().name();
+            let is_null = row.try_get_raw(column.ordinal()).map_or(false, |raw| raw.is_null());
+            let decoded = if is_null { None } else { mysql_decode(row, column.ordinal(), type_name) };
+            (column.name().to_string(), cell_json(is_null, type_name, decoded))
+        })
+        .collect()
 }
 
-fn mysql_value_to_json(row: &MySqlRow, index: usize, type_name: &str) -> Value {
-    let upper = type_name.to_ascii_uppercase();
-    if upper.contains("INT") {
-        if let Ok(Some(value)) = row.try_get::<Option<i64>, _>(index) {
-            return Value::Number(value.into());
-        }
+fn mysql_decode(row: &MySqlRow, i: usize, type_name: &str) -> Option<Value> {
+    if type_name.ends_with(" UNSIGNED") {
+        return cell::<_, u64>(row, i).map(Value::from);
     }
-    if upper.contains("DECIMAL") || upper.contains("DOUBLE") || upper.contains("FLOAT") {
-        if let Ok(Some(value)) = row.try_get::<Option<f64>, _>(index) {
-            if let Some(num) = serde_json::Number::from_f64(value) {
-                return Value::Number(num);
-            }
-        }
+    match type_name {
+        "BOOLEAN" => cell::<_, bool>(row, i).map(Value::from),
+        "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" => cell::<_, i64>(row, i).map(Value::from),
+        "YEAR" => cell::<_, u16>(row, i).map(Value::from),
+        "FLOAT" => cell::<_, f32>(row, i).and_then(f32_json),
+        "DOUBLE" => cell::<_, f64>(row, i).and_then(float_json),
+        "DECIMAL" => cell::<_, Decimal>(row, i).map(|v| Value::String(v.to_string())),
+        "TIMESTAMP" => cell::<_, DateTime<Utc>>(row, i).map(|v| Value::String(v.to_rfc3339())),
+        "DATETIME" => cell::<_, NaiveDateTime>(row, i).map(|v| Value::String(v.to_string())),
+        "DATE" => cell::<_, NaiveDate>(row, i).map(|v| Value::String(v.to_string())),
+        "TIME" => cell::<_, NaiveTime>(row, i).map(|v| Value::String(v.to_string())),
+        "JSON" => cell::<_, Value>(row, i),
+        _ => cell::<_, String>(row, i).map(Value::String),
     }
-    if upper.contains("BOOL") || upper == "TINYINT(1)" {
-        if let Ok(Some(value)) = row.try_get::<Option<bool>, _>(index) {
-            return Value::Bool(value);
-        }
-    }
-    if upper.contains("JSON") {
-        if let Ok(Some(value)) = row.try_get::<Option<Value>, _>(index) {
-            return value;
-        }
-    }
-    if let Ok(Some(value)) = row.try_get::<Option<String>, _>(index) {
-        return Value::String(value);
-    }
-    Value::Null
 }
 
 #[cfg(test)]
 mod sqlx_tests {
     use super::*;
+    use futures_util::StreamExt;
 
     #[test]
     fn connect_options_disable_statement_logging() {
@@ -1568,6 +1659,29 @@ mod sqlx_tests {
         assert!(format!("{:?}", my_connect_options(&source).unwrap()).contains("ca.pem"));
     }
 
+    #[tokio::test]
+    async fn collect_limited_stops_one_past_the_limit() {
+        let polled = std::cell::Cell::new(0);
+        let source = futures_util::stream::iter(0..100).map(|n| {
+            polled.set(polled.get() + 1);
+            Ok::<_, sqlx::Error>(n)
+        });
+        let (items, truncated) = collect_limited(Box::pin(source), 3).await.unwrap();
+        assert_eq!((items, truncated), (vec![0, 1, 2], true));
+        assert_eq!(polled.get(), 4);
+        let (items, truncated) = collect_limited(futures_util::stream::iter([Ok::<_, sqlx::Error>(1)]), 3).await.unwrap();
+        assert_eq!((items, truncated), (vec![1], false));
+    }
+
+    #[test]
+    fn null_stays_null_and_unsupported_is_marked() {
+        assert_eq!(cell_json(true, "TEXT", None), Value::Null);
+        assert_eq!(cell_json(false, "TEXT", Some(json!("x"))), json!("x"));
+        let marker = cell_json(false, "INTERVAL", None);
+        assert_ne!(marker, Value::Null);
+        assert!(marker.as_str().unwrap().contains("INTERVAL"));
+    }
+
     // Integration tests: run by hand with explicit test-database URLs, e.g.
     // CLAAKE_TEST_PG_URL=postgresql://... cargo test -- --ignored
     async fn pg_pool() -> PgPool {
@@ -1592,9 +1706,9 @@ mod sqlx_tests {
             "SELECT id INTO claake_ro_copy FROM claake_ro_test",
             "SELECT 1; DELETE FROM claake_ro_test",
         ] {
-            assert!(pg_read_only_rows(&pool, q).await.is_err(), "{q}");
+            assert!(pg_read_only_rows(&pool, q, 10).await.is_err(), "{q}");
         }
-        assert!(pg_read_only_rows(&pool, "SELECT 1 AS one").await.is_ok());
+        assert!(pg_read_only_rows(&pool, "SELECT 1 AS one", 10).await.is_ok());
         sqlx::raw_sql("DROP TABLE claake_ro_test").execute(&pool).await.unwrap();
     }
 
@@ -1607,9 +1721,60 @@ mod sqlx_tests {
             "DELETE FROM claake_ro_test",
             "SELECT 1; DELETE FROM claake_ro_test",
         ] {
-            assert!(my_read_only_rows(&pool, q).await.is_err(), "{q}");
+            assert!(my_read_only_rows(&pool, q, 10).await.is_err(), "{q}");
         }
-        assert!(my_read_only_rows(&pool, "SELECT 1 AS one").await.is_ok());
+        assert!(my_read_only_rows(&pool, "SELECT 1 AS one", 10).await.is_ok());
         sqlx::raw_sql("DROP TABLE claake_ro_test").execute(&pool).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn postgres_values_are_exact_and_streams_are_bounded() {
+        let pool = pg_pool().await;
+        let (rows, truncated, columns) = pg_read_only_rows(&pool, "SELECT \
+            1::int2 AS i2, 12345678901::int8 AS i8, 1.50::numeric(10,2) AS num, \
+            '2a2f6f0e-0000-4000-8000-000000000001'::uuid AS id, \
+            '2024-01-02 03:04:05+00'::timestamptz AS ts, '2024-01-02'::date AS d, \
+            '{\"a\":1}'::jsonb AS j, NULL::text AS n, '1 day'::interval AS iv", 10).await.unwrap();
+        assert!(!truncated);
+        assert_eq!(columns.len(), 9);
+        let row = pg_row_to_json(&rows[0]);
+        assert_eq!(row["i2"], json!(1));
+        assert_eq!(row["i8"], json!(12345678901i64));
+        assert_eq!(row["num"], json!("1.50"));
+        assert_eq!(row["id"], json!("2a2f6f0e-0000-4000-8000-000000000001"));
+        assert_eq!(row["ts"], json!("2024-01-02T03:04:05+00:00"));
+        assert_eq!(row["d"], json!("2024-01-02"));
+        assert_eq!(row["j"], json!({"a": 1}));
+        assert_eq!(row["n"], Value::Null);
+        assert!(row["iv"].as_str().unwrap().contains("INTERVAL"));
+        let (rows, truncated, _) = pg_read_only_rows(&pool, "SELECT * FROM generate_series(1, 100)", 5).await.unwrap();
+        assert_eq!((rows.len(), truncated), (5, true));
+        let (rows, _, columns) = pg_read_only_rows(&pool, "SELECT 1 AS one WHERE false", 5).await.unwrap();
+        assert_eq!((rows.len(), columns), (0, vec!["one".to_string()]));
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn mysql_values_are_exact_and_streams_are_bounded() {
+        let pool = my_pool().await;
+        let (rows, truncated, columns) = my_read_only_rows(&pool, "SELECT \
+            CAST(18446744073709551615 AS UNSIGNED) AS big, CAST(1.50 AS DECIMAL(10,2)) AS num, \
+            CAST(-3 AS SIGNED) AS neg, CAST('2024-01-02 03:04:05' AS DATETIME) AS dt, \
+            CAST('2024-01-02' AS DATE) AS d, NULL AS n", 10).await.unwrap();
+        assert!(!truncated);
+        assert_eq!(columns.len(), 6);
+        let row = mysql_row_to_json(&rows[0]);
+        assert_eq!(row["big"], json!(u64::MAX));
+        assert_eq!(row["num"], json!("1.50"));
+        assert_eq!(row["neg"], json!(-3));
+        assert_eq!(row["dt"], json!("2024-01-02 03:04:05"));
+        assert_eq!(row["d"], json!("2024-01-02"));
+        assert_eq!(row["n"], Value::Null);
+        let (rows, truncated, _) = my_read_only_rows(&pool,
+            "SELECT n FROM (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3) t", 2).await.unwrap();
+        assert_eq!((rows.len(), truncated), (2, true));
+        let (rows, _, columns) = my_read_only_rows(&pool, "SELECT 1 AS one FROM DUAL WHERE false", 5).await.unwrap();
+        assert_eq!((rows.len(), columns), (0, vec!["one".to_string()]));
     }
 }
