@@ -136,14 +136,21 @@ pub(super) async fn set_conversation_learning(
 #[derive(Default)]
 pub(super) struct RlmRuntime {
     sidecar: Option<Sidecar>,
-    /// conversation id -> Prime activeSessionId
-    sessions: HashMap<String, String>,
+    /// conversation id -> Prime session
+    sessions: HashMap<String, RlmSession>,
     /// Prime provider ids the running daemon was started with.
     providers: Vec<String>,
     observers: HashMap<String, tokio::task::JoinHandle<()>>,
 }
 
 pub(super) type SharedRlm = Arc<Mutex<RlmRuntime>>;
+
+struct RlmSession {
+    /// Prime activeSessionId
+    id: String,
+    /// `provider/model` and thinking level last applied to the session.
+    selection: Option<(Option<String>, Option<ThinkingLevelInput>)>,
+}
 
 /// Reuses the providers already signed in to Claake Code (same OAuth logins and API keys as the
 /// classic chat). Each OAuth token is refreshed by Claake's own provider code first; Prime only
@@ -282,7 +289,7 @@ async fn apply_model(
     credentials: &[(String, prime::PrimeCredential)],
 ) -> std::result::Result<(), String> {
     let provider = prime_provider(&model.provider, credentials)?;
-    let refused = |_| format!("Prime refused model {}/{} (provider not signed in or unknown to Prime)", model.provider, model.name);
+    let refused = |err: anyhow::Error| format!("Prime refused model {}/{}: {}", model.provider, model.name, error_to_string(err));
     match prime::set_model(socket, session_id, provider, &model.name).await {
         Ok(()) => {}
         // Use only Gemini models with a native catalog entry and validated provider settings.
@@ -488,12 +495,13 @@ pub(super) async fn send_rlm_message(
     if !worktree.is_dir() {
         return Err(format!("RLM worktree is missing: {}", binding.worktree_path));
     }
-    let (socket, session_id, credentials) = {
+    let selection = (input.model.as_ref().map(|model| format!("{}/{}", model.provider, model.name)), input.thinking);
+    let (socket, session_id, credentials, applied) = {
         let mut runtime = state.rlm.lock().await;
         let (socket, credentials) =
             ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?;
         let session_id = match runtime.sessions.get(&input.conversation_id) {
-            Some(id) => id.clone(),
+            Some(session) => session.id.clone(),
             None => {
                 // A stored session file means this conversation already ran: reopen its transcript.
                 let (id, file) = prime::create_rlm_session_with(
@@ -508,18 +516,26 @@ pub(super) async fn send_rlm_message(
                 if let Some(file) = file {
                     state.store.set_rlm_session(&input.conversation_id, Some(&file)).map_err(error_to_string)?;
                 }
-                runtime.sessions.insert(input.conversation_id.clone(), id.clone());
+                runtime.sessions.insert(input.conversation_id.clone(), RlmSession { id: id.clone(), selection: None });
                 id
             }
         };
-        (socket, session_id, credentials)
+        let applied = runtime.sessions[&input.conversation_id].selection.as_ref() == Some(&selection);
+        (socket, session_id, credentials, applied)
     };
-    if let Some(model) = &input.model {
-        apply_model(&state, &socket, &session_id, model, input.thinking, &credentials).await?;
-    } else if let Some(level) = input.thinking {
-        prime::set_thinking_level(&socket, &session_id, prime_thinking_level(level))
-            .await
-            .map_err(error_to_string)?;
+    // Prime queues a prompt at once but makes a model switch wait for a running compaction,
+    // past the 30 s command timeout: an unchanged selection is not sent again.
+    if !applied {
+        if let Some(model) = &input.model {
+            apply_model(&state, &socket, &session_id, model, input.thinking, &credentials).await?;
+        } else if let Some(level) = input.thinking {
+            prime::set_thinking_level(&socket, &session_id, prime_thinking_level(level))
+                .await
+                .map_err(error_to_string)?;
+        }
+        if let Some(session) = state.rlm.lock().await.sessions.get_mut(&input.conversation_id) {
+            session.selection = Some(selection);
+        }
     }
     ensure_observer(&app, state.inner(), &workspace_id, &input.conversation_id, &socket, &session_id).await?;
     let lessons = state.store.lessons_prompt_for(&input.conversation_id, &text);
@@ -631,7 +647,7 @@ pub(super) async fn stop_rlm_turn(
     let (socket, session_id) = {
         let runtime = state.rlm.lock().await;
         let socket = runtime.sidecar.as_ref().map(|s| s.socket.clone());
-        (socket, runtime.sessions.get(&input.conversation_id).cloned())
+        (socket, runtime.sessions.get(&input.conversation_id).map(|session| session.id.clone()))
     };
     let (Some(socket), Some(session_id)) = (socket, session_id) else { return Ok(()) };
     prime::call(&socket, serde_json::json!({"type":"abort_and_clear_queue","activeSessionId":session_id}),

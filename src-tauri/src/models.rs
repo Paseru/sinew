@@ -844,7 +844,7 @@ pub(super) enum MessageVisibilityInput {
     SystemReminder,
 }
 
-#[derive(Debug, Deserialize, Clone, Copy)]
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum ThinkingLevelInput {
     Off,
