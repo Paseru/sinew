@@ -495,6 +495,36 @@ pub fn declare_model(agent_dir: &std::path::Path, model: &ModelDeclaration) -> R
     Ok(())
 }
 
+/// Context size at which Prime compacts, even when the model window is larger.
+const COMPACTION_TRIGGER_TOKENS: u64 = 128_000;
+
+/// Merges the compaction trigger into Prime's `settings.json`, keeping every other key (Prime
+/// stores its own preferences there). A missing file is created; content that is not a JSON
+/// object is left untouched.
+fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
+    std::fs::create_dir_all(agent_dir).context("create Prime agent dir")?;
+    let target = agent_dir.join("settings.json");
+    let mut document = match std::fs::read(&target) {
+        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+            Ok(document) if document.is_object() => document,
+            _ => {
+                tracing::warn!(path = %target.display(), "Prime settings.json is not a JSON object; left untouched");
+                return Ok(());
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => return Err(error).context("read Prime settings file"),
+    };
+    if !document["compaction"].is_object() {
+        document["compaction"] = json!({});
+    }
+    document["compaction"]["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS);
+    let temp = agent_dir.join(".settings.json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write Prime settings file")?;
+    std::fs::rename(&temp, &target).context("install Prime settings file")?;
+    Ok(())
+}
+
 /// Returns the response `data`. Session events arriving before the response are dropped:
 /// the attach snapshot already covers them.
 async fn wait_response(connection: &mut Connection, id: &str) -> Result<Value> {
@@ -1085,6 +1115,9 @@ fn kill_family(id: u32) {
 impl Sidecar {
     pub async fn start(config: &SidecarConfig) -> Result<Self> {
         let root = data_root(&config.data_dir)?;
+        if let Err(error) = apply_prime_settings(&root.join("agent")) {
+            tracing::warn!(%error, "could not apply Prime settings");
+        }
         let socket = new_endpoint()?;
         // Never contact the shared legacy marker: it may name another live app's daemon.
         let _ = std::fs::remove_file(root.join("daemon.socket"));
@@ -1605,6 +1638,30 @@ mod tests {
             PythonPackage { name: "typing-extensions".into(), version: "4.12.2".into() },
         ]);
         let _ = std::fs::remove_dir_all(venv);
+    }
+
+    #[test]
+    fn prime_settings_merge_keeps_other_keys() {
+        let dir = std::env::temp_dir().join(format!("cc-prime-settings-{}", uuid::Uuid::new_v4()));
+        apply_prime_settings(&dir).unwrap();
+        let read = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(read(), json!({"compaction": {"triggerTokens": 128000}}));
+        std::fs::write(dir.join("settings.json"), r#"{"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":1}}"#).unwrap();
+        apply_prime_settings(&dir).unwrap();
+        assert_eq!(read(), json!({"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":128000}}));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn prime_settings_merge_leaves_invalid_json_untouched() {
+        let dir = std::env::temp_dir().join(format!("cc-prime-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for content in ["{not json", "[1]"] {
+            std::fs::write(dir.join("settings.json"), content).unwrap();
+            apply_prime_settings(&dir).unwrap();
+            assert_eq!(std::fs::read_to_string(dir.join("settings.json")).unwrap(), content);
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[cfg(unix)]

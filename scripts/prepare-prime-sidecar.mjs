@@ -1,7 +1,8 @@
 // Bundles the RLM chat engine: `prime-agent` (built from a pinned commit), its Python kernel
-// sources `prime-agent-runtime` (same commit, shipped as a resource) and `uv` (pinned release,
+// sources `prime-agent-runtime` and bundled `skills/` (same commit, shipped as resources) and `uv` (pinned release,
 // SHA-256 verified). Prime finds `uv` on PATH; the app puts the sidecar directory first.
 // Without `prime-agent-runtime` the kernel cannot be installed: it is not on any package registry.
+// Without `skills/` the kernel lacks agent_message, edit, compact, goal, websearch...
 //
 // Opt-in because compiling Prime takes minutes: runs only when CLAAKECODE_BUNDLE_PRIME=1
 // (release CI) or when invoked directly with --force.
@@ -30,6 +31,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDir, "..");
 const binariesDir = path.join(projectRoot, "src-tauri", "binaries");
 const runtimeDir = path.join(projectRoot, "src-tauri", "prime", "prime-agent-runtime");
+const skillsDir = path.join(projectRoot, "src-tauri", "prime", "skills");
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
@@ -48,6 +50,7 @@ export async function preparePrime() {
     await ensurePrime(triple);
   }
   await ensureRuntime();
+  await ensureSkills();
   if (process.platform === "darwin") {
     for (const name of ["uv", "prime-agent"]) {
       await lipo(name, triples);
@@ -152,6 +155,22 @@ async function ensureRuntime() {
   }
   await fs.writeFile(stamp, `${PRIME_SHA}\n`);
   console.log(`prepared ${path.relative(projectRoot, runtimeDir)}`);
+}
+
+/** Prime's bundled executable skills, copied from the same pinned commit. */
+async function ensureSkills() {
+  const stamp = path.join(skillsDir, ".prime-sha");
+  const current = await fs.readFile(stamp, "utf8").catch(() => "");
+  if (current.trim() === PRIME_SHA && (await isFile(path.join(skillsDir, "agent-message", "SKILL.md")))) {
+    return console.log("prime skills already present");
+  }
+  await fs.rm(skillsDir, { recursive: true, force: true });
+  await fs.cp(path.join(await primeSource(), "skills"), skillsDir, {
+    recursive: true,
+    filter: (file) => !file.includes("__pycache__"),
+  });
+  await fs.writeFile(stamp, `${PRIME_SHA}\n`);
+  console.log(`prepared ${path.relative(projectRoot, skillsDir)}`);
 }
 
 async function lipo(name, triples) {
