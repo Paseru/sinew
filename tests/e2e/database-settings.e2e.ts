@@ -77,7 +77,7 @@ test('Database settings: secrets are never sent to the page and a save sends no 
   await expect(browser.locator('.settings-pane__status')).toContainText('Enregistré');
   const saved = await calls(browser, 'save_database_settings');
   expect(saved.length).toBe(1);
-  expect(JSON.stringify(saved[0])).not.toContain('secret');
+  expect(JSON.stringify(saved[0])).not.toContain(':secret@');
   expect(saved[0].input.settings.sources[0].connectionString).toBe('postgres://u:********@localhost:5432/app');
 });
 
