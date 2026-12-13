@@ -3,9 +3,6 @@
 export const settings = {
   pane: {
     serversFailed: (n: number) => `${n} server${n === 1 ? "" : "s"} failed`,
-    embeddingCleared: "Cleared",
-    reindexing: "Re-indexing…",
-    reindexed: "Re-indexed",
     activityCleared: "Activity cleared",
     apiKeySaved: "API key saved",
     apiKeyRemoved: "API key removed",
@@ -45,7 +42,6 @@ export const settings = {
     hooks: "IDE hooks",
     performance: "Performance",
     claaky: "Claaky",
-    embeddings: "Embeddings",
     voice: "Voice",
     agents: "Agents",
     sections: "Settings sections",

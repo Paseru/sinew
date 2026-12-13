@@ -4,9 +4,6 @@ import type { settings as en } from "../en/settings";
 export const settings: typeof en = {
   pane: {
     serversFailed: (n: number) => `${n} serveur${n === 1 ? "" : "s"} en échec`,
-    embeddingCleared: "Effacé",
-    reindexing: "Réindexation…",
-    reindexed: "Réindexé",
     activityCleared: "Activité effacée",
     apiKeySaved: "Clé API enregistrée",
     apiKeyRemoved: "Clé API supprimée",
@@ -46,7 +43,6 @@ export const settings: typeof en = {
     hooks: "IDE hooks",
     performance: "Performance",
     claaky: "Claaky",
-    embeddings: "Embeddings",
     voice: "Voix",
     agents: "Agents",
     sections: "Sections des réglages",

@@ -658,7 +658,6 @@ A single flipped run is within model noise, hence the margin of 2.
 | Integration | What it does |
 |---|---|
 | **Database Sources** | Connection profiles used by the [database tools](#t-db), with read-only and confirmation flags per source |
-| **Embedding** | Pick and configure one of seven embedding providers |
 | **Prod** | Connect deploy platforms (Vercel, Railway, Netlify, Render, Fly, Heroku, Cloudflare, Supabase): install their CLI and log in from a visible terminal, tokens stored locally |
 
 <a id="architecture"></a>

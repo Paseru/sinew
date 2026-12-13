@@ -41,7 +41,7 @@ Code map:
 │   ├── claaky2d/ — prototype du Claaky 2D : claaky2d.js/.css (dessin + poses), preview.html (planche animée), shoot.mjs (rend claaky2d-preview.png via Playwright)
 │   ├── plansPrimeAgent.md — plan complet par features : intégration Prime Agent, Auto Compute, Python persistant, chat RLM, mémoire/apprentissage et UI/UX
 │   ├── EDIT_TOOL_COMPARISON.md — comparaison des outils d'édition
-│   ├── EmbendingFeatures.md — plan des providers d'embeddings
+│   ├── EmbeddingFeatures.md — spec des providers d'embeddings, NON implémentée (l'écran Réglages › Embedding a été retiré)
 │   └── FeatureProd.md — plan de développement des providers Prod
 ├── claakecode-web — site vitrine statique (Vercel)
 │   ├── index.html — accueil ; section #rlm « RLM chat » animée au scroll (rlmRender(p, pre) pur : prélude « RLM » 3D, champ de points canvas, 5 scènes dont onglets Chat|RLM et Auto Compute, compteur roulant, tilt souris, repli mouvement réduit)

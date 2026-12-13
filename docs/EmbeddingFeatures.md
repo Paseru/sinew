@@ -1,4 +1,6 @@
-# Embedding Providers — Feature Documentation (`sinew-release-claake-1.21`)
+> **Status: NOT IMPLEMENTED.** The Settings → Embedding screen was a non-functional mock (nothing was saved, indexed or read by any agent) and has been removed. This document is kept only as the original spec; it describes nothing that ships. The removed code is in commit `a255969` (branch `backup/embedding-wip-2026-12-09`).
+
+# Embedding Providers — Feature Documentation (unimplemented spec) (`sinew-release-claake-1.21`)
 
 ## Overview
 

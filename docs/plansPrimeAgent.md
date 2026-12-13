@@ -173,7 +173,7 @@ Application active : `sinew/`. Ne pas modifier le snapshot `sinew-release-claake
 | Goal, compaction, nettoyage du contexte | Continuité et limites familiales compatibles avec Prime |
 | `ToolSettings` filtre et contrôle les tools | Autorisations globales + préférences de conversation + dépendances |
 | Store SQLite et conversations sauvegardées | Identités runtime, versions, projections, migrations et ownership |
-| Catalogue de providers d'embeddings côté UI | Vérifier les services d'exécution avant réutilisation ; catalogue ≠ index fonctionnel |
+| Catalogue de providers d'embeddings côté UI (écran retiré, jamais implémenté) | Vérifier les services d'exécution avant réutilisation ; catalogue ≠ index fonctionnel |
 | `AgentEvent` et replay des tours | Événements de kernel, agents, mémoire, service et resynchronisation |
 | Composer Mode/Model/Thinking | Un contrôle Compute compact ; pas une rangée de nombreux switches |
 | `ToolCard`, `ConversationList`, Settings | Cartes spécialisées, badges RLM, pages de supervision |
@@ -582,14 +582,14 @@ Chaque feature ci-dessous est une unité de travail suivable, avec réalisations
 **Réalisations et travail :**
 - [ ] Recherche textuelle SQLite FTS5 si build disponible, ou alternative vérifiée ; filtres de portée avant résultats.
 - [ ] Pipeline recherche/reclassement/déduplication/contradictions et budget tokens de retrieval.
-- [ ] Embeddings optionnels : vérifier services backend, réutiliser settings/credentials existants si compatible.
+- [ ] Embeddings optionnels : vérifier services backend, réutiliser les credentials existants si compatible.
 - [ ] Choisir index embarqué après benchmark ; pas de serveur vectoriel obligatoire en première version.
 - [ ] Conserver modèle/version/dimensions/hash du contenu avec vecteur ; rebuild explicite lors de changement.
 - [ ] Cloud embeddings : consentement sur texte envoyé ; local : téléchargement et ressources explicites.
 - [ ] Index reconstructible, reprises de jobs, limites/coût, mode offline et fallback lexical.
 - [ ] Oubli/suppression retire aussi les vecteurs ; sauvegardes traitées selon rétention documentée.
 
-**UI/UX :** configuration retrieval, statut index, réindexation et raisons des mémoires sélectionnées, lien vers Settings Embedding sans double configuration.
+**UI/UX :** configuration retrieval, statut index, réindexation et raisons des mémoires sélectionnées, réglages à créer avec la fonction (l'ancien écran Embedding a été retiré).
 
 **Validation :** paraphrases, conflits, pertinence et scope ; provider indisponible n'empêche pas mémoire lexicale ; mauvais modèle/dimension détecté.
 
@@ -1010,7 +1010,7 @@ Une instruction utilisateur explicite peut être enregistrée selon politique sa
 
 Filtres permissions/scope → recherche lexicale/sémantique → sélection/contradictions → budget de contexte → références consultables. Le texte original reste autorité. Changement de modèle/dimension invalide ou reconstruit index ; version de l'entrée suit suppression/correction.
 
-Le catalogue actuel d'embeddings Claake Code doit être audité pour vérifier l'exécution réelle avant intégration. Pas de serveur vectoriel distant obligatoire. Envoi cloud des textes opt-in ; modèle local implique poids/cache/mémoire à montrer séparément.
+Il n'existe aucune fonction d'embedding dans Claake Code (l'ancien écran de réglages, une maquette, a été retiré) : tout est à construire. Pas de serveur vectoriel distant obligatoire. Envoi cloud des textes opt-in ; modèle local implique poids/cache/mémoire à montrer séparément.
 
 ### 8.6 Apprentissage et limites
 
@@ -1120,7 +1120,7 @@ Compaction ≠ rewind. Restore kernel ≠ restore workspace. Changement d'env �
 - `ConversationList.tsx` : metadata harness et activité sans nouvelle sidebar obligatoire.
 - `chat/ChatPane.tsx`, `ToolCard.tsx`, `stream.ts` : hooks composés, cartes/états/replay.
 - `SettingsPane.tsx` : deux entrées et composants dédiés, pas de nouveaux milliers de lignes inline.
-- Settings Skills/Embedding existants : raccord sans double configuration.
+- Settings Skills existants : raccord sans double configuration (l'écran Embedding a été retiré, non implémenté).
 - `styles.css` : styles scoped et réutilisation design system.
 - `remote/public` : mapping nouvelles fonctionnalités avec UI réduite conforme aux droits.
 

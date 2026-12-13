@@ -948,13 +948,6 @@ html[data-theme="light"] .rlm-banner {
 .settings-pane {
   grid-template-columns: 190px 1fr;
 }
-.settings-pane__nav-item--embedding {
-  border: none;
-  background: transparent;
-}
-.settings-pane__nav-item--embedding .settings-pane__nav-label {
-  font-weight: inherit;
-}
 .settings-pane__nav-count {
   font-size: 11.5px;
   color: var(--text-3);
