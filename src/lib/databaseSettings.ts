@@ -365,7 +365,11 @@ export function databaseSourceError(source: DatabaseSourceConfig): string | null
   if (source.engine === "supabaseRest") {
     const rest = source.supabaseRest ?? defaultSupabaseRest();
     if (!isUrl(rest.projectUrl.trim())) return t.errSupabaseUrl(name);
-    if (!rest.anonKey.trim() && !rest.serviceRoleKey.trim()) return t.errSupabaseKey(name);
+    const saved = source.secretsSaved;
+    const clearing = source.clearSecrets;
+    const hasAnon = rest.anonKey.trim() || (saved?.anonKey && !clearing?.anonKey);
+    const hasService = rest.serviceRoleKey.trim() || (saved?.serviceRoleKey && !clearing?.serviceRoleKey);
+    if (!hasAnon && !hasService) return t.errSupabaseKey(name);
     return null;
   }
   if (source.credentialMode !== "fields") {
@@ -592,6 +596,7 @@ function normalizeActivityStatus(status: unknown): DatabaseActivityStatus {
   if (
     status === "success" ||
     status === "error" ||
+    status === "refused" ||
     status === "cancelled" ||
     status === "pending"
   ) {

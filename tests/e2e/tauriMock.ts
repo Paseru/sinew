@@ -121,6 +121,39 @@ export function installTauriMock(options: MockOptions) {
   }));
   let databaseActivity: any[] = [];
   const withoutStatus = (s: any) => JSON.stringify({ ...s, lastConnectionStatus: null });
+  // Secrets live apart from the sources, like the private file of the backend: the UI only sees flags.
+  const databaseSecrets: Record<string, Record<string, string>> = {};
+  const splitDatabaseSecrets = (source: any) => {
+    const stored = databaseSecrets[source.id] ?? {};
+    const clear = source.clearSecrets ?? {};
+    const next: Record<string, string> = {};
+    const view = JSON.parse(JSON.stringify(source));
+    delete view.clearSecrets;
+    const fields = [
+      ["password", view.fields, "password"],
+      ["anonKey", view.supabaseRest, "anonKey"],
+      ["serviceRoleKey", view.supabaseRest, "serviceRoleKey"],
+    ] as const;
+    for (const [key, holder, prop] of fields) {
+      const value = holder?.[prop] || (clear[key] ? "" : stored[key]) || "";
+      if (value) next[key] = value;
+      if (holder) holder[prop] = "";
+    }
+    const url = /^(\w+:\/\/[^:@/]+:)([^@/]*)(@.*)$/.exec(view.connectionString ?? "");
+    if (url) {
+      const real = url[2] === "********" ? stored.connectionPassword : url[2];
+      if (real) next.connectionPassword = real;
+      view.connectionString = `${url[1]}********${url[3]}`;
+    }
+    databaseSecrets[source.id] = next;
+    view.secretsSaved = {
+      password: Boolean(next.password || next.connectionPassword),
+      anonKey: Boolean(next.anonKey),
+      serviceRoleKey: Boolean(next.serviceRoleKey),
+    };
+    return view;
+  };
+  databaseSources = databaseSources.map(splitDatabaseSecrets);
 
   // Skill repositories: in-memory state mirroring the backend manifest.
   type MockRepo = SeedRepository & { enabled: boolean; autoUpdate: boolean; revision: string };
@@ -217,7 +250,9 @@ export function installTauriMock(options: MockOptions) {
     },
     list_database_settings: () => ({ sources: databaseSources }),
     save_database_settings: ({ input }) => {
-      databaseSources = input.settings.sources;
+      databaseSources = input.settings.sources.map(splitDatabaseSecrets);
+      const kept = new Set(databaseSources.map((s) => s.id));
+      databaseActivity = databaseActivity.filter((a) => kept.has(a.sourceId));
       return { sources: databaseSources };
     },
     // Like the backend: the status is stored only when the tested draft is the stored source.
@@ -229,7 +264,8 @@ export function installTauriMock(options: MockOptions) {
         timestampMs: Date.now(),
       };
       const stored = databaseSources.find((s) => s.id === input.source.id);
-      if (stored && withoutStatus(stored) === withoutStatus(input.source)) {
+      const { clearSecrets: _clear, ...draft } = input.source;
+      if (stored && withoutStatus(stored) === withoutStatus(draft)) {
         stored.lastConnectionStatus = status;
         emit("database-sources-changed", { activeCount: 1, sourceCount: databaseSources.length });
       }

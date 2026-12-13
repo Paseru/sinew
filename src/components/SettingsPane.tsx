@@ -29,6 +29,7 @@ import { Markdown } from "./chat/Markdown";
 import { ClaakeCodeMark } from "./ClaakeCodeMark";
 import { LanguagePicker } from "./LanguagePicker";
 import { DatabaseSection } from "./DatabaseSettingsSection";
+import { SettingsPicker } from "./SettingsPicker";
 import { ProdSection } from "./ProdSettingsSection";
 import { ClaakySettingsSection } from "./claaky/ClaakySettingsSection";
 import { PythonRuntimeSection } from "./PythonRuntimeSection";
@@ -134,6 +135,7 @@ const FALLBACK_TOOL_SETTINGS: ToolSettings = {
 const PROVIDERS_CHANGED_EVENT = "claakecode:providers-changed";
 const TOOL_SETTINGS_CHANGED_EVENT = "claakecode:tool-settings-changed";
 const BACKEND_DATABASE_SOURCES_CHANGED_EVENT = "database-sources-changed";
+const BACKEND_DATABASE_ACTIVITY_CHANGED_EVENT = "database-activity-changed";
 
 type Props = {
   workspacePath: string;
@@ -682,6 +684,25 @@ export function SettingsPane({ workspacePath }: Props) {
       return;
     }
     void loadDatabaseActivity(selectedDatabaseSourceId);
+  }, [selectedDatabaseSourceId, loadDatabaseActivity]);
+
+  // An agent query records activity while this page may be open.
+  useEffect(() => {
+    if (!selectedDatabaseSourceId) return;
+    let disposed = false;
+    let unlisten: UnlistenFn | null = null;
+    void listen(BACKEND_DATABASE_ACTIVITY_CHANGED_EVENT, () => {
+      if (!disposed) void loadDatabaseActivity(selectedDatabaseSourceId);
+    })
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
   }, [selectedDatabaseSourceId, loadDatabaseActivity]);
 
   const updateDatabaseSource = useCallback(
@@ -5219,88 +5240,6 @@ function SubAgentsSection({
         </main>
       </div>
     </>
-  );
-}
-
-function SettingsPicker({
-  value,
-  options,
-  onSelect,
-}: {
-  value: string;
-  options: { value: string; label: string; icon?: string }[];
-  onSelect: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      if (
-        ref.current &&
-        event.target instanceof Node &&
-        !ref.current.contains(event.target)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  const selected = options.find((opt) => opt.value === value);
-
-  return (
-    <div className="settings-pane__picker" ref={ref}>
-      <button
-        type="button"
-        className="settings-pane__picker-btn"
-        data-open={open ? "true" : "false"}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="settings-pane__picker-label">
-          {selected?.icon && (
-            <Icon icon={selected.icon} width={12} height={12} />
-          )}
-          <span>{selected?.label ?? "—"}</span>
-        </span>
-        <Icon icon="solar:alt-arrow-down-linear" width={11} height={11} />
-      </button>
-      {open && (
-        <div className="settings-pane__picker-pop" role="menu">
-          {options.map((opt) => {
-            const isSelected = opt.value === value;
-            return (
-              <button
-                type="button"
-                key={opt.value}
-                className="settings-pane__picker-row"
-                data-selected={isSelected ? "true" : "false"}
-                onClick={() => {
-                  onSelect(opt.value);
-                  setOpen(false);
-                }}
-              >
-                <span className="settings-pane__picker-row-label">
-                  {opt.icon && (
-                    <Icon icon={opt.icon} width={12} height={12} />
-                  )}
-                  <span>{opt.label}</span>
-                </span>
-                {isSelected && (
-                  <Icon
-                    icon="solar:check-read-linear"
-                    width={12}
-                    height={12}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
   );
 }
 

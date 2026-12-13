@@ -250,6 +250,7 @@ pub(super) async fn list_database_settings(
     state
         .store
         .load_database_settings()
+        .map(DatabaseSettings::redacted)
         .map_err(error_to_string)
 }
 
@@ -284,7 +285,11 @@ pub(super) async fn test_database_connection(
     state: State<'_, DesktopState>,
     input: TestDatabaseConnectionInput,
 ) -> std::result::Result<DatabaseConnectionTestResult, String> {
-    let source = input.source.normalized();
+    let source = state
+        .store
+        .resolve_database_source(input.source)
+        .map_err(error_to_string)?
+        .normalized();
     let result = test_database_source_connection(source.clone()).await;
 
     // Persist the status only when the tested draft is the stored source.

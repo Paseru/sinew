@@ -95,7 +95,8 @@ pub use store::{
     tool_settings_view, AppStore, ConversationSummary, GoalWorkflowState, MistralModelRecord,
     ModeModelSettings, OpenRouterModelRecord, PlanArtifactState, PlanWorkflowState,
     SavedConversation, ToolConfig, ToolConfigView, ToolSettings, ToolSettingsView,
-    TurnCheckpointRecord, WebSearchProvider, WorkspaceBootstrap, DEFAULT_PLAN_MODE_PROMPT,
+    TurnCheckpointRecord, WebSearchProvider, WorkspaceBootstrap, DATABASE_ACTIVITY_CHANGED,
+    DEFAULT_PLAN_MODE_PROMPT,
 };
 pub use subagent::{
     is_subagent_tool_name, subagent_system_prompt, SubAgentConfig, SubAgentSettings, SubAgentTool,

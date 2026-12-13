@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { useT } from "../lib/i18n";
+import { SettingsPicker, type PickerOption } from "./SettingsPicker";
 import type { Messages } from "../i18n/en";
 import type {
   DatabaseActivityEntry,
   DatabaseConnectionFields,
   DatabaseCredentialMode,
   DatabaseEngine,
+  DatabaseSecretFlags,
   DatabaseSettings,
   DatabaseSourceConfig,
   DatabaseSslMode,
@@ -84,7 +86,30 @@ const databaseSslOptions = (
   { value: "strict", label: t.sslStrict },
 ];
 
-type PickerOption = { value: string; label: string; icon?: string };
+
+type SecretKey = keyof DatabaseSecretFlags;
+
+function secretProps(
+  source: DatabaseSourceConfig,
+  key: SecretKey,
+  onChange: (patch: Partial<DatabaseSourceConfig>) => void,
+) {
+  const clearing = source.clearSecrets?.[key] === true;
+  return {
+    saved: source.secretsSaved?.[key] === true,
+    clearing,
+    onToggleClear: () =>
+      onChange({
+        clearSecrets: {
+          password: false,
+          anonKey: false,
+          serviceRoleKey: false,
+          ...source.clearSecrets,
+          [key]: !clearing,
+        },
+      }),
+  };
+}
 
 type DatabaseSectionProps = {
   settings: DatabaseSettings;
@@ -198,7 +223,8 @@ export function DatabaseSection({
             </span>
           </div>
           <div className="settings-pane__database-add">
-            <LocalPicker
+            <SettingsPicker
+              ariaLabel={t.engineAria}
               value={addingEngine}
               options={DATABASE_ENGINE_OPTIONS.map((engine) => ({
                 value: engine.value,
@@ -221,6 +247,8 @@ export function DatabaseSection({
             <button
               type="button"
               className="settings-pane__btn settings-pane__btn--ghost"
+              aria-expanded={envOpen}
+              aria-controls="database-env-body"
               onClick={() => setEnvOpen((open) => !open)}
             >
               <Icon
@@ -231,9 +259,10 @@ export function DatabaseSection({
               <span>{t.importEnv}</span>
             </button>
             {envOpen && (
-              <div className="settings-pane__database-env-body">
+              <div className="settings-pane__database-env-body" id="database-env-body">
                 <textarea
                   className="settings-pane__textarea"
+                  aria-label={t.envInputAria}
                   rows={6}
                   spellCheck={false}
                   placeholder={t.envPlaceholder}
@@ -718,10 +747,12 @@ function DirectSqlFields({
             placeholder={t.storedLocally}
             onChange={(value) => updateFields({ password: value })}
             disabled={disabled}
+            {...secretProps(source, "password", onChange)}
           />
           <label className="settings-pane__field">
             <span>{t.sslTls}</span>
-            <LocalPicker
+            <SettingsPicker
+              ariaLabel={t.sslTls}
               value={fields.sslMode}
               options={databaseSslOptions(t)}
               onSelect={(value) => updateFields({ sslMode: value as DatabaseSslMode })}
@@ -852,6 +883,7 @@ function SupabaseRestFields({
         placeholder="eyJ..."
         onChange={(value) => updateRest({ anonKey: value })}
         disabled={disabled}
+        {...secretProps(source, "anonKey", onChange)}
       />
       <SecretField
         label={t.serviceRoleKey}
@@ -859,6 +891,7 @@ function SupabaseRestFields({
         placeholder={t.serviceRolePlaceholder}
         onChange={(value) => updateRest({ serviceRoleKey: value })}
         disabled={disabled}
+        {...secretProps(source, "serviceRoleKey", onChange)}
       />
       <div className="settings-pane__database-warning">
         {t.serviceRoleWarning}
@@ -867,7 +900,7 @@ function SupabaseRestFields({
         label={t.useServiceRole}
         hint={t.useServiceRoleHint}
         checked={rest.useServiceRole}
-        disabled={disabled || !rest.serviceRoleKey}
+        disabled={disabled || !(rest.serviceRoleKey || (source.secretsSaved?.serviceRoleKey && !source.clearSecrets?.serviceRoleKey))}
         onToggle={() => updateRest({ useServiceRole: !rest.useServiceRole })}
       />
       <ToggleRow
@@ -887,12 +920,19 @@ function SecretField({
   placeholder,
   onChange,
   disabled,
+  saved,
+  clearing,
+  onToggleClear,
 }: {
   label: string;
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** A secret is already stored by the backend; the value stays empty unless replaced. */
+  saved?: boolean;
+  clearing?: boolean;
+  onToggleClear?: () => void;
 }) {
   const t = useT().sections.database;
   const [revealed, setRevealed] = useState(false);
@@ -901,6 +941,8 @@ function SecretField({
     setRevealed(false);
   }, [label]);
 
+  const keptPlaceholder = clearing ? t.secretWillBeRemoved : saved ? t.secretSaved : placeholder;
+
   return (
     <label className="settings-pane__tool-credential">
       <span className="settings-pane__tool-credential-label">{label}</span>
@@ -908,13 +950,23 @@ function SecretField({
         <input
           type={revealed ? "text" : "password"}
           value={value}
-          placeholder={placeholder}
+          placeholder={keptPlaceholder}
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => onChange(event.target.value)}
           disabled={disabled}
         />
         <div className="settings-pane__tool-credential-actions">
+          {saved && onToggleClear && !value && (
+            <button
+              type="button"
+              className="settings-pane__btn"
+              onClick={onToggleClear}
+              disabled={disabled}
+            >
+              {clearing ? t.keepSecret : t.removeSecret}
+            </button>
+          )}
           <button
             type="button"
             className="settings-pane__icon-btn"
@@ -1035,56 +1087,7 @@ function DatabaseActivityList({
 function activityStatusLabel(t: DatabaseMessages, status: DatabaseActivityEntry["status"]): string {
   if (status === "success") return t.actSuccess;
   if (status === "error") return t.actError;
+  if (status === "refused") return t.actRefused;
   if (status === "cancelled") return t.actCancelled;
   return t.actPending;
-}
-
-function LocalPicker({ value, options, onSelect }: {
-  value: string;
-  options: PickerOption[];
-  onSelect: (value: string) => void;
-}) {
-  const [openPicker, setOpenPicker] = useState(false);
-  const selected = options.find((option) => option.value === value);
-
-  return (
-    <div className="settings-pane__picker">
-      <button
-        type="button"
-        className="settings-pane__picker-btn"
-        data-open={openPicker ? "true" : "false"}
-        onClick={() => setOpenPicker((current) => !current)}
-      >
-        <span className="settings-pane__picker-label">
-          {selected?.icon && <Icon icon={selected.icon} width={12} height={12} />}
-          <span>{selected?.label ?? "—"}</span>
-        </span>
-        <Icon icon="solar:alt-arrow-down-linear" width={11} height={11} />
-      </button>
-      {openPicker && (
-        <div className="settings-pane__picker-pop" role="menu">
-          {options.map((option) => (
-            <button
-              type="button"
-              key={option.value}
-              className="settings-pane__picker-row"
-              data-selected={option.value === value ? "true" : "false"}
-              onClick={() => {
-                onSelect(option.value);
-                setOpenPicker(false);
-              }}
-            >
-              <span className="settings-pane__picker-row-label">
-                {option.icon && <Icon icon={option.icon} width={12} height={12} />}
-                <span>{option.label}</span>
-              </span>
-              {option.value === value && (
-                <Icon icon="solar:check-read-linear" width={12} height={12} />
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }

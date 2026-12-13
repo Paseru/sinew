@@ -294,27 +294,32 @@ impl DatabaseTool {
         let rest = if source.engine == DatabaseSourceEngine::SupabaseRest {
             match SupabaseRequest::parse(&source, parsed.supabase.as_ref()) {
                 Ok(request) => Some(request),
-                Err(err) => return ToolRunResult::err(err.to_string(), Vec::new()),
+                Err(err) => {
+                    let reason = err.to_string();
+                    self.log_refused(&source, query, DatabaseActivityOperation::Unknown, &reason);
+                    return ToolRunResult::err(reason, Vec::new());
+                }
             }
         } else {
             None
         };
         let operation = rest.as_ref().map_or_else(|| classify_sql_operation(query), |r| r.operation);
         let write = is_confirmation_required(operation);
-        if write && (source.read_only || matches!(mode, crate::AgentMode::Plan | crate::AgentMode::Ask)) {
-            return ToolRunResult::err(
-                format!("database source `{}` is read-only in this context; refusing {operation:?}", source.name),
-                Vec::new(),
-            );
-        }
         let preview = match &rest {
             Some(request) => format!("{} {}", request.method, request.url.path()),
             None => source.redacted_error_message(sanitize_query_preview(query)),
         };
+        if write && (source.read_only || matches!(mode, crate::AgentMode::Plan | crate::AgentMode::Ask)) {
+            let reason = format!("database source `{}` is read-only in this context; refusing {operation:?}", source.name);
+            self.log_refused(&source, &preview, operation, &reason);
+            return ToolRunResult::err(reason, Vec::new());
+        }
         if write || require_approval {
             let detail = format!("{} ({}) · {operation:?} · {preview}", source.name, source.engine.agent_id());
             if !approve(detail).await {
-                return ToolRunResult::err("database query not approved; nothing executed", Vec::new());
+                let reason = "database query not approved; nothing executed";
+                self.log_refused(&source, &preview, operation, reason);
+                return ToolRunResult::err(reason, Vec::new());
             }
         }
 
@@ -380,6 +385,28 @@ impl DatabaseTool {
                 ToolRunResult::err(redacted, Vec::new())
             }
         }
+    }
+
+    /// Records a refused query. `text` is masked again by the entry itself.
+    fn log_refused(
+        &self,
+        source: &DatabaseSourceConfig,
+        text: &str,
+        operation: DatabaseActivityOperation,
+        reason: &str,
+    ) {
+        let mut entry = DatabaseActivityEntry::from_query(
+            source,
+            text,
+            DatabaseActivityStatus::Refused,
+            now_ms(),
+            0,
+            None,
+            None,
+            Some(reason.to_string()),
+        );
+        entry.operation = operation;
+        let _ = self.store.append_database_source_activity(&entry);
     }
 
     fn load_enabled_source(

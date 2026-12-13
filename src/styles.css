@@ -4463,6 +4463,80 @@ button.settings-pane__about-link:disabled {
   background: rgba(34, 197, 94, 0.08);
   color: var(--ok);
 }
+.settings-pane__database-env-import {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--bg-3);
+}
+.settings-pane__btn--ghost {
+  justify-content: flex-start;
+  background: transparent;
+  color: var(--text-2);
+}
+.settings-pane__database-env-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-pane__database-env-body .settings-pane__textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  border: 0;
+  border-radius: var(--r-med);
+  background: var(--bg-2);
+  color: var(--text-0);
+  padding: 6px 9px;
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.settings-pane__database-env-body .settings-pane__textarea:focus {
+  background: var(--bg-3);
+}
+.settings-pane__database-env-actions {
+  display: flex;
+  gap: 6px;
+}
+.settings-pane__database-env-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-pane__database-env-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-pane__database-env-result-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-pane__database-env-result-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.settings-pane__database-env-empty,
+.settings-pane__database-env-note {
+  margin: 0;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
 .settings-pane__database-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

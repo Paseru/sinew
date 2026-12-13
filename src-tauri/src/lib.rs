@@ -294,6 +294,8 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             let _ = app;
 
+            turns::spawn_database_activity_events(app.handle().clone());
+
             #[cfg(target_os = "linux")]
             if let Some(main) = app.get_webview_window("main") {
                 dictation::allow_microphone(&main);

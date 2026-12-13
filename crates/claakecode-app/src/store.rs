@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::agent::AgentMode;
 use crate::bash::active_shell_display_name;
-use crate::database::{DatabaseActivityEntry, DatabaseSettings};
+use crate::database::{DatabaseActivityEntry, DatabaseSettings, DatabaseSourceSecrets};
 use crate::mcp::McpSettings;
 use crate::prod::{
     prod_token_preview, redact_prod_secret_text, validate_prod_provider_id, validate_prod_token,
@@ -35,6 +35,10 @@ const TOOL_SETTINGS_KEY: &str = "tool_settings";
 const SKILL_SETTINGS_KEY: &str = "skill_settings";
 const DATABASE_SETTINGS_KEY: &str = "database_settings";
 const DATABASE_ACTIVITY_KEY: &str = "database_activity";
+const DATABASE_ACTIVITY_LIMIT_PER_SOURCE: i64 = 500;
+
+/// Signalled after each activity insert so the desktop shell can tell the UI to refresh.
+pub static DATABASE_ACTIVITY_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 const PROD_SETTINGS_KEY: &str = "prod_settings";
 const OPENROUTER_MODELS_KEY: &str = "openrouter_models";
 const MISTRAL_MODELS_KEY: &str = "mistral_models";
@@ -1451,6 +1455,8 @@ impl AppStore {
         Ok(normalized)
     }
 
+    /// Full settings, secrets included. Only Rust callers (agent tool, connection test) may hold this;
+    /// the UI gets `DatabaseSettings::redacted`. Secrets found in the settings JSON are moved out first.
     pub fn load_database_settings(&self) -> Result<DatabaseSettings> {
         let conn = self.connection()?;
         let stored = conn
@@ -1461,18 +1467,86 @@ impl AppStore {
             )
             .optional()
             .context("unable to read database settings")?;
+        let Some(json) = stored else {
+            return Ok(DatabaseSettings::default());
+        };
+        let parsed = serde_json::from_str::<DatabaseSettings>(&json)
+            .context("stored database settings are unreadable; they were left untouched")?
+            .normalized();
 
-        match stored {
-            Some(json) => Ok(serde_json::from_str::<DatabaseSettings>(&json)
-                .context("stored database settings are unreadable; they were left untouched")?
-                .normalized()),
-            None => Ok(DatabaseSettings::default()),
+        let mut secrets = self.load_database_secrets()?;
+        let mut migrated = false;
+        let mut clean = Vec::new();
+        for source in parsed.sources {
+            let (source, found) = source.split_secrets();
+            if !found.is_empty() {
+                secrets.entry(source.id.clone()).or_default().merge(found);
+                migrated = true;
+            }
+            clean.push(source);
         }
+        if migrated {
+            self.save_database_secrets(&secrets)?;
+            self.write_database_settings(&DatabaseSettings { sources: clean.clone() })?;
+        }
+        let no_secrets = DatabaseSourceSecrets::default();
+        Ok(DatabaseSettings {
+            sources: clean
+                .into_iter()
+                .map(|source| {
+                    let stored = secrets.get(&source.id).unwrap_or(&no_secrets).clone();
+                    source.apply_secrets(&stored)
+                })
+                .collect(),
+        })
     }
 
+    /// Saves the settings. An empty secret keeps the stored one unless its `clear_secrets` flag is set.
+    /// Returns the redacted settings. Activity of removed sources is purged.
     pub fn save_database_settings(&self, settings: &DatabaseSettings) -> Result<DatabaseSettings> {
-        let normalized = settings.clone().normalized_for_save()?;
         self.load_database_settings()?;
+        let stored = self.load_database_secrets()?;
+        let no_secrets = DatabaseSourceSecrets::default();
+        let resolved = DatabaseSettings {
+            sources: settings
+                .sources
+                .iter()
+                .map(|source| source.clone().apply_secrets(stored.get(&source.id).unwrap_or(&no_secrets)))
+                .collect(),
+        };
+        let normalized = resolved.normalized_for_save()?;
+
+        let mut secrets = BTreeMap::new();
+        let mut clean = Vec::new();
+        for source in normalized.sources {
+            let (source, found) = source.split_secrets();
+            if !found.is_empty() {
+                secrets.insert(source.id.clone(), found);
+            }
+            clean.push(source);
+        }
+        let saved = DatabaseSettings { sources: clean };
+        self.save_database_secrets(&secrets)?;
+        self.write_database_settings(&saved)?;
+        let kept: HashSet<&str> = saved.sources.iter().map(|source| source.id.as_str()).collect();
+        for id in self.database_activity_source_ids()? {
+            if !kept.contains(id.as_str()) {
+                self.clear_database_source_activity(&id)?;
+            }
+        }
+        Ok(saved)
+    }
+
+    /// Resolves a draft from the UI against the stored secrets, so a test uses what a save would keep.
+    pub fn resolve_database_source(
+        &self,
+        draft: crate::database::DatabaseSourceConfig,
+    ) -> Result<crate::database::DatabaseSourceConfig> {
+        let stored = self.load_database_secrets()?.remove(&draft.id).unwrap_or_default();
+        Ok(draft.apply_secrets(&stored))
+    }
+
+    fn write_database_settings(&self, settings: &DatabaseSettings) -> Result<()> {
         let conn = self.connection()?;
         conn.execute(
             "insert into app_settings (key, value_json, updated_at_ms)
@@ -1480,14 +1554,44 @@ impl AppStore {
              on conflict(key) do update set
                 value_json = excluded.value_json,
                 updated_at_ms = excluded.updated_at_ms",
-            params![
-                DATABASE_SETTINGS_KEY,
-                serde_json::to_string(&normalized)?,
-                now_ms(),
-            ],
+            params![DATABASE_SETTINGS_KEY, serde_json::to_string(settings)?, now_ms()],
         )
         .context("unable to save database settings")?;
-        Ok(normalized)
+        Ok(())
+    }
+
+    fn database_secrets_path(&self) -> PathBuf {
+        if self.path.file_name().and_then(|name| name.to_str()) == Some("desktop-state.sqlite3") {
+            self.path.with_file_name("database-secrets.json")
+        } else {
+            self.path.with_extension("database-secrets.json")
+        }
+    }
+
+    fn load_database_secrets(&self) -> Result<BTreeMap<String, DatabaseSourceSecrets>> {
+        match std::fs::read(self.database_secrets_path()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).context("invalid database secrets file"),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(err) => Err(err).context("unable to read database secrets file"),
+        }
+    }
+
+    fn save_database_secrets(&self, secrets: &BTreeMap<String, DatabaseSourceSecrets>) -> Result<()> {
+        let path = self.database_secrets_path();
+        if secrets.is_empty() {
+            return match std::fs::remove_file(&path) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    Err(err).context("unable to delete database secrets file")
+                }
+                _ => Ok(()),
+            };
+        }
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, serde_json::to_vec_pretty(secrets)?)
+            .context("unable to write database secrets temp file")?;
+        apply_private_file_permissions(&temp)?;
+        std::fs::rename(&temp, &path).context("unable to replace database secrets file")?;
+        Ok(())
     }
 
     pub fn load_prod_settings(&self) -> Result<ProdSettings> {
@@ -1636,77 +1740,68 @@ impl AppStore {
         source_id: &str,
         limit: Option<usize>,
     ) -> Result<Vec<DatabaseActivityEntry>> {
-        let mut entries = self.load_database_activity_entries()?;
-        let source_id = source_id.trim();
-        if !source_id.is_empty() {
-            entries.retain(|entry| entry.source_id == source_id);
-        }
-        entries.sort_by(|left, right| right.timestamp_ms.cmp(&left.timestamp_ms));
-        if let Some(limit) = limit.filter(|limit| *limit > 0) {
-            entries.truncate(limit);
-        }
-        Ok(entries)
+        let conn = self.connection()?;
+        let mut statement = conn
+            .prepare(
+                "select entry_json from database_activity
+                 where ?1 = '' or source_id = ?1
+                 order by timestamp_ms desc, rowid desc limit ?2",
+            )
+            .context("unable to read database activity")?;
+        let limit = limit.filter(|limit| *limit > 0).map_or(-1, |limit| limit as i64);
+        let rows = statement
+            .query_map(params![source_id.trim(), limit], |row| row.get::<_, String>(0))
+            .context("unable to read database activity")?;
+        rows.map(|json| {
+            let json = json.context("unable to read database activity")?;
+            serde_json::from_str(&json).context("stored database activity is unreadable")
+        })
+        .collect()
     }
 
     pub fn append_database_source_activity(&self, entry: &DatabaseActivityEntry) -> Result<()> {
-        let mut entries = self.load_database_activity_entries()?;
-        entries.push(entry.clone().normalized());
-        entries.sort_by(|left, right| right.timestamp_ms.cmp(&left.timestamp_ms));
-        entries.truncate(500);
-        self.save_database_activity_entries(&entries)
+        let entry = entry.clone().normalized();
+        let mut conn = self.connection()?;
+        let tx = conn.transaction().context("unable to save database activity")?;
+        tx.execute(
+            "insert or replace into database_activity (id, source_id, timestamp_ms, entry_json)
+             values (?1, ?2, ?3, ?4)",
+            params![entry.id, entry.source_id, entry.timestamp_ms, serde_json::to_string(&entry)?],
+        )
+        .context("unable to save database activity")?;
+        tx.execute(
+            "delete from database_activity where source_id = ?1 and rowid not in (
+                 select rowid from database_activity where source_id = ?1
+                 order by timestamp_ms desc, rowid desc limit ?2)",
+            params![entry.source_id, DATABASE_ACTIVITY_LIMIT_PER_SOURCE],
+        )
+        .context("unable to prune database activity")?;
+        tx.commit().context("unable to save database activity")?;
+        DATABASE_ACTIVITY_CHANGED.notify_one();
+        Ok(())
     }
 
     pub fn clear_database_source_activity(
         &self,
         source_id: &str,
     ) -> Result<Vec<DatabaseActivityEntry>> {
-        let source_id = source_id.trim();
-        let entries = self
-            .load_database_activity_entries()?
-            .into_iter()
-            .filter(|entry| entry.source_id != source_id)
-            .collect::<Vec<_>>();
-        self.save_database_activity_entries(&entries)?;
+        self.connection()?
+            .execute("delete from database_activity where source_id = ?1", params![source_id.trim()])
+            .context("unable to clear database activity")?;
         Ok(Vec::new())
     }
 
-    fn load_database_activity_entries(&self) -> Result<Vec<DatabaseActivityEntry>> {
+    fn database_activity_source_ids(&self) -> Result<Vec<String>> {
         let conn = self.connection()?;
-        let stored = conn
-            .query_row(
-                "select value_json from app_settings where key = ?1",
-                params![DATABASE_ACTIVITY_KEY],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
+        let mut statement = conn
+            .prepare("select distinct source_id from database_activity")
             .context("unable to read database activity")?;
-
-        match stored {
-            Some(json) => Ok(serde_json::from_str::<Vec<DatabaseActivityEntry>>(&json)
-                .context("stored database activity is unreadable; it was left untouched")?
-                .into_iter()
-                .map(DatabaseActivityEntry::normalized)
-                .collect()),
-            None => Ok(Vec::new()),
-        }
-    }
-
-    fn save_database_activity_entries(&self, entries: &[DatabaseActivityEntry]) -> Result<()> {
-        let conn = self.connection()?;
-        conn.execute(
-            "insert into app_settings (key, value_json, updated_at_ms)
-             values (?1, ?2, ?3)
-             on conflict(key) do update set
-                value_json = excluded.value_json,
-                updated_at_ms = excluded.updated_at_ms",
-            params![
-                DATABASE_ACTIVITY_KEY,
-                serde_json::to_string(entries)?,
-                now_ms()
-            ],
-        )
-        .context("unable to save database activity")?;
-        Ok(())
+        let ids = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .context("unable to read database activity")?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .context("unable to read database activity")?;
+        Ok(ids)
     }
 
     pub fn load_skill_settings(&self) -> Result<SkillSettings> {
@@ -2173,6 +2268,7 @@ impl AppStore {
             seed_default_tool_approvals(&conn)?;
         }
         ensure_turn_checkpoints_table(&conn)?;
+        ensure_database_activity_table(&conn)?;
         if version < 8 {
             conn.execute("delete from turn_checkpoints", [])
                 .context("unable to clear legacy turn checkpoints")?;
@@ -2363,6 +2459,43 @@ fn seed_default_tool_approvals(conn: &Connection) -> Result<()> {
         ],
     )
     .context("unable to seed default tool approvals")?;
+    Ok(())
+}
+
+/// Activity used to be one JSON array in `app_settings`; its entries are imported once.
+fn ensure_database_activity_table(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "create table if not exists database_activity (
+             id text primary key,
+             source_id text not null,
+             timestamp_ms integer not null,
+             entry_json text not null
+         );
+         create index if not exists idx_database_activity_source
+             on database_activity(source_id, timestamp_ms);",
+    )
+    .context("unable to create database activity table")?;
+    let legacy = conn
+        .query_row(
+            "select value_json from app_settings where key = ?1",
+            params![DATABASE_ACTIVITY_KEY],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .context("unable to read legacy database activity")?;
+    if let Some(json) = legacy {
+        for entry in serde_json::from_str::<Vec<DatabaseActivityEntry>>(&json).unwrap_or_default() {
+            let entry = entry.normalized();
+            conn.execute(
+                "insert or ignore into database_activity (id, source_id, timestamp_ms, entry_json)
+                 values (?1, ?2, ?3, ?4)",
+                params![entry.id, entry.source_id, entry.timestamp_ms, serde_json::to_string(&entry)?],
+            )
+            .context("unable to import legacy database activity")?;
+        }
+        conn.execute("delete from app_settings where key = ?1", params![DATABASE_ACTIVITY_KEY])
+            .context("unable to drop legacy database activity")?;
+    }
     Ok(())
 }
 
@@ -3050,10 +3183,166 @@ mod tests {
         assert!(store.save_database_settings(&replacement).is_err());
         assert_eq!(read(DATABASE_SETTINGS_KEY), raw);
 
-        write(DATABASE_ACTIVITY_KEY, "not json");
-        assert!(store.list_database_source_activity("a", None).is_err());
-        assert!(store.clear_database_source_activity("a").is_err());
-        assert_eq!(read(DATABASE_ACTIVITY_KEY), "not json");
+    }
+
+    fn secret_source(id: &str) -> crate::database::DatabaseSourceConfig {
+        use crate::database::{DatabaseCredentialMode, DatabaseSourceConfig, DatabaseSourceEngine};
+        let mut source = DatabaseSourceConfig {
+            id: id.into(),
+            name: id.into(),
+            engine: DatabaseSourceEngine::Postgres,
+            credential_mode: DatabaseCredentialMode::Fields,
+            ..DatabaseSourceConfig::default()
+        };
+        source.fields.host = "db.local".into();
+        source.fields.user = "u".into();
+        source.fields.database = "db".into();
+        source.fields.password = "pw-field".into();
+        source.supabase_rest.anon_key = "anon-key".into();
+        source.supabase_rest.service_role_key = "service-key".into();
+        source.connection_string = "postgres://u:pw-url@h/db".into();
+        source
+    }
+
+    fn assert_no_secret(json: &str) {
+        for secret in ["pw-field", "pw-url", "anon-key", "service-key"] {
+            assert!(!json.contains(secret), "{secret} leaked");
+        }
+    }
+
+    #[test]
+    fn database_secrets_stay_out_of_the_settings_and_the_ui_view() {
+        let store = AppStore::in_memory().unwrap();
+        let settings = DatabaseSettings { sources: vec![secret_source("a")] };
+        let saved = store.save_database_settings(&settings).unwrap();
+        assert_no_secret(&serde_json::to_string(&saved).unwrap());
+        let view = store.load_database_settings().unwrap().redacted();
+        let json = serde_json::to_string(&view).unwrap();
+        assert_no_secret(&json);
+        assert!(json.contains("postgres://u:********@h/db"));
+        assert!(view.sources[0].secrets_saved.password && view.sources[0].secrets_saved.anon_key);
+        let stored: String = store
+            .connection()
+            .unwrap()
+            .query_row("select value_json from app_settings where key = ?1", params![DATABASE_SETTINGS_KEY], |r| r.get(0))
+            .unwrap();
+        assert_no_secret(&stored);
+
+        // The Rust side still reads the real values.
+        let loaded = store.load_database_settings().unwrap();
+        let full = &loaded.sources[0];
+        assert_eq!(full.fields.password, "pw-field");
+        assert_eq!(full.connection_string, "postgres://u:pw-url@h/db");
+        assert_eq!(full.supabase_rest.service_role_key, "service-key");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(store.database_secrets_path()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn unchanged_database_secret_is_kept_and_cleared_on_request() {
+        let store = AppStore::in_memory().unwrap();
+        store.save_database_settings(&DatabaseSettings { sources: vec![secret_source("a")] }).unwrap();
+
+        // The UI sends back what it received: masked URL, empty secrets.
+        let mut edited = store.load_database_settings().unwrap().redacted().sources.remove(0);
+        edited.name = "renamed".into();
+        edited.supabase_rest.anon_key = "new-anon".into();
+        edited.clear_secrets.service_role_key = true;
+        store.save_database_settings(&DatabaseSettings { sources: vec![edited] }).unwrap();
+
+        let loaded = store.load_database_settings().unwrap();
+        let full = &loaded.sources[0];
+        assert_eq!(full.name, "renamed");
+        assert_eq!(full.fields.password, "pw-field");
+        assert_eq!(full.connection_string, "postgres://u:pw-url@h/db");
+        assert_eq!(full.supabase_rest.anon_key, "new-anon");
+        assert_eq!(full.supabase_rest.service_role_key, "");
+
+        let draft = store.load_database_settings().unwrap().redacted().sources.remove(0);
+        assert_eq!(store.resolve_database_source(draft).unwrap().fields.password, "pw-field");
+    }
+
+    #[test]
+    fn plaintext_database_secrets_are_migrated_out_of_the_settings_json() {
+        let store = AppStore::in_memory().unwrap();
+        let legacy = serde_json::to_string(&DatabaseSettings { sources: vec![secret_source("a")] }).unwrap();
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "insert into app_settings (key, value_json, updated_at_ms) values (?1, ?2, 0)",
+                params![DATABASE_SETTINGS_KEY, legacy],
+            )
+            .unwrap();
+        let full = store.load_database_settings().unwrap();
+        assert_eq!(full.sources[0].fields.password, "pw-field");
+        let stored: String = store
+            .connection()
+            .unwrap()
+            .query_row("select value_json from app_settings where key = ?1", params![DATABASE_SETTINGS_KEY], |r| r.get(0))
+            .unwrap();
+        assert_no_secret(&stored);
+        let file = std::fs::read_to_string(store.database_secrets_path()).unwrap();
+        assert!(file.contains("pw-field") && file.contains("pw-url"));
+    }
+
+    fn activity(id: &str, source_id: &str, timestamp_ms: i64) -> crate::database::DatabaseActivityEntry {
+        use crate::database::{DatabaseActivityEntry, DatabaseActivityOperation, DatabaseActivityStatus, DatabaseSourceEngine};
+        DatabaseActivityEntry {
+            id: id.into(),
+            source_id: source_id.into(),
+            source_name: source_id.into(),
+            engine: DatabaseSourceEngine::Sqlite,
+            operation: DatabaseActivityOperation::Read,
+            query_preview: String::new(),
+            status: DatabaseActivityStatus::Refused,
+            timestamp_ms,
+            duration_ms: 0,
+            rows_returned: None,
+            rows_affected: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn deleting_a_source_purges_its_activity_and_secrets() {
+        let store = AppStore::in_memory().unwrap();
+        store
+            .save_database_settings(&DatabaseSettings { sources: vec![secret_source("a"), secret_source("b")] })
+            .unwrap();
+        store.append_database_source_activity(&activity("1", "a", 1)).unwrap();
+        store.append_database_source_activity(&activity("2", "b", 2)).unwrap();
+        let kept = store.load_database_settings().unwrap().redacted().sources.remove(1);
+        store.save_database_settings(&DatabaseSettings { sources: vec![kept] }).unwrap();
+        assert!(store.list_database_source_activity("a", None).unwrap().is_empty());
+        assert_eq!(store.list_database_source_activity("", None).unwrap().len(), 1);
+        assert!(!std::fs::read_to_string(store.database_secrets_path()).unwrap().contains("\"a\""));
+    }
+
+    #[test]
+    fn concurrent_activity_appends_are_all_kept() {
+        let store = AppStore::in_memory().unwrap();
+        let handles: Vec<_> = (0..8)
+            .map(|thread| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for i in 0..10 {
+                        store
+                            .append_database_source_activity(&activity(&format!("{thread}-{i}"), "a", i))
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        assert_eq!(store.list_database_source_activity("a", None).unwrap().len(), 80);
     }
 
     #[test]

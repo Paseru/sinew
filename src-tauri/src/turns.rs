@@ -1072,6 +1072,16 @@ pub(super) fn emit_database_sources_changed(app: &AppHandle, settings: &Database
     let _ = app.emit(DATABASE_SOURCES_EVENT_NAME, payload);
 }
 
+/// Tells the UI whenever a database activity entry is recorded, including by agent queries.
+pub(super) fn spawn_database_activity_events(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            claakecode_app::DATABASE_ACTIVITY_CHANGED.notified().await;
+            let _ = app.emit(DATABASE_ACTIVITY_EVENT_NAME, ());
+        }
+    });
+}
+
 pub(super) fn active_turn_summaries_from_map(
     active: &HashMap<String, ActiveTurnRecord>,
 ) -> Vec<ActiveTurnSummary> {

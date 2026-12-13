@@ -11,6 +11,7 @@ pub(super) const TERMINAL_EXIT_EVENT_NAME: &str = "terminal-exit";
 pub(super) const TERMINAL_OPEN_EVENT_NAME: &str = "terminal-open-requested";
 pub(super) const ACTIVE_TURNS_EVENT_NAME: &str = "active-turns-changed";
 pub(super) const DATABASE_SOURCES_EVENT_NAME: &str = "database-sources-changed";
+pub(super) const DATABASE_ACTIVITY_EVENT_NAME: &str = "database-activity-changed";
 pub(super) const TERMINAL_OPEN_MENU_ID: &str = "terminal-open";
 pub(super) const CLOSE_ACTIVE_TAB_MENU_ID: &str = "close-active-tab";
 pub(super) const NEW_WINDOW_MENU_ID: &str = "new-window";

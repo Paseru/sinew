@@ -250,6 +250,12 @@ export type DatabaseSupabaseRestConfig = {
   allowRpc: boolean;
 };
 
+export type DatabaseSecretFlags = {
+  password: boolean;
+  anonKey: boolean;
+  serviceRoleKey: boolean;
+};
+
 export type DatabaseSourceConfig = {
   id: string;
   name: string;
@@ -267,6 +273,10 @@ export type DatabaseSourceConfig = {
   fields?: DatabaseConnectionFields;
   sqlite?: DatabaseSqliteConfig;
   supabaseRest?: DatabaseSupabaseRestConfig;
+  /** Received from the backend: which secrets are saved. Secret values are never received. */
+  secretsSaved?: DatabaseSecretFlags;
+  /** Sent to the backend: secrets to erase. An empty secret means "unchanged". */
+  clearSecrets?: DatabaseSecretFlags;
 };
 
 export type DatabaseSettings = {
@@ -281,7 +291,7 @@ export type DatabaseConnectionTestResult = {
   durationMs?: number | null;
 };
 
-export type DatabaseActivityStatus = "success" | "error" | "cancelled" | "pending";
+export type DatabaseActivityStatus = "success" | "error" | "refused" | "cancelled" | "pending";
 
 export type DatabaseActivityEntry = {
   id: string;

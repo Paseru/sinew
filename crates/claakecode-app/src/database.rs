@@ -18,6 +18,66 @@ pub(crate) const MIN_TIMEOUT_MS: u64 = 1_000;
 pub(crate) const MAX_TIMEOUT_MS: u64 = 300_000;
 const STATUS_MESSAGE_LIMIT: usize = 2_000;
 const ACTIVITY_PREVIEW_LIMIT: usize = 500;
+/// Stands in for the password inside a stored or displayed connection string.
+const SECRET_PLACEHOLDER: &str = "********";
+
+/// Which secrets of a source are saved in the private secrets file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DatabaseSecretFlags {
+    pub password: bool,
+    pub anon_key: bool,
+    pub service_role_key: bool,
+}
+
+/// Secrets of one source, kept in a private 0600 file instead of the settings JSON.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DatabaseSourceSecrets {
+    pub connection_password: String,
+    pub password: String,
+    pub anon_key: String,
+    pub service_role_key: String,
+}
+
+impl DatabaseSourceSecrets {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Non-empty fields of `newer` replace the ones of `self`.
+    pub fn merge(&mut self, newer: Self) {
+        for (old, new) in [
+            (&mut self.connection_password, newer.connection_password),
+            (&mut self.password, newer.password),
+            (&mut self.anon_key, newer.anon_key),
+            (&mut self.service_role_key, newer.service_role_key),
+        ] {
+            if !new.is_empty() {
+                *old = new;
+            }
+        }
+    }
+
+    fn flags(&self) -> DatabaseSecretFlags {
+        DatabaseSecretFlags {
+            password: !self.password.is_empty() || !self.connection_password.is_empty(),
+            anon_key: !self.anon_key.is_empty(),
+            service_role_key: !self.service_role_key.is_empty(),
+        }
+    }
+}
+
+/// Byte range of the password in `scheme://user:password@host/...`.
+fn connection_password_range(connection_string: &str) -> Option<std::ops::Range<usize>> {
+    let start = connection_string.find("://")? + 3;
+    let end = connection_string[start..]
+        .find(['/', '?', '#'])
+        .map_or(connection_string.len(), |index| start + index);
+    let at = connection_string[start..end].rfind('@')? + start;
+    let colon = connection_string[start..at].find(':')? + start;
+    Some(colon + 1..at)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DatabaseSourceEngine {
@@ -276,6 +336,12 @@ pub struct DatabaseSourceConfig {
     pub sqlite: DatabaseSqliteConfig,
     #[serde(default)]
     pub supabase_rest: DatabaseSupabaseRestConfig,
+    /// Output only: which secrets are saved. Secret values are never sent to the UI.
+    #[serde(default)]
+    pub secrets_saved: DatabaseSecretFlags,
+    /// Input only: secrets to erase. An empty secret otherwise means "unchanged".
+    #[serde(default, skip_serializing)]
+    pub clear_secrets: DatabaseSecretFlags,
 }
 
 impl Default for DatabaseSourceConfig {
@@ -297,11 +363,60 @@ impl Default for DatabaseSourceConfig {
             fields: DatabaseConnectionFields::default(),
             sqlite: DatabaseSqliteConfig::default(),
             supabase_rest: DatabaseSupabaseRestConfig::default(),
+            secrets_saved: DatabaseSecretFlags::default(),
+            clear_secrets: DatabaseSecretFlags::default(),
         }
     }
 }
 
 impl DatabaseSourceConfig {
+    /// Removes the secrets: the connection string keeps a placeholder for its password.
+    pub fn split_secrets(mut self) -> (Self, DatabaseSourceSecrets) {
+        let mut secrets = DatabaseSourceSecrets::default();
+        if let Some(range) = connection_password_range(&self.connection_string) {
+            if &self.connection_string[range.clone()] != SECRET_PLACEHOLDER {
+                secrets.connection_password = self.connection_string[range.clone()].to_string();
+                self.connection_string.replace_range(range, SECRET_PLACEHOLDER);
+            }
+        }
+        secrets.password = std::mem::take(&mut self.fields.password);
+        secrets.anon_key = std::mem::take(&mut self.supabase_rest.anon_key);
+        secrets.service_role_key = std::mem::take(&mut self.supabase_rest.service_role_key);
+        self.secrets_saved = secrets.flags();
+        (self, secrets)
+    }
+
+    /// Fills the secrets the caller left empty from `stored`, unless they are being cleared.
+    pub fn apply_secrets(mut self, stored: &DatabaseSourceSecrets) -> Self {
+        fn keep(value: &mut String, stored: &str, clear: bool) {
+            if value.is_empty() && !clear {
+                *value = stored.to_string();
+            }
+        }
+        let clear = std::mem::take(&mut self.clear_secrets);
+        keep(&mut self.fields.password, &stored.password, clear.password);
+        keep(&mut self.supabase_rest.anon_key, &stored.anon_key, clear.anon_key);
+        keep(&mut self.supabase_rest.service_role_key, &stored.service_role_key, clear.service_role_key);
+        let mut password = stored.connection_password.clone();
+        if let Some(range) = connection_password_range(&self.connection_string) {
+            if &self.connection_string[range.clone()] == SECRET_PLACEHOLDER && !password.is_empty() {
+                self.connection_string.replace_range(range, &password);
+            } else {
+                password.clear();
+            }
+        } else {
+            password.clear();
+        }
+        self.secrets_saved = DatabaseSourceSecrets {
+            connection_password: password,
+            password: self.fields.password.clone(),
+            anon_key: self.supabase_rest.anon_key.clone(),
+            service_role_key: self.supabase_rest.service_role_key.clone(),
+        }
+        .flags();
+        self
+    }
+
     pub fn normalized(mut self) -> Self {
         self.id = self.id.trim().to_string();
         self.name = self.name.trim().to_string();
@@ -382,6 +497,13 @@ pub struct DatabaseSettings {
 }
 
 impl DatabaseSettings {
+    /// The shape sent to the UI and written to the settings JSON: no secret values.
+    pub fn redacted(self) -> Self {
+        Self {
+            sources: self.sources.into_iter().map(|source| source.split_secrets().0).collect(),
+        }
+    }
+
     pub fn normalized(mut self) -> Self {
         let mut seen_ids = HashSet::new();
         self.sources = self
@@ -788,6 +910,8 @@ pub enum DatabaseActivityStatus {
     Ok,
     #[serde(rename = "error")]
     Error,
+    #[serde(rename = "refused")]
+    Refused,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

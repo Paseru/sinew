@@ -69,3 +69,40 @@ test('Database settings: an out-of-range limit is reported instead of being chan
   await expect(browser.locator('.settings-pane__status')).toContainText('entre 1 et 10000');
   expect(await calls(browser, 'save_database_settings')).toEqual([]);
 });
+
+test('Database settings: secrets are never sent to the page and a save sends no new secret', async ({ app, browser, screen }) => {
+  await openDatabaseSettings(app, browser, screen);
+  await browser.locator('.settings-pane__detail-title-input').fill('renamed');
+  await screen.getByRole('button', 'Enregistrer', { exact: true }).tap();
+  await expect(browser.locator('.settings-pane__status')).toContainText('Enregistré');
+  const saved = await calls(browser, 'save_database_settings');
+  expect(saved.length).toBe(1);
+  expect(JSON.stringify(saved[0])).not.toContain('secret');
+  expect(saved[0].input.settings.sources[0].connectionString).toBe('postgres://u:********@localhost:5432/app');
+});
+
+test('Database settings: the engine picker works with the keyboard', async ({ app, browser, screen }) => {
+  await openDatabaseSettings(app, browser, screen);
+  const picker = browser.locator('button[aria-label="Type de base de données"]');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  const before = await picker.textContent();
+  await picker.focus();
+  await picker.press('ArrowDown');
+  await expect(picker).toHaveAttribute('aria-expanded', 'true');
+  await browser.locator('[role="option"][aria-selected="true"]').press('ArrowDown');
+  await browser.locator('[role="option"]:focus').press('Enter');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  expect(await picker.textContent()).not.toBe(before);
+  await picker.press('ArrowDown');
+  await browser.locator('[role="option"]:focus').press('Escape');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('Database settings: the .env import toggle reports its state', async ({ app, browser, screen }) => {
+  await openDatabaseSettings(app, browser, screen);
+  const toggle = browser.locator('button[aria-controls="database-env-body"]');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(browser.locator('textarea[aria-label=".env"], textarea[aria-label*="env"]')).toBeVisible();
+});
