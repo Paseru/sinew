@@ -20,7 +20,9 @@ async function openDatabaseSettings(app: { open: (path: string) => Promise<unkno
 
 const calls = (browser: any, cmd: string) =>
   browser.evaluate(
-    (name: string) => (window as any).__mock.calls.filter((c: any) => c.cmd === name).map((c: any) => c.args),
+    // Tauri serializes invoke arguments and omits fields set to undefined.
+    (name: string) =>
+      JSON.parse(JSON.stringify((window as any).__mock.calls.filter((c: any) => c.cmd === name).map((c: any) => c.args))),
     cmd,
   );
 

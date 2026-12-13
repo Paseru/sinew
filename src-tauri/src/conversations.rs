@@ -285,7 +285,7 @@ pub(super) async fn test_database_connection(
     input: TestDatabaseConnectionInput,
 ) -> std::result::Result<DatabaseConnectionTestResult, String> {
     let source = input.source.normalized();
-    let result = test_database_source_connection(source).await;
+    let result = test_database_source_connection(source.clone()).await;
 
     // Persist the status only when the tested draft is the stored source.
     if let Ok(mut settings) = state.store.load_database_settings() {
