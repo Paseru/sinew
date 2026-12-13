@@ -12,8 +12,10 @@ import {
   createDatabaseSource,
   createDatabaseSourceFromTemplate,
   type EnvDatabaseDetection,
-  databaseSettingsEventDetail,
+  connectionResultText,
   databaseSettingsFingerprint,
+  databaseSourceError,
+  type DatabaseStatusMessage,
   errorMessage,
   normalizeDatabaseActivityEntry,
   normalizeDatabaseSettings,
@@ -74,7 +76,6 @@ import type {
   AccountStatus,
   AnthropicProviderStatus,
   DatabaseActivityEntry,
-  DatabaseConnectionStatusState,
   DatabaseEngine,
   DatabaseSettings,
   DatabaseSourceConfig,
@@ -117,6 +118,8 @@ import type {
 
 const EMPTY_SETTINGS: McpSettings = { servers: [] };
 const EMPTY_DATABASE_SETTINGS: DatabaseSettings = { sources: [] };
+const databaseError = (text: string): DatabaseStatusMessage => ({ tone: "error", text });
+const databaseNotice = (text: string): DatabaseStatusMessage => ({ tone: "ok", text });
 const FALLBACK_TOOL_SETTINGS: ToolSettings = {
   tools: [],
   planModePrompt: "",
@@ -130,7 +133,6 @@ const FALLBACK_TOOL_SETTINGS: ToolSettings = {
 };
 const PROVIDERS_CHANGED_EVENT = "claakecode:providers-changed";
 const TOOL_SETTINGS_CHANGED_EVENT = "claakecode:tool-settings-changed";
-const DATABASE_SOURCES_CHANGED_EVENT = "claakecode:database-sources-changed";
 const BACKEND_DATABASE_SOURCES_CHANGED_EVENT = "database-sources-changed";
 
 type Props = {
@@ -218,7 +220,8 @@ export function SettingsPane({ workspacePath }: Props) {
   const [databaseLoading, setDatabaseLoading] = useState(false);
   const [databaseSaving, setDatabaseSaving] = useState(false);
   const [databaseTestingId, setDatabaseTestingId] = useState<string | null>(null);
-  const [databaseStatus, setDatabaseStatus] = useState<string | null>(null);
+  const [databaseStatus, setDatabaseStatus] = useState<DatabaseStatusMessage | null>(null);
+  const databaseDirtyRef = useRef(false);
   const [selectedDatabaseSourceId, setSelectedDatabaseSourceId] = useState<string | null>(null);
   const [databaseActivity, setDatabaseActivity] = useState<DatabaseActivityEntry[]>([]);
   const [databaseActivityLoading, setDatabaseActivityLoading] = useState(false);
@@ -275,7 +278,6 @@ export function SettingsPane({ workspacePath }: Props) {
 
   const loadDatabaseSettings = useCallback(async () => {
     setDatabaseLoading(true);
-    setDatabaseStatus(null);
     try {
       const loaded = normalizeDatabaseSettings(await api.listDatabaseSettings());
       setDatabaseSettings(loaded);
@@ -291,7 +293,7 @@ export function SettingsPane({ workspacePath }: Props) {
       setDatabaseSettings(fallback);
       setSavedDatabaseJson(databaseSettingsFingerprint(fallback));
       setSelectedDatabaseSourceId(null);
-      setDatabaseStatus(err instanceof Error ? err.message : String(err));
+      setDatabaseStatus(databaseError(errorMessage(err)));
     } finally {
       setDatabaseLoading(false);
     }
@@ -436,11 +438,11 @@ export function SettingsPane({ workspacePath }: Props) {
     let disposed = false;
     let backendUnlisten: UnlistenFn | null = null;
 
+    // A reload would replace the form being edited.
     const refresh = () => {
-      if (!disposed) void loadDatabaseSettings();
+      if (!disposed && !databaseDirtyRef.current) void loadDatabaseSettings();
     };
 
-    window.addEventListener(DATABASE_SOURCES_CHANGED_EVENT, refresh);
     void listen(BACKEND_DATABASE_SOURCES_CHANGED_EVENT, refresh)
       .then((unlisten) => {
         if (disposed) {
@@ -450,12 +452,11 @@ export function SettingsPane({ workspacePath }: Props) {
         }
       })
       .catch(() => {
-        // Non-fatal: local renderer events and explicit saves still refresh the UI.
+        // Non-fatal: explicit saves and the refresh button still reload.
       });
 
     return () => {
       disposed = true;
-      window.removeEventListener(DATABASE_SOURCES_CHANGED_EVENT, refresh);
       if (backendUnlisten) backendUnlisten();
     };
   }, [loadDatabaseSettings]);
@@ -466,6 +467,7 @@ export function SettingsPane({ workspacePath }: Props) {
 
   const databaseDirty =
     databaseSettingsFingerprint(databaseSettings) !== savedDatabaseJson;
+  databaseDirtyRef.current = databaseDirty;
   const selectedDatabaseSource =
     databaseSettings.sources.find((source) => source.id === selectedDatabaseSourceId) ?? null;
   const activeDatabaseSourceCount = databaseSettings.sources.filter(
@@ -666,8 +668,9 @@ export function SettingsPane({ workspacePath }: Props) {
     try {
       const entries = await api.listDatabaseSourceActivity(sourceId, 25);
       setDatabaseActivity(entries.map(normalizeDatabaseActivityEntry));
-    } catch {
+    } catch (err) {
       setDatabaseActivity([]);
+      setDatabaseStatus(databaseError(errorMessage(err)));
     } finally {
       setDatabaseActivityLoading(false);
     }
@@ -685,7 +688,9 @@ export function SettingsPane({ workspacePath }: Props) {
     (id: string, patch: Partial<DatabaseSourceConfig>) => {
       setDatabaseSettings((current) => ({
         sources: current.sources.map((source) =>
-          source.id === id ? { ...source, ...patch } : source,
+          source.id === id
+            ? { ...source, lastConnectionStatus: { status: "untested" }, ...patch }
+            : source,
         ),
       }));
     },
@@ -709,14 +714,11 @@ export function SettingsPane({ workspacePath }: Props) {
         }
         return saved.sources[0]?.id ?? null;
       });
-      setDatabaseStatus(messages().common.saved);
-      window.dispatchEvent(
-        new CustomEvent(DATABASE_SOURCES_CHANGED_EVENT, {
-          detail: databaseSettingsEventDetail(saved),
-        }),
-      );
+      setDatabaseStatus(databaseNotice(messages().sections.database.statusSaved));
     } catch (err) {
-      setDatabaseStatus(sanitizeDatabaseMessage(errorMessage(err), databaseSettings));
+      setDatabaseStatus(
+        databaseError(sanitizeDatabaseMessage(errorMessage(err), databaseSettings)),
+      );
     } finally {
       setDatabaseSaving(false);
     }
@@ -762,20 +764,25 @@ export function SettingsPane({ workspacePath }: Props) {
 
   const testDatabaseSource = useCallback(async (source: DatabaseSourceConfig) => {
     const normalized = normalizeDatabaseSource(source, 0);
+    const invalid = databaseSourceError(normalized);
+    if (invalid) {
+      setDatabaseStatus(databaseError(invalid));
+      return;
+    }
     setDatabaseTestingId(normalized.id);
     setDatabaseStatus(null);
     try {
       const result = await api.testDatabaseConnection(normalized);
-      const status: DatabaseConnectionStatusState = result.ok ? "ok" : "error";
-      const message = sanitizeDatabaseMessage(
-        result.message || (result.ok ? messages().settings.pane.connectionOk : messages().settings.pane.connectionFailed),
-        normalized,
-      );
-      const timestampMs = result.timestampMs ?? Date.now();
+      const message = sanitizeDatabaseMessage(result.message, normalized);
       updateDatabaseSource(normalized.id, {
-        lastConnectionStatus: { status, message, timestampMs },
+        lastConnectionStatus: {
+          status: result.ok ? "ok" : "error",
+          message,
+          timestampMs: result.timestampMs ?? Date.now(),
+        },
       });
-      setDatabaseStatus(result.ok ? messages().settings.pane.connectionOk : message);
+      const text = connectionResultText(result.ok, message);
+      setDatabaseStatus(result.ok ? databaseNotice(text) : databaseError(text));
       void loadDatabaseActivity(normalized.id);
     } catch (err) {
       const message = sanitizeDatabaseMessage(errorMessage(err), normalized);
@@ -786,7 +793,7 @@ export function SettingsPane({ workspacePath }: Props) {
           timestampMs: Date.now(),
         },
       });
-      setDatabaseStatus(message);
+      setDatabaseStatus(databaseError(connectionResultText(false, message)));
     } finally {
       setDatabaseTestingId(null);
     }
@@ -798,14 +805,13 @@ export function SettingsPane({ workspacePath }: Props) {
     try {
       const entries = await api.clearDatabaseSourceActivity(sourceId);
       setDatabaseActivity(entries.map(normalizeDatabaseActivityEntry));
-      setDatabaseStatus(messages().settings.pane.activityCleared);
-      window.dispatchEvent(
-        new CustomEvent(DATABASE_SOURCES_CHANGED_EVENT, {
-          detail: databaseSettingsEventDetail(databaseSettings),
-        }),
+      setDatabaseStatus(
+        databaseNotice(messages().sections.database.statusActivityCleared),
       );
     } catch (err) {
-      setDatabaseStatus(sanitizeDatabaseMessage(errorMessage(err), databaseSettings));
+      setDatabaseStatus(
+        databaseError(sanitizeDatabaseMessage(errorMessage(err), databaseSettings)),
+      );
     } finally {
       setDatabaseActivityLoading(false);
     }
@@ -2575,7 +2581,10 @@ export function SettingsPane({ workspacePath }: Props) {
             onUpdateSource={updateDatabaseSource}
             onDeleteSource={deleteDatabaseSource}
             onSave={() => void saveDatabaseSettings()}
-            onRefresh={() => void loadDatabaseSettings()}
+            onRefresh={() => {
+              setDatabaseStatus(null);
+              void loadDatabaseSettings();
+            }}
             onTestSource={(source) => void testDatabaseSource(source)}
             onRefreshActivity={(sourceId) => void loadDatabaseActivity(sourceId)}
             onClearActivity={(sourceId) => void clearDatabaseActivity(sourceId)}

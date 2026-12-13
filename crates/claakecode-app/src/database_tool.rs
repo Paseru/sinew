@@ -25,9 +25,8 @@ use crate::{
     tool_run::ToolRunResult,
 };
 
-const MAX_ROW_LIMIT: u32 = 10_000;
-const MIN_TIMEOUT_MS: u64 = 1_000;
-const MAX_TIMEOUT_MS: u64 = 300_000;
+use crate::database::{MAX_ROW_LIMIT, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS};
+
 const SCHEMA_OBJECT_LIMIT: usize = 200;
 
 pub const DATABASE_LIST_SOURCES_TOOL: &str = "database_list_sources";
@@ -1023,33 +1022,51 @@ use sqlx::{
 };
 use tokio::time::timeout as tokio_timeout;
 
-use crate::database::{build_sql_connection_url, DatabaseSslMode};
+use crate::database::{build_sql_connection_url, DatabaseCredentialMode, DatabaseSslMode};
 
-fn pg_connect_options(source: &DatabaseSourceConfig) -> Result<PgConnectOptions> {
+/// In connection-string mode the URL alone decides TLS (`sslmode=`); the TLS
+/// selector only applies to separate fields.
+pub(crate) fn pg_connect_options(source: &DatabaseSourceConfig) -> Result<PgConnectOptions> {
     let url = build_sql_connection_url(source, 5432, "postgresql")?;
     let mut opts: PgConnectOptions = url
         .parse()
         .context("invalid Postgres connection string")?;
     opts = opts.application_name("claakecode");
-    opts = match source.fields.ssl_mode {
-        DatabaseSslMode::Disabled => opts.ssl_mode(PgSslMode::Disable),
-        DatabaseSslMode::Required => opts.ssl_mode(PgSslMode::Require),
-        DatabaseSslMode::Strict => opts.ssl_mode(PgSslMode::VerifyFull),
-    };
+    if source.credential_mode == DatabaseCredentialMode::Fields {
+        opts = match source.fields.ssl_mode {
+            DatabaseSslMode::Disabled => opts.ssl_mode(PgSslMode::Disable),
+            DatabaseSslMode::Required => opts.ssl_mode(PgSslMode::Require),
+            DatabaseSslMode::Strict => {
+                let opts = opts.ssl_mode(PgSslMode::VerifyFull);
+                match source.fields.ssl_certificate.as_str() {
+                    "" => opts,
+                    ca => opts.ssl_root_cert(ca),
+                }
+            }
+        };
+    }
     opts = opts.disable_statement_logging();
     Ok(opts)
 }
 
-fn my_connect_options(source: &DatabaseSourceConfig) -> Result<MySqlConnectOptions> {
+pub(crate) fn my_connect_options(source: &DatabaseSourceConfig) -> Result<MySqlConnectOptions> {
     let url = build_sql_connection_url(source, 3306, "mysql")?;
     let mut opts: MySqlConnectOptions = url
         .parse()
         .context("invalid MySQL connection string")?;
-    opts = match source.fields.ssl_mode {
-        DatabaseSslMode::Disabled => opts.ssl_mode(MySqlSslMode::Disabled),
-        DatabaseSslMode::Required => opts.ssl_mode(MySqlSslMode::Required),
-        DatabaseSslMode::Strict => opts.ssl_mode(MySqlSslMode::VerifyIdentity),
-    };
+    if source.credential_mode == DatabaseCredentialMode::Fields {
+        opts = match source.fields.ssl_mode {
+            DatabaseSslMode::Disabled => opts.ssl_mode(MySqlSslMode::Disabled),
+            DatabaseSslMode::Required => opts.ssl_mode(MySqlSslMode::Required),
+            DatabaseSslMode::Strict => {
+                let opts = opts.ssl_mode(MySqlSslMode::VerifyIdentity);
+                match source.fields.ssl_certificate.as_str() {
+                    "" => opts,
+                    ca => opts.ssl_ca(ca),
+                }
+            }
+        };
+    }
     opts = opts.disable_statement_logging();
     Ok(opts)
 }
@@ -1507,6 +1524,48 @@ mod sqlx_tests {
             assert!(options.contains("statements_level: Off"));
             assert!(options.contains("slow_statements_level: Off"));
         }
+    }
+
+    #[test]
+    fn connection_string_url_decides_tls() {
+        let strict = crate::database::DatabaseConnectionFields {
+            ssl_mode: DatabaseSslMode::Required,
+            ..Default::default()
+        };
+        let pg = pg_connect_options(&DatabaseSourceConfig {
+            connection_string: "postgresql://localhost/db?sslmode=disable".into(),
+            credential_mode: DatabaseCredentialMode::ConnectionString,
+            fields: strict.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(format!("{pg:?}").contains("ssl_mode: Disable"));
+        let my = my_connect_options(&DatabaseSourceConfig {
+            connection_string: "mysql://localhost/db?ssl-mode=disabled".into(),
+            credential_mode: DatabaseCredentialMode::ConnectionString,
+            fields: strict,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(format!("{my:?}").contains("ssl_mode: Disabled"));
+    }
+
+    #[test]
+    fn strict_fields_pass_the_ca_certificate() {
+        let source = DatabaseSourceConfig {
+            credential_mode: DatabaseCredentialMode::Fields,
+            fields: crate::database::DatabaseConnectionFields {
+                host: "localhost".into(),
+                user: "u".into(),
+                database: "db".into(),
+                ssl_mode: DatabaseSslMode::Strict,
+                ssl_certificate: "/tmp/ca.pem".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(format!("{:?}", pg_connect_options(&source).unwrap()).contains("ca.pem"));
+        assert!(format!("{:?}", my_connect_options(&source).unwrap()).contains("ca.pem"));
     }
 
     // Integration tests: run by hand with explicit test-database URLs, e.g.

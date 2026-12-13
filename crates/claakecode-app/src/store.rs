@@ -1462,17 +1462,17 @@ impl AppStore {
             .optional()
             .context("unable to read database settings")?;
 
-        if let Some(json) = stored {
-            if let Ok(settings) = serde_json::from_str::<DatabaseSettings>(&json) {
-                return Ok(settings.normalized());
-            }
+        match stored {
+            Some(json) => Ok(serde_json::from_str::<DatabaseSettings>(&json)
+                .context("stored database settings are unreadable; they were left untouched")?
+                .normalized()),
+            None => Ok(DatabaseSettings::default()),
         }
-
-        Ok(DatabaseSettings::default())
     }
 
     pub fn save_database_settings(&self, settings: &DatabaseSettings) -> Result<DatabaseSettings> {
         let normalized = settings.clone().normalized_for_save()?;
+        self.load_database_settings()?;
         let conn = self.connection()?;
         conn.execute(
             "insert into app_settings (key, value_json, updated_at_ms)
@@ -1681,16 +1681,14 @@ impl AppStore {
             .optional()
             .context("unable to read database activity")?;
 
-        if let Some(json) = stored {
-            if let Ok(entries) = serde_json::from_str::<Vec<DatabaseActivityEntry>>(&json) {
-                return Ok(entries
-                    .into_iter()
-                    .map(DatabaseActivityEntry::normalized)
-                    .collect());
-            }
+        match stored {
+            Some(json) => Ok(serde_json::from_str::<Vec<DatabaseActivityEntry>>(&json)
+                .context("stored database activity is unreadable; it was left untouched")?
+                .into_iter()
+                .map(DatabaseActivityEntry::normalized)
+                .collect()),
+            None => Ok(Vec::new()),
         }
-
-        Ok(Vec::new())
     }
 
     fn save_database_activity_entries(&self, entries: &[DatabaseActivityEntry]) -> Result<()> {
@@ -3008,6 +3006,76 @@ mod tests {
             .list_database_source_activity("src-1", None)
             .expect("relist activity");
         assert!(listed.is_empty());
+    }
+
+    #[test]
+    fn unreadable_database_config_is_an_error_and_never_overwritten() {
+        use crate::database::{
+            DatabaseSettings, DatabaseSourceConfig, DatabaseSourceEngine, DatabaseSqliteConfig,
+        };
+        let store = AppStore::in_memory().expect("in-memory store");
+        let raw = r#"{"sources":[{"engine":"cassandra"}]}"#;
+        let write = |key: &str, json: &str| {
+            store
+                .connection()
+                .unwrap()
+                .execute(
+                    "insert or replace into app_settings (key, value_json, updated_at_ms) values (?1, ?2, 0)",
+                    params![key, json],
+                )
+                .unwrap();
+        };
+        let read = |key: &str| {
+            store
+                .connection()
+                .unwrap()
+                .query_row(
+                    "select value_json from app_settings where key = ?1",
+                    params![key],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        write(DATABASE_SETTINGS_KEY, raw);
+        assert!(store.load_database_settings().is_err());
+        let replacement = DatabaseSettings {
+            sources: vec![DatabaseSourceConfig {
+                id: "a".into(),
+                name: "a".into(),
+                engine: DatabaseSourceEngine::Sqlite,
+                sqlite: DatabaseSqliteConfig { file_path: "/tmp/a.sqlite".into(), create_if_missing: true },
+                ..DatabaseSourceConfig::default()
+            }],
+        };
+        assert!(store.save_database_settings(&replacement).is_err());
+        assert_eq!(read(DATABASE_SETTINGS_KEY), raw);
+
+        write(DATABASE_ACTIVITY_KEY, "not json");
+        assert!(store.list_database_source_activity("a", None).is_err());
+        assert!(store.clear_database_source_activity("a").is_err());
+        assert_eq!(read(DATABASE_ACTIVITY_KEY), "not json");
+    }
+
+    #[test]
+    fn stored_mssql_source_loads_as_disabled_error() {
+        let store = AppStore::in_memory().expect("in-memory store");
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "insert into app_settings (key, value_json, updated_at_ms) values (?1, ?2, 0)",
+                params![
+                    DATABASE_SETTINGS_KEY,
+                    r#"{"sources":[{"id":"m","name":"old","engine":"mssql","connectionString":"sqlserver://h/db"}]}"#
+                ],
+            )
+            .unwrap();
+        let loaded = store.load_database_settings().unwrap();
+        assert!(!loaded.sources[0].enabled);
+        assert_eq!(
+            loaded.sources[0].last_connection_status.status,
+            crate::database::DatabaseConnectionState::Error
+        );
     }
 
     #[test]

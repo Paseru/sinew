@@ -6,16 +6,16 @@ use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sqlx::{
     mysql::MySqlPoolOptions,
-    postgres::{PgPoolOptions, PgSslMode},
-    ConnectOptions, Row,
+    postgres::PgPoolOptions,
+    Row,
 };
 use uuid::Uuid;
 
 const DEFAULT_ROW_LIMIT: u32 = 100;
-const MAX_ROW_LIMIT: u32 = 10_000;
+pub(crate) const MAX_ROW_LIMIT: u32 = 10_000;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
-const MIN_TIMEOUT_MS: u64 = 1_000;
-const MAX_TIMEOUT_MS: u64 = 300_000;
+pub(crate) const MIN_TIMEOUT_MS: u64 = 1_000;
+pub(crate) const MAX_TIMEOUT_MS: u64 = 300_000;
 const STATUS_MESSAGE_LIMIT: usize = 2_000;
 const ACTIVITY_PREVIEW_LIMIT: usize = 500;
 
@@ -316,6 +316,20 @@ impl DatabaseSourceConfig {
         self.fields = self.fields.normalized();
         self.sqlite = self.sqlite.normalized();
         self.supabase_rest = self.supabase_rest.normalized();
+        if self.engine == DatabaseSourceEngine::Mssql {
+            // SQL Server was never connectable. Keep the stored source readable,
+            // but disabled with an explicit error instead of failing the whole config.
+            self.engine = DatabaseSourceEngine::Postgres;
+            self.enabled = false;
+            self.last_connection_status = DatabaseConnectionStatus {
+                status: DatabaseConnectionState::Error,
+                message: Some(
+                    "Microsoft SQL Server is no longer supported. This source is disabled: delete it."
+                        .into(),
+                ),
+                timestamp_ms: None,
+            };
+        }
         self
     }
 
@@ -713,18 +727,8 @@ fn percent_encode_component(value: &str, reserved: &[u8]) -> String {
 }
 
 async fn test_postgres_connection(source: &DatabaseSourceConfig) -> Result<String> {
-    let url = build_sql_connection_url(source, 5432, "postgresql")?;
-    let timeout = Duration::from_millis(source.default_timeout_ms.max(1_000));
-    let mut opts: sqlx::postgres::PgConnectOptions = url
-        .parse()
-        .context("invalid Postgres connection string")?;
-    opts = opts.application_name("claakecode");
-    opts = match source.fields.ssl_mode {
-        DatabaseSslMode::Disabled => opts.ssl_mode(PgSslMode::Disable),
-        DatabaseSslMode::Required => opts.ssl_mode(PgSslMode::Require),
-        DatabaseSslMode::Strict => opts.ssl_mode(PgSslMode::VerifyFull),
-    };
-    opts = opts.disable_statement_logging();
+    let timeout = Duration::from_millis(source.default_timeout_ms.max(MIN_TIMEOUT_MS));
+    let opts = crate::database_tool::pg_connect_options(source)?;
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(timeout)
@@ -744,17 +748,8 @@ async fn test_postgres_connection(source: &DatabaseSourceConfig) -> Result<Strin
 }
 
 async fn test_mysql_connection(source: &DatabaseSourceConfig) -> Result<String> {
-    let url = build_sql_connection_url(source, 3306, "mysql")?;
-    let timeout = Duration::from_millis(source.default_timeout_ms.max(1_000));
-    let mut opts: sqlx::mysql::MySqlConnectOptions = url
-        .parse()
-        .context("invalid MySQL connection string")?;
-    opts = match source.fields.ssl_mode {
-        DatabaseSslMode::Disabled => opts.ssl_mode(sqlx::mysql::MySqlSslMode::Disabled),
-        DatabaseSslMode::Required => opts.ssl_mode(sqlx::mysql::MySqlSslMode::Required),
-        DatabaseSslMode::Strict => opts.ssl_mode(sqlx::mysql::MySqlSslMode::VerifyIdentity),
-    };
-    opts = opts.disable_statement_logging();
+    let timeout = Duration::from_millis(source.default_timeout_ms.max(MIN_TIMEOUT_MS));
+    let opts = crate::database_tool::my_connect_options(source)?;
     let pool = MySqlPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(timeout)

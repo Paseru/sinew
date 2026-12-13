@@ -267,6 +267,17 @@ pub(super) async fn save_database_settings(
     Ok(saved)
 }
 
+fn same_database_source(a: &DatabaseSourceConfig, b: &DatabaseSourceConfig) -> bool {
+    let strip = |source: &DatabaseSourceConfig| {
+        let mut value = serde_json::to_value(source).unwrap_or_default();
+        if let Some(object) = value.as_object_mut() {
+            object.remove("lastConnectionStatus");
+        }
+        value
+    };
+    strip(a) == strip(b)
+}
+
 #[tauri::command]
 pub(super) async fn test_database_connection(
     app: AppHandle,
@@ -276,21 +287,15 @@ pub(super) async fn test_database_connection(
     let source = input.source.normalized();
     let result = test_database_source_connection(source).await;
 
-    let mut settings = state
-        .store
-        .load_database_settings()
-        .map_err(error_to_string)?;
-    let mut changed = false;
-    for configured in &mut settings.sources {
-        if configured.id == result.source_id {
-            configured.last_connection_status = DatabaseConnectionStatus::from_test(&result);
-            changed = true;
-            break;
-        }
-    }
-    if changed {
-        if let Ok(saved) = state.store.save_database_settings(&settings) {
-            emit_database_sources_changed(&app, &saved);
+    // Persist the status only when the tested draft is the stored source.
+    if let Ok(mut settings) = state.store.load_database_settings() {
+        if let Some(stored) = settings.sources.iter_mut().find(|s| s.id == result.source_id) {
+            if same_database_source(stored, &source) {
+                stored.last_connection_status = DatabaseConnectionStatus::from_test(&result);
+                if let Ok(saved) = state.store.save_database_settings(&settings) {
+                    emit_database_sources_changed(&app, &saved);
+                }
+            }
         }
     }
 

@@ -16,15 +16,18 @@ const DATABASE_ENGINES: DatabaseEngine[] = [
   "postgres",
   "mysql",
   "sqlite",
-  "mssql",
   "supabaseRest",
 ];
 
-const DIRECT_SQL_ENGINES = new Set<DatabaseEngine>([
-  "postgres",
-  "mysql",
-  "mssql",
-]);
+const DIRECT_SQL_ENGINES = new Set<DatabaseEngine>(["postgres", "mysql"]);
+
+// Mirror the Rust bounds (crates/claakecode-app/src/database.rs).
+export const MAX_ROW_LIMIT = 10_000;
+export const MIN_TIMEOUT_MS = 1_000;
+export const MAX_TIMEOUT_MS = 300_000;
+export const MAX_PORT = 65_535;
+
+export type DatabaseStatusMessage = { tone: "ok" | "error"; text: string };
 
 export function createDatabaseSource(
   engine: DatabaseEngine,
@@ -78,18 +81,12 @@ export function parseEnvForDatabaseSources(input: string): EnvDatabaseDetection[
   }
   const env = new Map<string, string>();
   for (const rawLine of input.split(/\r?\n/)) {
-    const line = rawLine.trim();
+    const line = rawLine.trim().replace(/^export\s+/, "");
     if (!line || line.startsWith("#")) continue;
     const eq = line.indexOf("=");
     if (eq <= 0) continue;
     const key = line.slice(0, eq).trim();
-    let value = line.slice(eq + 1).trim();
-    if (
-      (value.startsWith("\"") && value.endsWith("\"")) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
+    const value = parseEnvValue(line.slice(eq + 1).trim());
     if (!key || !value) continue;
     env.set(key, value);
   }
@@ -130,7 +127,7 @@ export function parseEnvForDatabaseSources(input: string): EnvDatabaseDetection[
   }
 
   for (const [key, value] of env.entries()) {
-    if (!value || key.startsWith("SUPABASE_")) continue;
+    if (!value) continue;
     if (/^postgres(ql)?:\/\//i.test(value)) {
       detections.push({
         engine: "postgres",
@@ -151,19 +148,6 @@ export function parseEnvForDatabaseSources(input: string): EnvDatabaseDetection[
         preview: `MySQL → ${redactConnectionString(value)} ${t.previewFrom(key)}`,
         prefill: {
           engine: "mysql",
-          credentialMode: "connectionString",
-          connectionString: value,
-        },
-      });
-      continue;
-    }
-    if (/^mssql:\/\/|Server=.+;Database=/i.test(value)) {
-      detections.push({
-        engine: "mssql",
-        suggestedName: friendlyNameFromKey(key, "MSSQL"),
-        preview: `MSSQL → ${redactConnectionString(value)} ${t.previewFrom(key)}`,
-        prefill: {
-          engine: "mssql",
           credentialMode: "connectionString",
           connectionString: value,
         },
@@ -231,6 +215,16 @@ export function createDatabaseSourceFromTemplate(
   return merged;
 }
 
+/** A quoted value ends at its closing quote; an unquoted one ends at ` #`. */
+function parseEnvValue(raw: string): string {
+  const quote = raw[0];
+  if (quote === '"' || quote === "'") {
+    const end = raw.indexOf(quote, 1);
+    if (end > 0) return raw.slice(1, end);
+  }
+  return raw.replace(/\s+#.*$/, "").trim();
+}
+
 function pickEnv(env: Map<string, string>, keys: string[]): string | null {
   for (const key of keys) {
     const value = env.get(key);
@@ -255,13 +249,9 @@ function friendlyNameFromKey(key: string, fallback: string): string {
 
 function redactConnectionString(value: string): string {
   try {
-    if (!/^[a-z]+:\/\//i.test(value)) {
-      return value
-        .replace(/(Password|Pwd)\s*=\s*([^;]+)/gi, "$1=***")
-        .replace(/(User\s*Id|UID)\s*=\s*([^;]+)/gi, "$1=***");
-    }
     const url = new URL(value);
     if (url.password) url.password = "***";
+    if (url.searchParams.has("password")) url.searchParams.set("password", "***");
     if (url.username) url.username = `${url.username.slice(0, 2)}***`;
     return url.toString();
   } catch {
@@ -311,8 +301,8 @@ export function normalizeDatabaseSource(
     enabled: source.enabled !== false,
     note: source.note ?? "",
     defaultSchema: source.defaultSchema ?? defaultSchemaForEngine(engine),
-    defaultRowLimit: clampPositiveInteger(source.defaultRowLimit, 1000, 100000),
-    defaultTimeoutMs: clampPositiveInteger(source.defaultTimeoutMs, 30000, 300000),
+    defaultRowLimit: integerOr(source.defaultRowLimit, 1000),
+    defaultTimeoutMs: integerOr(source.defaultTimeoutMs, 30000),
     readOnly: source.readOnly === true,
     requireConfirmationForDestructive: true,
     lastConnectionStatus: {
@@ -353,6 +343,47 @@ export function normalizeDatabaseSource(
   return next;
 }
 
+/** First problem that would make the backend reject or ignore this source, or null. */
+export function databaseSourceError(source: DatabaseSourceConfig): string | null {
+  const t = messages().sections.database;
+  const name = source.name.trim() || t.untitled;
+  if (
+    source.defaultRowLimit < 1 ||
+    source.defaultRowLimit > MAX_ROW_LIMIT
+  ) {
+    return t.errRowLimit(name, MAX_ROW_LIMIT);
+  }
+  if (
+    source.defaultTimeoutMs < MIN_TIMEOUT_MS ||
+    source.defaultTimeoutMs > MAX_TIMEOUT_MS
+  ) {
+    return t.errTimeout(name, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS);
+  }
+  if (source.engine === "sqlite") {
+    return source.sqlite?.filePath.trim() ? null : t.errSqlitePath(name);
+  }
+  if (source.engine === "supabaseRest") {
+    const rest = source.supabaseRest ?? defaultSupabaseRest();
+    if (!isUrl(rest.projectUrl.trim())) return t.errSupabaseUrl(name);
+    if (!rest.anonKey.trim() && !rest.serviceRoleKey.trim()) return t.errSupabaseKey(name);
+    return null;
+  }
+  if (source.credentialMode !== "fields") {
+    return source.connectionString?.trim() ? null : t.errConnectionString(name);
+  }
+  const fields = source.fields ?? defaultDatabaseFields(source.engine);
+  if (!fields.host.trim()) return t.errHost(name);
+  if (!fields.user.trim()) return t.errUser(name);
+  if (!fields.database.trim()) return t.errDatabaseName(name);
+  if (
+    fields.port !== null &&
+    !(Number.isInteger(fields.port) && fields.port >= 1 && fields.port <= MAX_PORT)
+  ) {
+    return t.errPort(name, MAX_PORT);
+  }
+  return null;
+}
+
 export function validateDatabaseSettings(settings: DatabaseSettings): void {
   const t = messages().sections.database;
   const seenNames = new Set<string>();
@@ -364,24 +395,35 @@ export function validateDatabaseSettings(settings: DatabaseSettings): void {
       throw new Error(t.errNameUnique(name));
     }
     seenNames.add(key);
-    if (source.defaultRowLimit < 1) {
-      throw new Error(t.errRowLimit(name));
-    }
-    if (source.defaultTimeoutMs < 100) {
-      throw new Error(t.errTimeout(name));
-    }
+    const error = databaseSourceError(source);
+    if (error) throw new Error(error);
   }
 }
 
-export function databaseSettingsFingerprint(settings: DatabaseSettings): string {
-  return JSON.stringify(normalizeDatabaseSettings(settings));
+function isUrl(value: string): boolean {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function databaseSettingsEventDetail(settings: DatabaseSettings) {
-  return {
-    activeCount: settings.sources.filter((source) => source.enabled).length,
-    sourceCount: settings.sources.length,
-  };
+/** Text shown for a connection test: localized, with the server version when present. */
+export function connectionResultText(ok: boolean, message: string): string {
+  const t = messages().sections.database;
+  if (!ok) return t.connectionFailedWith(message);
+  const detail = message.split(" — ")[1];
+  return detail ? `${t.statusConnectionOk} — ${detail}` : t.statusConnectionOk;
+}
+
+/** Connection status is not an edit: it must not make the form dirty. */
+export function databaseSettingsFingerprint(settings: DatabaseSettings): string {
+  return JSON.stringify(
+    normalizeDatabaseSettings(settings).sources.map(
+      ({ lastConnectionStatus: _status, ...source }) => source,
+    ),
+  );
 }
 
 export function normalizeDatabaseActivityEntry(
@@ -426,7 +468,6 @@ export function defaultSupabaseRest(): DatabaseSupabaseRestConfig {
 export function defaultPortForEngine(engine: DatabaseEngine): number | null {
   if (engine === "postgres") return 5432;
   if (engine === "mysql") return 3306;
-  if (engine === "mssql") return 1433;
   return null;
 }
 
@@ -434,7 +475,6 @@ export function databaseEngineLabel(engine: DatabaseEngine): string {
   if (engine === "postgres") return "PostgreSQL";
   if (engine === "mysql") return "MySQL / MariaDB";
   if (engine === "sqlite") return "SQLite";
-  if (engine === "mssql") return "Microsoft SQL Server";
   return "Supabase REST";
 }
 
@@ -442,7 +482,6 @@ export function databaseEngineShortLabel(engine: DatabaseEngine): string {
   if (engine === "postgres") return "Postgres";
   if (engine === "mysql") return "MySQL";
   if (engine === "sqlite") return "SQLite";
-  if (engine === "mssql") return "MSSQL";
   return "Supabase";
 }
 
@@ -468,7 +507,6 @@ export function sourceStatusLabel(source: DatabaseSourceConfig): string {
 export function connectionStringPlaceholder(engine: DatabaseEngine): string {
   if (engine === "postgres") return "postgres://user:password@host:5432/db";
   if (engine === "mysql") return "mysql://user:password@host:3306/db";
-  if (engine === "mssql") return "sqlserver://user:password@host:1433/db";
   return "";
 }
 
@@ -476,9 +514,10 @@ export function isDirectSqlEngine(engine: DatabaseEngine): boolean {
   return DIRECT_SQL_ENGINES.has(engine);
 }
 
-export function numberFromInput(value: string, fallback: number): number {
+/** Empty or invalid input becomes 0, which validation rejects at save/test time. */
+export function numberFromInput(value: string): number {
   const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export function nullableNumberFromInput(value: string): number | null {
@@ -561,14 +600,8 @@ function normalizeActivityStatus(status: unknown): DatabaseActivityStatus {
   return "pending";
 }
 
-function clampPositiveInteger(
-  value: unknown,
-  fallback: number,
-  max: number,
-): number {
-  const parsed = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
-  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
-  return Math.min(Math.floor(parsed), max);
+function integerOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
 }
 
 function stringValue(value: unknown): string {
@@ -584,7 +617,6 @@ function randomDatabaseId(index: number): string {
 
 function defaultSchemaForEngine(engine: DatabaseEngine): string {
   if (engine === "postgres" || engine === "supabaseRest") return "public";
-  if (engine === "mssql") return "dbo";
   return "";
 }
 
@@ -592,7 +624,6 @@ function defaultNameForEngine(engine: DatabaseEngine): string {
   if (engine === "postgres") return "postgres_source";
   if (engine === "mysql") return "mysql_source";
   if (engine === "sqlite") return "sqlite_source";
-  if (engine === "mssql") return "mssql_source";
   return "supabase_source";
 }
 
@@ -614,10 +645,21 @@ function uniqueDatabaseName(
 function knownSecrets(source: DatabaseSourceConfig): string[] {
   return [
     source.connectionString,
+    ...connectionStringPasswords(source.connectionString),
     source.fields?.password,
     source.supabaseRest?.anonKey,
     source.supabaseRest?.serviceRoleKey,
   ].filter((value): value is string => Boolean(value && value.length >= 4));
+}
+
+/** Encoded and decoded URL password: server errors quote the decoded one. */
+function connectionStringPasswords(connectionString: string | undefined): string[] {
+  try {
+    const { password } = new URL(connectionString ?? "");
+    return password ? [password, decodeURIComponent(password)] : [];
+  } catch {
+    return [];
+  }
 }
 
 function redactGenericSecretText(value: string): string {

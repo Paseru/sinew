@@ -25,7 +25,13 @@ export type MockOptions = {
   seedTickets?: boolean;
   /** When true, admin_ticket_fix fails like a worktree without a branch. */
   ticketFixFails?: boolean;
+  /** Database sources stored at start (empty by default). */
+  databaseSources?: SeedDatabaseSource[];
+  /** When true, test_database_connection reports a failed connection. */
+  databaseTestFails?: boolean;
 };
+
+export type SeedDatabaseSource = { id: string; name: string; connectionString: string };
 
 export type SeedRepository = {
   id: string;
@@ -106,6 +112,15 @@ export function installTauriMock(options: MockOptions) {
   let prices: any[] = [];
   let claakyOn = true;
   let stopRequested = false;
+
+  // Database settings: in-memory state mirroring the backend store.
+  let databaseSources: any[] = (options.databaseSources ?? []).map((s) => ({
+    engine: "postgres", enabled: true, note: "", defaultSchema: "public", defaultRowLimit: 1000,
+    defaultTimeoutMs: 30000, readOnly: false, requireConfirmationForDestructive: true,
+    lastConnectionStatus: { status: "untested" }, credentialMode: "connectionString", ...s,
+  }));
+  let databaseActivity: any[] = [];
+  const withoutStatus = (s: any) => JSON.stringify({ ...s, lastConnectionStatus: null });
 
   // Skill repositories: in-memory state mirroring the backend manifest.
   type MockRepo = SeedRepository & { enabled: boolean; autoUpdate: boolean; revision: string };
@@ -199,6 +214,35 @@ export function installTauriMock(options: MockOptions) {
       repos.push({ id, name: input.url.split("/").pop()!.replace(/\.git$/, ""), url: input.url, enabled: true, autoUpdate: false,
         revision: "09c434ab73ca43761c5d8b0c5d341926c2fba710", skills: [] });
       return repoView(repos[repos.length - 1]);
+    },
+    list_database_settings: () => ({ sources: databaseSources }),
+    save_database_settings: ({ input }) => {
+      databaseSources = input.settings.sources;
+      return { sources: databaseSources };
+    },
+    // Like the backend: the status is stored only when the tested draft is the stored source.
+    test_database_connection: ({ input }) => {
+      const ok = !options.databaseTestFails;
+      const status = {
+        status: ok ? "ok" : "error",
+        message: ok ? "Connection successful — PostgreSQL 16.2" : "password authentication failed",
+        timestampMs: Date.now(),
+      };
+      const stored = databaseSources.find((s) => s.id === input.source.id);
+      if (stored && withoutStatus(stored) === withoutStatus(input.source)) {
+        stored.lastConnectionStatus = status;
+        emit("database-sources-changed", { activeCount: 1, sourceCount: databaseSources.length });
+      }
+      databaseActivity.push({ id: `a-${databaseActivity.length}`, sourceId: input.source.id, timestampMs: Date.now(),
+        status: ok ? "success" : "error", operation: "read", queryPreview: "connection test" });
+      return { ok, sourceId: input.source.id, sourceName: input.source.name, engine: input.source.engine,
+        status: status.status, message: status.message, timestampMs: status.timestampMs, durationMs: 5 };
+    },
+    list_database_source_activity: ({ input }) =>
+      databaseActivity.filter((a) => a.sourceId === input.sourceId),
+    clear_database_source_activity: ({ input }) => {
+      databaseActivity = databaseActivity.filter((a) => a.sourceId !== input.sourceId);
+      return [];
     },
     list_mistral_models: () => [],
     list_openrouter_models: () => [],

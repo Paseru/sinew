@@ -13,6 +13,7 @@ import type {
   DatabaseSslMode,
 } from "../types";
 import {
+  connectionResultText,
   connectionStringPlaceholder,
   databaseEngineLabel,
   databaseEngineShortLabel,
@@ -21,11 +22,16 @@ import {
   defaultSupabaseRest,
   formatTimestamp,
   isDirectSqlEngine,
+  MAX_PORT,
+  MAX_ROW_LIMIT,
+  MAX_TIMEOUT_MS,
+  MIN_TIMEOUT_MS,
   nullableNumberFromInput,
   numberFromInput,
   sourceStatusLabel,
   sourceStatusTone,
   parseEnvForDatabaseSources,
+  type DatabaseStatusMessage,
   type EnvDatabaseDetection,
 } from "../lib/databaseSettings";
 
@@ -52,12 +58,6 @@ const DATABASE_ENGINE_OPTIONS: {
     label: "SQLite",
     shortLabel: "SQLite",
     icon: "vscode-icons:file-type-sqlite",
-  },
-  {
-    value: "mssql",
-    label: "Microsoft SQL Server",
-    shortLabel: "MSSQL",
-    icon: "simple-icons:microsoftsqlserver",
   },
   {
     value: "supabaseRest",
@@ -95,7 +95,7 @@ type DatabaseSectionProps = {
   testingSourceId: string | null;
   activityLoading: boolean;
   dirty: boolean;
-  status: string | null;
+  status: DatabaseStatusMessage | null;
   activeCount: number;
   onSelectSource: (id: string) => void;
   onAddSource: (engine: DatabaseEngine) => void;
@@ -158,15 +158,9 @@ export function DatabaseSection({
           {status && (
             <span
               className="settings-pane__status"
-              data-tone={
-                status === t.statusSaved ||
-                status === t.statusConnectionOk ||
-                status === t.statusActivityCleared
-                  ? "ok"
-                  : "error"
-              }
+              data-tone={status.tone}
             >
-              {status}
+              {status.text}
             </span>
           )}
           <button
@@ -504,10 +498,10 @@ function DatabaseSourceEditor({
             <input
               type="number"
               min={1}
-              max={100000}
-              value={source.defaultRowLimit}
+              max={MAX_ROW_LIMIT}
+              value={source.defaultRowLimit || ""}
               onChange={(event) =>
-                onChange({ defaultRowLimit: numberFromInput(event.target.value, 1000) })
+                onChange({ defaultRowLimit: numberFromInput(event.target.value) })
               }
               disabled={disabled}
             />
@@ -516,11 +510,11 @@ function DatabaseSourceEditor({
             <span>{t.fieldTimeout}</span>
             <input
               type="number"
-              min={100}
-              max={300000}
-              value={source.defaultTimeoutMs}
+              min={MIN_TIMEOUT_MS}
+              max={MAX_TIMEOUT_MS}
+              value={source.defaultTimeoutMs || ""}
               onChange={(event) =>
-                onChange({ defaultTimeoutMs: numberFromInput(event.target.value, 30000) })
+                onChange({ defaultTimeoutMs: numberFromInput(event.target.value) })
               }
               disabled={disabled}
             />
@@ -562,7 +556,10 @@ function DatabaseSourceEditor({
                 : "settings-pane__database-notice"
             }
           >
-            {source.lastConnectionStatus.message}
+            {connectionResultText(
+              source.lastConnectionStatus.status === "ok",
+              source.lastConnectionStatus.message,
+            )}
           </div>
         )}
 
@@ -646,7 +643,7 @@ function DirectSqlFields({
     <div className="settings-pane__database-block">
       <div className="settings-pane__tool-group-head">
         <h2>{t.credentials}</h2>
-        <span>{t.tlsDefault}</span>
+        <span>{mode === "connectionString" ? t.tlsFromUrl : t.tlsDefault}</span>
       </div>
       <div className="settings-pane__tool-provider-switch" role="group" aria-label={t.credentialMode}>
         {databaseCredentialModeOptions(t).map((option) => (
@@ -686,7 +683,7 @@ function DirectSqlFields({
               <input
                 type="number"
                 min={1}
-                max={65535}
+                max={MAX_PORT}
                 value={fields.port ?? ""}
                 placeholder={String(defaultPortForEngine(source.engine) ?? "")}
                 onChange={(event) =>

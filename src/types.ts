@@ -213,7 +213,6 @@ export type DatabaseEngine =
   | "postgres"
   | "mysql"
   | "sqlite"
-  | "mssql"
   | "supabaseRest";
 
 export type DatabaseCredentialMode = "connectionString" | "fields";
