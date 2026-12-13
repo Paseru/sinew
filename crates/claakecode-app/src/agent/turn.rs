@@ -163,8 +163,8 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
             if let Some(descriptor) = skill.descriptor() {
                 tool_descriptors.push(descriptor);
             }
-            tool_descriptors.extend(database.descriptors());
         }
+        tool_descriptors.extend(database.descriptors());
         if !matches!(mode, AgentMode::Plan | AgentMode::Ask) {
             tool_descriptors.insert(4, edit_file.descriptor());
             tool_descriptors.insert(5, write_file.descriptor());

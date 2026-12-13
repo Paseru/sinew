@@ -73,7 +73,15 @@ pub(super) async fn run_tool(
             Vec::new(),
         );
     }
-    if mode != AgentMode::Ask && tool_settings.requires_approval(canonical_name) {
+    let needs_approval = tool_settings.requires_approval(canonical_name);
+    if canonical_name == crate::DATABASE_EXECUTE_QUERY_TOOL {
+        return database.run_execute_query(input, mode, needs_approval, |detail| async move {
+            question.is_some() && request_approval(
+                cancel, event_tx, event_scope, tool_call_id, crate::DATABASE_EXECUTE_QUERY_TOOL, detail,
+            ).await
+        }).await;
+    }
+    if mode != AgentMode::Ask && needs_approval {
         let detail = super::tool_summary::pretty_json(&input)
             .chars()
             .take(2_000)
@@ -132,7 +140,7 @@ pub(super) async fn run_tool(
         web_fetch.run(input).await
     } else if canonical_name == tool_names::SKILL {
         skill.run(input).await
-    } else if let Some(result) = database.run(name, input.clone(), question.is_some()).await {
+    } else if let Some(result) = database.run_metadata(canonical_name, input.clone()).await {
         result
     } else if name.starts_with("subagent_") {
         let Some(subagents) = subagents else {
@@ -201,6 +209,9 @@ fn ask_mode_tool_allowed(name: &str) -> bool {
             | tool_names::READ
             | tool_names::WEB_SEARCH
             | tool_names::WEB_FETCH
+            | crate::DATABASE_LIST_SOURCES_TOOL
+            | crate::DATABASE_DESCRIBE_SCHEMA_TOOL
+            | crate::DATABASE_EXECUTE_QUERY_TOOL
             | tool_names::CLEAN_CONTEXT
     )
 }
@@ -229,6 +240,9 @@ mod tests {
             tool_names::WEB_SEARCH,
             tool_names::WEB_FETCH,
             tool_names::CLEAN_CONTEXT,
+            crate::DATABASE_LIST_SOURCES_TOOL,
+            crate::DATABASE_DESCRIBE_SCHEMA_TOOL,
+            crate::DATABASE_EXECUTE_QUERY_TOOL,
         ] {
             assert!(ask_mode_tool_allowed(name), "{name} should be allowed");
         }

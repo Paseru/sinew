@@ -314,8 +314,7 @@ export function normalizeDatabaseSource(
     defaultRowLimit: clampPositiveInteger(source.defaultRowLimit, 1000, 100000),
     defaultTimeoutMs: clampPositiveInteger(source.defaultTimeoutMs, 30000, 300000),
     readOnly: source.readOnly === true,
-    requireConfirmationForDestructive:
-      source.requireConfirmationForDestructive !== false,
+    requireConfirmationForDestructive: true,
     lastConnectionStatus: {
       status,
       message: source.lastConnectionStatus?.message ?? null,

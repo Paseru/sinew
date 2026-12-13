@@ -58,18 +58,14 @@ impl DatabaseTool {
         Self::descriptors_static()
     }
 
-    pub async fn run(
+    pub(crate) async fn run_metadata(
         &self,
         name: &str,
         input: Value,
-        question_available: bool,
     ) -> Option<ToolRunResult> {
         match name {
             DATABASE_LIST_SOURCES_TOOL => Some(self.run_list_sources(input).await),
             DATABASE_DESCRIBE_SCHEMA_TOOL => Some(self.run_describe_schema(input).await),
-            DATABASE_EXECUTE_QUERY_TOOL => {
-                Some(self.run_execute_query(input, question_available).await)
-            }
             _ => None,
         }
     }
@@ -169,7 +165,17 @@ impl DatabaseTool {
         }
     }
 
-    async fn run_execute_query(&self, input: Value, question_available: bool) -> ToolRunResult {
+    pub(crate) async fn run_execute_query<F, Fut>(
+        &self,
+        input: Value,
+        mode: crate::AgentMode,
+        require_approval: bool,
+        approve: F,
+    ) -> ToolRunResult
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
         let parsed: ExecuteDatabaseQueryInput = match serde_json::from_value(input) {
             Ok(value) => value,
             Err(err) => {
@@ -187,31 +193,41 @@ impl DatabaseTool {
             Ok(source) => source,
             Err(err) => return ToolRunResult::err(err, Vec::new()),
         };
-        let operation = classify_sql_operation(query);
-        if source.read_only && !matches!(operation, DatabaseActivityOperation::Read) {
+        // Authorize and execute the same source snapshot and parsed request.
+        let rest = if source.engine == DatabaseSourceEngine::SupabaseRest {
+            match SupabaseRequest::parse(&source, parsed.supabase.as_ref()) {
+                Ok(request) => Some(request),
+                Err(err) => return ToolRunResult::err(err.to_string(), Vec::new()),
+            }
+        } else {
+            None
+        };
+        let operation = rest.as_ref().map_or_else(|| classify_sql_operation(query), |r| r.operation);
+        let write = is_confirmation_required(operation);
+        if write && (source.read_only || matches!(mode, crate::AgentMode::Plan | crate::AgentMode::Ask)) {
             return ToolRunResult::err(
-                format!(
-                    "database source `{}` is read-only; refusing {:?} operation",
-                    source.name, operation
-                ),
+                format!("database source `{}` is read-only in this context; refusing {operation:?}", source.name),
                 Vec::new(),
             );
         }
-        if source.require_confirmation_for_destructive
-            && is_confirmation_required(operation)
-            && !parsed.confirmed
-        {
-            return ToolRunResult::err(
-                confirmation_required_message(&source, query, operation, question_available),
-                Vec::new(),
-            );
+        let preview = match &rest {
+            Some(request) => format!("{} {}", request.method, request.url.path()),
+            None => source.redacted_error_message(sanitize_query_preview(query)),
+        };
+        if write || require_approval {
+            let detail = format!("{} ({}) · {operation:?} · {preview}", source.name, source.engine.agent_id());
+            if !approve(detail).await {
+                return ToolRunResult::err("database query not approved; nothing executed", Vec::new());
+            }
         }
 
         let started = Instant::now();
         let timestamp_ms = now_ms();
         let result = match source.engine {
             DatabaseSourceEngine::Sqlite => execute_sqlite_query(&source, query, parsed.row_limit),
-            DatabaseSourceEngine::SupabaseRest => execute_supabase_rest_request(&source, &parsed).await,
+            DatabaseSourceEngine::SupabaseRest => {
+                execute_supabase_rest_request(&source, &parsed, rest.expect("validated REST request")).await
+            }
             DatabaseSourceEngine::Postgres => {
                 execute_postgres_query(&source, query, parsed.row_limit).await
             }
@@ -225,9 +241,9 @@ impl DatabaseTool {
         let duration_ms = started.elapsed().as_millis() as u64;
         match result {
             Ok(output) => {
-                let activity = DatabaseActivityEntry::from_query(
+                let mut activity = DatabaseActivityEntry::from_query(
                     &source,
-                    query,
+                    if source.engine == DatabaseSourceEngine::SupabaseRest { &preview } else { query },
                     DatabaseActivityStatus::Ok,
                     timestamp_ms,
                     duration_ms,
@@ -235,6 +251,7 @@ impl DatabaseTool {
                     output.rows_affected,
                     None,
                 );
+                activity.operation = operation;
                 if let Err(err) = self.store.append_database_source_activity(&activity) {
                     return ToolRunResult::err(
                         format!("query succeeded but activity logging failed: {err}"),
@@ -245,9 +262,9 @@ impl DatabaseTool {
             }
             Err(err) => {
                 let redacted = source.redacted_error_message(err.to_string());
-                let activity = DatabaseActivityEntry::from_query(
+                let mut activity = DatabaseActivityEntry::from_query(
                     &source,
-                    query,
+                    if source.engine == DatabaseSourceEngine::SupabaseRest { &preview } else { query },
                     DatabaseActivityStatus::Error,
                     timestamp_ms,
                     duration_ms,
@@ -255,6 +272,7 @@ impl DatabaseTool {
                     None,
                     Some(redacted.clone()),
                 );
+                activity.operation = operation;
                 let _ = self.store.append_database_source_activity(&activity);
                 ToolRunResult::err(redacted, Vec::new())
             }
@@ -308,8 +326,6 @@ struct ExecuteDatabaseQueryInput {
     query: String,
     #[serde(default)]
     row_limit: Option<u32>,
-    #[serde(default)]
-    confirmed: bool,
     #[serde(default)]
     supabase: Option<SupabaseRestExecutionInput>,
 }
@@ -395,19 +411,18 @@ fn describe_schema_descriptor() -> ToolDescriptor {
 fn execute_query_descriptor() -> ToolDescriptor {
     ToolDescriptor {
         name: DATABASE_EXECUTE_QUERY_TOOL.into(),
-        description: "Execute a SQL query (or, for Supabase REST, a REST request) against a configured database source with row-limit, timeout, read-only, destructive-operation, and activity-log safeguards. Disabled or missing sources are refused. Destructive writes/DDL require explicit user confirmation unless disabled for that source; after the user confirms, call again with confirmed=true. Results never include credentials.".into(),
+        description: "Execute one SQL statement or a Supabase REST request. All writes require approval in the app. In Plan and Ask modes only reads are available. For Supabase supply a path relative to /rest/v1/ and the actual HTTP method.".into(),
         input_schema: json!({
             "type": "object",
             "properties": {
                 "source": { "type": "string", "description": "Database source name from database_list_sources." },
                 "query": { "type": "string", "description": "SQL text. For Supabase REST, use a concise operation description unless supabase.path is provided." },
                 "rowLimit": { "type": "integer", "minimum": 1, "description": "Optional read row limit. The source default still caps this value." },
-                "confirmed": { "type": "boolean", "description": "Set true only after explicit user confirmation for destructive operations." },
                 "supabase": {
                     "type": "object",
                     "description": "Optional Supabase REST request details.",
                     "properties": {
-                        "method": { "type": "string", "enum": ["GET", "POST", "PATCH", "DELETE", "PUT"] },
+                        "method": { "type": "string", "enum": ["GET", "HEAD", "POST", "PATCH", "DELETE", "PUT"] },
                         "path": { "type": "string", "description": "REST path relative to /rest/v1/ or rpc/<function>." },
                         "body": { "description": "Optional JSON request body." }
                     },
@@ -477,6 +492,7 @@ async fn describe_supabase_rest_schema(
         .join("rest/v1/")
         .context("unable to build Supabase REST endpoint")?;
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_millis(source.default_timeout_ms))
         .build()
         .context("unable to build Supabase REST client")?;
@@ -513,14 +529,16 @@ fn execute_sqlite_query(
     query: &str,
     requested_row_limit: Option<u32>,
 ) -> Result<QueryExecutionOutput> {
-    let conn = open_sqlite_connection(source, source.read_only)?;
+    let operation = classify_sql_operation(query);
+    let read_only = source.read_only || operation == DatabaseActivityOperation::Read;
+    let conn = open_sqlite_connection(source, read_only)?;
     install_sqlite_timeout(&conn, source.default_timeout_ms);
-    if source.read_only {
+    if read_only {
         install_sqlite_read_only_authorizer(&conn);
     }
     let mut statement = conn.prepare(query).context("unable to prepare SQLite query")?;
     let is_read = statement.readonly() && statement.column_count() > 0;
-    if source.read_only && !is_read {
+    if read_only && !is_read {
         bail!("database source is read-only; refusing non-read SQLite statement");
     }
     if is_read {
@@ -553,7 +571,7 @@ fn execute_sqlite_query(
         Ok(QueryExecutionOutput {
             source: source.name.clone(),
             engine: source.engine.agent_id().to_string(),
-            operation: classify_sql_operation(query),
+            operation,
             columns,
             row_count: output_rows.len() as u64,
             rows: output_rows,
@@ -565,7 +583,7 @@ fn execute_sqlite_query(
         Ok(QueryExecutionOutput {
             source: source.name.clone(),
             engine: source.engine.agent_id().to_string(),
-            operation: classify_sql_operation(query),
+            operation,
             columns: Vec::new(),
             rows: Vec::new(),
             row_count: 0,
@@ -575,49 +593,69 @@ fn execute_sqlite_query(
     }
 }
 
+struct SupabaseRequest {
+    method: Method,
+    url: Url,
+    operation: DatabaseActivityOperation,
+}
+
+impl SupabaseRequest {
+    fn parse(source: &DatabaseSourceConfig, input: Option<&SupabaseRestExecutionInput>) -> Result<Self> {
+        let input = input.ok_or_else(|| anyhow!("Supabase REST request is required"))?;
+        let method = input.method.as_deref().unwrap_or("GET").trim().to_ascii_uppercase();
+        let method = Method::from_bytes(method.as_bytes()).context("invalid Supabase REST method")?;
+        let operation = match method {
+            Method::GET | Method::HEAD => DatabaseActivityOperation::Read,
+            Method::POST | Method::PATCH | Method::PUT => DatabaseActivityOperation::Write,
+            Method::DELETE => DatabaseActivityOperation::Destructive,
+            _ => bail!("unsupported Supabase REST method"),
+        };
+        let path = input.path.as_deref().unwrap_or_default();
+        let route = path.split_once('?').map_or(path, |(route, _)| route);
+        // Only a table/view name or rpc/<function> is a PostgREST resource.
+        // Keep URL encoding for filters, never for routing segments.
+        if path.contains('#') || path.chars().any(char::is_control)
+            || route.split('/').any(|s| s.is_empty() || s == "." || s == ".."
+                || !s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.')))
+        {
+            bail!("invalid Supabase REST path");
+        }
+        if let Some((prefix, function)) = route.split_once('/') {
+            if prefix != "rpc" || function.contains('/') || !source.supabase_rest.allow_rpc {
+                bail!("invalid or disabled Supabase RPC path");
+            }
+        }
+        let base = Url::parse(source.supabase_rest.project_url.trim())
+            .context("Supabase project URL is invalid")?;
+        let url = base.join(&format!("/rest/v1/{path}"))?;
+        if !matches!(url.scheme(), "http" | "https") || url.origin() != base.origin()
+            || !url.path().starts_with("/rest/v1/") {
+            bail!("invalid Supabase REST endpoint");
+        }
+        Ok(Self { method, url, operation })
+    }
+}
+
 async fn execute_supabase_rest_request(
     source: &DatabaseSourceConfig,
     input: &ExecuteDatabaseQueryInput,
+    request: SupabaseRequest,
 ) -> Result<QueryExecutionOutput> {
-    let api_key = source
-        .supabase_rest
-        .selected_key()
+    let SupabaseRequest { method, url, operation } = request;
+    let api_key = source.supabase_rest.selected_key()
         .ok_or_else(|| anyhow!("Supabase anon key or service role key is required"))?;
-    let request = input.supabase.as_ref().ok_or_else(|| {
-        anyhow!("Supabase REST execution requires supabase.path with an explicit REST path")
-    })?;
-    let method = request
-        .method
-        .as_deref()
-        .unwrap_or("GET")
-        .trim()
-        .to_ascii_uppercase();
-    let method = Method::from_bytes(method.as_bytes()).context("invalid Supabase REST method")?;
-    let path = request
-        .path
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| anyhow!("Supabase REST path is required"))?;
-    if path.starts_with("rpc/") && !source.supabase_rest.allow_rpc {
-        bail!("Supabase RPC calls are disabled for this source");
-    }
-    let base = Url::parse(source.supabase_rest.project_url.trim())
-        .context("Supabase project URL is invalid")?;
-    let url = base
-        .join(&format!("rest/v1/{}", path.trim_start_matches('/')))
-        .context("unable to build Supabase REST endpoint")?;
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_millis(source.default_timeout_ms))
         .build()
         .context("unable to build Supabase REST client")?;
     let mut builder = client
-        .request(method.clone(), url)
+        .request(method, url)
         .header("apikey", api_key)
         .bearer_auth(api_key)
         .header(ACCEPT, "application/json");
-    if let Some(body) = request.body.clone() {
-        builder = builder.json(&body);
+    if let Some(body) = input.supabase.as_ref().and_then(|r| r.body.as_ref()) {
+        builder = builder.json(body);
     }
     let response = builder.send().await.context("Supabase REST request failed")?;
     let status = response.status();
@@ -636,7 +674,7 @@ async fn execute_supabase_rest_request(
         .clamp(1, source.default_row_limit)
         .min(MAX_ROW_LIMIT) as usize;
     let (columns, rows, truncated) = json_value_to_rows(value, row_limit.min(source_limit));
-    let rows_affected = if method == Method::GET {
+    let rows_affected = if operation == DatabaseActivityOperation::Read {
         None
     } else {
         Some(rows.len() as u64)
@@ -644,7 +682,7 @@ async fn execute_supabase_rest_request(
     Ok(QueryExecutionOutput {
         source: source.name.clone(),
         engine: source.engine.agent_id().to_string(),
-        operation: classify_sql_operation(&input.query),
+        operation,
         row_count: rows.len() as u64,
         columns,
         rows,
@@ -864,28 +902,6 @@ fn is_confirmation_required(operation: DatabaseActivityOperation) -> bool {
     )
 }
 
-fn confirmation_required_message(
-    source: &DatabaseSourceConfig,
-    query: &str,
-    operation: DatabaseActivityOperation,
-    question_available: bool,
-) -> String {
-    let preview = sanitize_query_preview(query);
-    let instruction = if question_available {
-        "Ask the user for explicit confirmation in the conversation before executing. If they approve, call database_execute_query again with confirmed=true."
-    } else {
-        "This context cannot ask the user for confirmation, so the operation was refused. Ask the main agent/user to perform it explicitly."
-    };
-    format!(
-        "confirmation required for database source `{}` ({}) {:?} operation. Query preview: `{}`. {}",
-        source.name,
-        source.engine.agent_id(),
-        operation,
-        preview,
-        instruction
-    )
-}
-
 fn pretty_json(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
@@ -921,6 +937,78 @@ mod tests {
     }
 
     #[test]
+    fn rest_validates_route_and_uses_actual_method() {
+        let mut source = DatabaseSourceConfig::default();
+        source.supabase_rest.project_url = "https://test.invalid".into();
+        let parse = |s: &DatabaseSourceConfig, verb: &str, path: &str| {
+            SupabaseRequest::parse(s, Some(&SupabaseRestExecutionInput {
+                method: Some(verb.into()), path: Some(path.into()), body: None,
+            }))
+        };
+        for path in ["/rpc/x", "rpc/x", "../auth", "a/../rpc/x", "..\\auth", "%2e%2e/auth",
+            "%72pc/x", "rpc%2fx", "//test.invalid", "a#b", "rpc\t/x"] {
+            assert!(parse(&source, "GET", path).is_err(), "{path}");
+        }
+        assert!(parse(&source, "TRACE", "items").is_err());
+        source.supabase_rest.allow_rpc = true;
+        let rpc = parse(&source, "post", "rpc/run").unwrap();
+        assert_eq!(rpc.operation, DatabaseActivityOperation::Write);
+        assert_eq!(rpc.url.path(), "/rest/v1/rpc/run");
+        assert!(parse(&source, "GET", "rpc/../auth").is_err());
+        for verb in ["GET", "HEAD"] {
+            let get = parse(&source, verb, "items?name=eq.a%20b").unwrap();
+            assert_eq!(get.operation, DatabaseActivityOperation::Read);
+            assert_eq!(get.url.query(), Some("name=eq.a%20b"));
+        }
+        assert_eq!(parse(&source, "delete", "items").unwrap().operation,
+            DatabaseActivityOperation::Destructive);
+    }
+
+    #[tokio::test]
+    async fn database_confirmation_is_mandatory_even_with_legacy_flags() {
+        let path = std::env::temp_dir().join(format!("claake-{}.sqlite", uuid::Uuid::new_v4()));
+        let conn = Connection::open(&path).unwrap();
+        conn.execute("CREATE TABLE items (note TEXT)", []).unwrap();
+        let tool = DatabaseTool::new(AppStore::in_memory().unwrap());
+        let source = DatabaseSourceConfig {
+            id: "local".into(), name: "local".into(), enabled: true, read_only: false,
+            require_confirmation_for_destructive: false,
+            engine: DatabaseSourceEngine::Sqlite,
+            sqlite: crate::DatabaseSqliteConfig {
+                file_path: path.to_string_lossy().into_owned(), create_if_missing: false,
+            },
+            ..Default::default()
+        };
+        tool.store.save_database_settings(&crate::DatabaseSettings { sources: vec![source] }).unwrap();
+        let input = json!({"source":"local", "query":"INSERT INTO items VALUES ('private')", "confirmed":true});
+        use crate::AgentMode::{Act, Ask, Plan};
+        for mode in [Plan, Ask] {
+            let result = tool.run_execute_query(input.clone(), mode, false, |_| async {
+                panic!("a read-only mode must not request approval")
+            }).await;
+            assert!(result.is_error);
+            let read = tool.run_execute_query(json!({"source":"local", "query":"SELECT * FROM items"}),
+                mode, false, |_| async { false }).await;
+            assert!(!read.is_error, "{}", read.content);
+        }
+        let denied = tool.run_execute_query(input.clone(), Act, false, |detail| async move {
+            assert!(detail.contains("INSERT") && !detail.contains("private"));
+            false
+        }).await;
+        assert!(denied.is_error);
+        let count = || conn.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count(), 0);
+        let approved = tool.run_execute_query(input, Act, true, |_| async { true }).await;
+        assert!(!approved.is_error, "{}", approved.content);
+        assert_eq!(count(), 1);
+        let disguised = json!({"source":"local", "query":"WITH x AS (SELECT 1) DELETE FROM items"});
+        assert!(tool.run_execute_query(disguised, Act, false, |_| async { false }).await.is_error);
+        assert_eq!(count(), 1);
+        drop(conn);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn sqlite_blob_values_are_summarized() {
         assert_eq!(sqlite_value_to_json(ValueRef::Blob(&[1, 2, 3])), "[blob:3 bytes]");
     }
@@ -931,7 +1019,7 @@ mod tests {
 use sqlx::{
     mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlRow, MySqlSslMode},
     postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode},
-    Column, ConnectOptions, Row, TypeInfo,
+    Column, ConnectOptions, MySqlPool, PgPool, Row, TypeInfo,
 };
 use tokio::time::timeout as tokio_timeout;
 
@@ -948,7 +1036,7 @@ fn pg_connect_options(source: &DatabaseSourceConfig) -> Result<PgConnectOptions>
         DatabaseSslMode::Required => opts.ssl_mode(PgSslMode::Require),
         DatabaseSslMode::Strict => opts.ssl_mode(PgSslMode::VerifyFull),
     };
-    opts = opts.log_statements(tracing::log::LevelFilter::Off);
+    opts = opts.disable_statement_logging();
     Ok(opts)
 }
 
@@ -962,7 +1050,7 @@ fn my_connect_options(source: &DatabaseSourceConfig) -> Result<MySqlConnectOptio
         DatabaseSslMode::Required => opts.ssl_mode(MySqlSslMode::Required),
         DatabaseSslMode::Strict => opts.ssl_mode(MySqlSslMode::VerifyIdentity),
     };
-    opts = opts.log_statements(tracing::log::LevelFilter::Off);
+    opts = opts.disable_statement_logging();
     Ok(opts)
 }
 
@@ -1157,6 +1245,16 @@ async fn describe_mysql_schema(
     }))
 }
 
+/// Runs a read-classified query in a server-enforced READ ONLY transaction that is always
+/// rolled back. The query is prepared, so the server rejects multi-statement input.
+async fn pg_read_only_rows(pool: &PgPool, query: &str) -> Result<Vec<PgRow>> {
+    let mut tx = pool.begin_with("BEGIN READ ONLY").await
+        .context("unable to start a read-only Postgres transaction")?;
+    let rows = sqlx::query(query).fetch_all(&mut *tx).await;
+    tx.rollback().await.context("unable to roll back the read-only Postgres transaction")?;
+    rows.context("Postgres read failed; writes require a separate, explicitly approved statement")
+}
+
 async fn execute_postgres_query(
     source: &DatabaseSourceConfig,
     query: &str,
@@ -1174,10 +1272,9 @@ async fn execute_postgres_query(
     let is_read = matches!(operation, DatabaseActivityOperation::Read);
     let row_limit = source_row_limit(source, requested_row_limit) as usize;
     let outcome = if is_read {
-        let rows = tokio_timeout(timeout, sqlx::query(query).fetch_all(&pool))
+        let rows = tokio_timeout(timeout, pg_read_only_rows(&pool, query))
             .await
-            .context("Postgres query timed out")?
-            .context("Postgres query failed")?;
+            .context("Postgres query timed out")??;
         let truncated = rows.len() > row_limit;
         let rows = rows.into_iter().take(row_limit).collect::<Vec<_>>();
         let columns = rows
@@ -1220,6 +1317,16 @@ async fn execute_postgres_query(
     Ok(outcome)
 }
 
+/// Runs a read-classified query in a server-enforced READ ONLY transaction that is always
+/// rolled back. The query is prepared, so the server rejects multi-statement input.
+async fn my_read_only_rows(pool: &MySqlPool, query: &str) -> Result<Vec<MySqlRow>> {
+    let mut tx = pool.begin_with("START TRANSACTION READ ONLY").await
+        .context("unable to start a read-only MySQL transaction")?;
+    let rows = sqlx::query(query).fetch_all(&mut *tx).await;
+    tx.rollback().await.context("unable to roll back the read-only MySQL transaction")?;
+    rows.context("MySQL read failed; writes require a separate, explicitly approved statement")
+}
+
 async fn execute_mysql_query(
     source: &DatabaseSourceConfig,
     query: &str,
@@ -1237,10 +1344,9 @@ async fn execute_mysql_query(
     let is_read = matches!(operation, DatabaseActivityOperation::Read);
     let row_limit = source_row_limit(source, requested_row_limit) as usize;
     let outcome = if is_read {
-        let rows = tokio_timeout(timeout, sqlx::query(query).fetch_all(&pool))
+        let rows = tokio_timeout(timeout, my_read_only_rows(&pool, query))
             .await
-            .context("MySQL query timed out")?
-            .context("MySQL query failed")?;
+            .context("MySQL query timed out")??;
         let truncated = rows.len() > row_limit;
         let rows = rows.into_iter().take(row_limit).collect::<Vec<_>>();
         let columns = rows
@@ -1379,4 +1485,72 @@ fn mysql_value_to_json(row: &MySqlRow, index: usize, type_name: &str) -> Value {
         return Value::String(value);
     }
     Value::Null
+}
+
+#[cfg(test)]
+mod sqlx_tests {
+    use super::*;
+
+    #[test]
+    fn connect_options_disable_statement_logging() {
+        let source = DatabaseSourceConfig {
+            credential_mode: crate::DatabaseCredentialMode::ConnectionString,
+            connection_string: "postgresql://localhost/db".into(),
+            ..Default::default()
+        };
+        let pg = pg_connect_options(&source).unwrap();
+        let my = my_connect_options(&DatabaseSourceConfig {
+            connection_string: "mysql://localhost/db".into(),
+            ..source
+        }).unwrap();
+        for options in [format!("{pg:?}"), format!("{my:?}")] {
+            assert!(options.contains("statements_level: Off"));
+            assert!(options.contains("slow_statements_level: Off"));
+        }
+    }
+
+    // Integration tests: run by hand with explicit test-database URLs, e.g.
+    // CLAAKE_TEST_PG_URL=postgresql://... cargo test -- --ignored
+    async fn pg_pool() -> PgPool {
+        let url = std::env::var("CLAAKE_TEST_PG_URL").expect("CLAAKE_TEST_PG_URL must point to a test database");
+        PgPoolOptions::new().max_connections(1).connect(&url).await.unwrap()
+    }
+
+    async fn my_pool() -> MySqlPool {
+        let url = std::env::var("CLAAKE_TEST_MYSQL_URL").expect("CLAAKE_TEST_MYSQL_URL must point to a test database");
+        MySqlPoolOptions::new().max_connections(1).connect(&url).await.unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn postgres_read_only_rejects_writes_and_multi_statement() {
+        let pool = pg_pool().await;
+        sqlx::raw_sql("CREATE TABLE claake_ro_test (id int)")
+            .execute(&pool).await.unwrap();
+        for q in [
+            "WITH d AS (DELETE FROM claake_ro_test RETURNING id) SELECT * FROM d",
+            "EXPLAIN ANALYZE DELETE FROM claake_ro_test",
+            "SELECT id INTO claake_ro_copy FROM claake_ro_test",
+            "SELECT 1; DELETE FROM claake_ro_test",
+        ] {
+            assert!(pg_read_only_rows(&pool, q).await.is_err(), "{q}");
+        }
+        assert!(pg_read_only_rows(&pool, "SELECT 1 AS one").await.is_ok());
+        sqlx::raw_sql("DROP TABLE claake_ro_test").execute(&pool).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn mysql_read_only_rejects_writes_and_multi_statement() {
+        let pool = my_pool().await;
+        sqlx::raw_sql("CREATE TABLE claake_ro_test (id int)").execute(&pool).await.unwrap();
+        for q in [
+            "DELETE FROM claake_ro_test",
+            "SELECT 1; DELETE FROM claake_ro_test",
+        ] {
+            assert!(my_read_only_rows(&pool, q).await.is_err(), "{q}");
+        }
+        assert!(my_read_only_rows(&pool, "SELECT 1 AS one").await.is_ok());
+        sqlx::raw_sql("DROP TABLE claake_ro_test").execute(&pool).await.unwrap();
+    }
 }

@@ -306,6 +306,8 @@ impl DatabaseSourceConfig {
         self.id = self.id.trim().to_string();
         self.name = self.name.trim().to_string();
         self.note = self.note.trim().to_string();
+        // Old settings allowed disabling confirmation. The write policy is now mandatory.
+        self.require_confirmation_for_destructive = true;
         self.default_schema = self.default_schema.trim().to_string();
         self.default_row_limit = self.default_row_limit.clamp(1, MAX_ROW_LIMIT);
         self.default_timeout_ms = self.default_timeout_ms.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS);
@@ -590,6 +592,7 @@ async fn test_supabase_rest_connection(source: &DatabaseSourceConfig) -> Result<
         .context("unable to build Supabase REST endpoint")?;
     let timeout = Duration::from_millis(source.default_timeout_ms);
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
         .build()
         .context("unable to build Supabase REST client")?;
@@ -721,7 +724,7 @@ async fn test_postgres_connection(source: &DatabaseSourceConfig) -> Result<Strin
         DatabaseSslMode::Required => opts.ssl_mode(PgSslMode::Require),
         DatabaseSslMode::Strict => opts.ssl_mode(PgSslMode::VerifyFull),
     };
-    opts = opts.log_statements(tracing::log::LevelFilter::Off);
+    opts = opts.disable_statement_logging();
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(timeout)
@@ -751,7 +754,7 @@ async fn test_mysql_connection(source: &DatabaseSourceConfig) -> Result<String> 
         DatabaseSslMode::Required => opts.ssl_mode(sqlx::mysql::MySqlSslMode::Required),
         DatabaseSslMode::Strict => opts.ssl_mode(sqlx::mysql::MySqlSslMode::VerifyIdentity),
     };
-    opts = opts.log_statements(tracing::log::LevelFilter::Off);
+    opts = opts.disable_statement_logging();
     let pool = MySqlPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(timeout)
@@ -935,24 +938,15 @@ fn mask_sql_literals(input: &str) -> String {
             }
             '$' => {
                 let mut tag = String::new();
-                while let Some(next) = chars.peek().copied() {
-                    if next == '$' {
-                        let _ = chars.next();
-                        break;
-                    }
-                    if next.is_ascii_alphanumeric() || next == '_' {
-                        tag.push(next);
-                        let _ = chars.next();
-                    } else {
-                        out.push('$');
-                        out.push_str(&tag);
-                        tag.clear();
-                        break;
-                    }
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                    tag.push(chars.next().unwrap());
                 }
-                if tag.is_empty() {
+                if chars.peek() != Some(&'$') {
+                    out.push('$');
+                    out.push_str(&tag);
                     continue;
                 }
+                chars.next();
                 out.push('?');
                 let end = format!("${tag}$");
                 let mut window = String::new();

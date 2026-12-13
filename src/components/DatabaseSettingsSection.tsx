@@ -464,13 +464,8 @@ function DatabaseSourceEditor({
           <span className="settings-pane__chip" data-tone={source.readOnly ? "ok" : "pending"}>
             {source.readOnly ? t.readOnly : t.readWriteDdl}
           </span>
-          <span
-            className="settings-pane__chip"
-            data-tone={source.requireConfirmationForDestructive ? "ok" : "error"}
-          >
-            {source.requireConfirmationForDestructive
-              ? t.destructiveOn
-              : t.destructiveOff}
+          <span className="settings-pane__chip" data-tone="ok">
+            {t.destructiveOn}
           </span>
         </div>
 
@@ -557,19 +552,6 @@ function DatabaseSourceEditor({
           checked={source.readOnly}
           disabled={disabled}
           onToggle={() => onChange({ readOnly: !source.readOnly })}
-        />
-
-        <ToggleRow
-          label={t.confirmDestructive}
-          hint={t.confirmDestructiveHint}
-          checked={source.requireConfirmationForDestructive}
-          disabled={disabled}
-          onToggle={() =>
-            onChange({
-              requireConfirmationForDestructive:
-                !source.requireConfirmationForDestructive,
-            })
-          }
         />
 
         {source.lastConnectionStatus.message && (

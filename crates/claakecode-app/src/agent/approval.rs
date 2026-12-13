@@ -14,7 +14,9 @@ pub(super) async fn request_approval(
     name: &str,
     detail: String,
 ) -> bool {
-    if cancel.is_tool_approved(name) {
+    // A previous decision for the turn must never authorize a new DB statement.
+    let one_shot = name == crate::DATABASE_EXECUTE_QUERY_TOOL;
+    if !one_shot && cancel.is_tool_approved(name) {
         return true;
     }
     let key = format!("approval:{tool_call_id}");
@@ -30,7 +32,18 @@ pub(super) async fn request_approval(
             detail,
         },
     );
-    match receiver.await {
+    let reply = tokio::select! {
+        result = receiver => result,
+        _ = event_tx.closed() => {
+            cancel.unregister_question(&key);
+            return false;
+        }
+    };
+    match reply {
+        Ok(QuestionReply::Answer { answers, stop }) if one_shot => {
+            !stop && !cancel.is_cancelled() && answers.len() == 1 && answers[0].len() == 1
+                && answers[0][0] == "once"
+        }
         Ok(QuestionReply::Answer { answers, .. }) => {
             if answers.first().and_then(|a| a.first()).map(String::as_str) == Some("turn") {
                 cancel.approve_tool(name);
@@ -64,6 +77,26 @@ mod tests {
         assert!(!task.is_finished());
         assert!(cancel.answer_question("approval:t1", vec![vec!["once".into()]], false));
         assert!(task.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn database_approval_cannot_be_granted_for_the_turn() {
+        let cancel = TurnCancel::empty();
+        let name = crate::DATABASE_EXECUTE_QUERY_TOOL;
+        cancel.approve_tool(name);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        for decision in ["turn", "once", "reject"] {
+            let task = {
+                let (cancel, tx) = (cancel.clone(), tx.clone());
+                tokio::spawn(async move {
+                    request_approval(&cancel, &tx, None, "db", name, "detail".into()).await
+                })
+            };
+            let event = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap();
+            assert!(matches!(event, Some(AgentEvent::ApprovalRequested { .. })));
+            assert!(cancel.answer_question("approval:db", vec![vec![decision.into()]], false));
+            assert_eq!(task.await.unwrap(), decision == "once");
+        }
     }
 
     #[tokio::test]
