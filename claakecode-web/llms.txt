@@ -18,6 +18,7 @@
 - [Version 0.6.7 : bases de données sous contrôle et chat RLM plus économe](https://claakecode-web.vercel.app/#version)
 - [Questions fréquentes](https://claakecode-web.vercel.app/#faq)
 - [Téléchargements](https://claakecode-web.vercel.app/#telecharger)
+- [Claake Rat (extension Chrome et Firefox, bientôt disponible)](https://claakecode-web.vercel.app/claake-rat)
 
 ## Sources
 

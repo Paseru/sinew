@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claake Rat — Expliquez un design web à votre agent de code</title>
+<meta name="description" content="Claake Rat est une extension gratuite pour Chrome et Firefox. Analysez un composant ou une page web et donnez à votre agent de code une fiche précise pour reproduire le design fidèlement.">
+<meta name="theme-color" content="#111113">
+<link rel="canonical" href="https://claakecode-web.vercel.app/claake-rat">
+<link rel="icon" href="/assets/favicon-64.png">
+<link rel="stylesheet" href="/styles.css">
+<style>
+.rat-page{max-width:1040px;margin:0 auto;padding:clamp(3rem,6vw,5.5rem) var(--gutter) 5rem}
+.rat-back{display:inline-flex;align-items:center;gap:.45rem;font-size:13px;color:var(--muted);text-decoration:none;margin-bottom:2rem}
+.rat-back:hover{color:var(--ink)}
+.rat-hero{display:grid;grid-template-columns:7fr 5fr;gap:clamp(2rem,4vw,4rem);align-items:start}
+.rat-hero h1{font:600 var(--text-title)/1.06 var(--display);letter-spacing:-.045em;margin:0}
+.rat-lead{font-size:var(--text-lead);line-height:1.65;color:var(--muted);margin-top:1.25rem;max-width:54ch}
+.rat-stores{display:grid;gap:12px;margin-top:2rem;max-width:520px}
+.rat-store-btn{display:flex;justify-content:space-between;align-items:center;gap:1rem;width:100%;padding:1rem 1.25rem;border-radius:18px;background:var(--surface);box-shadow:0 0 0 1px var(--line);color:var(--ink-2);text-align:left;cursor:not-allowed;opacity:.82}
+.rat-store-btn strong{display:block;font:600 16px var(--display);letter-spacing:-.02em;color:var(--ink)}
+.rat-store-btn small{display:block;font-size:12px;color:var(--muted);margin-top:.15rem}
+.rat-badge{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;background:var(--surface-2);color:var(--muted);font:500 11px var(--mono);white-space:nowrap;box-shadow:0 0 0 1px var(--line)}
+.rat-note{font-size:13px;color:var(--faint);margin-top:.9rem;max-width:52ch}
+.rat-card{padding:1.5rem;border-radius:22px;background:var(--surface);box-shadow:0 0 0 1px var(--line)}
+.rat-card h2{font:600 18px/1.25 var(--display);letter-spacing:-.02em;margin:0 0 .75rem}
+.rat-card p{font-size:14px;line-height:1.6;color:var(--muted)}
+.rat-card ul{margin:.9rem 0 0;padding-left:1.15rem;color:var(--ink-2);font-size:14px;line-height:1.65;display:grid;gap:.35rem}
+.rat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:3.5rem}
+.rat-privacy{margin-top:2.5rem;padding:1.6rem 1.8rem;border-radius:22px;background:var(--surface);box-shadow:0 0 0 1px var(--line);display:grid;grid-template-columns:4fr 8fr;gap:2rem;align-items:start}
+.rat-privacy h2{font:600 22px/1.2 var(--display);letter-spacing:-.03em;margin:0}
+.rat-privacy p{font-size:14.5px;line-height:1.65;color:var(--muted);margin:0}
+.rat-privacy p+p{margin-top:.75rem}
+@media (max-width:860px){
+  .rat-hero,.rat-grid,.rat-privacy{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <a class="brand" href="/" aria-label="Claake Code, retour à l’accueil">
+    <img src="/assets/claakecode-icon.webp" width="34" height="34" alt="">
+    <span>claake <em>code</em></span>
+  </a>
+  <span class="header-note">Claake Rat<br>Extension gratuite · Chrome &amp; Firefox</span>
+  <div class="header-actions">
+    <a class="source-link" href="/">Claake Code</a>
+    <a class="source-link" href="https://github.com/WilliamPeynichou/ClaakeCode">GitHub ↗</a>
+  </div>
+</header>
+
+<main class="rat-page">
+  <a class="rat-back" href="/">← Retour à Claake Code</a>
+
+  <section class="rat-hero" aria-labelledby="rat-title">
+    <div>
+      <p class="eyebrow">Extension navigateur gratuite</p>
+      <h1 id="rat-title">Expliquez un design web<br><em>à votre agent de code.</em></h1>
+      <p class="rat-lead">Claake Rat analyse un composant ou une page dans votre navigateur et produit une « fiche » précise — structure, mesures, couleurs, typographie, captures et SVG — pour reproduire le design fidèlement sans deviner au pixel près.</p>
+
+      <div class="rat-stores" role="group" aria-label="Boutiques d’extensions">
+        <button type="button" class="rat-store-btn" disabled aria-disabled="true">
+          <span>
+            <strong>Chrome Web Store</strong>
+            <small>Google Chrome, Brave, Arc, Edge (MV3)</small>
+          </span>
+          <span class="rat-badge">Bientôt disponible</span>
+        </button>
+        <button type="button" class="rat-store-btn" disabled aria-disabled="true">
+          <span>
+            <strong>Firefox Add-ons</strong>
+            <small>Mozilla Firefox (MV3)</small>
+          </span>
+          <span class="rat-badge">Bientôt disponible</span>
+        </button>
+      </div>
+      <p class="rat-note">L’extension est en cours de finalisation avant publication sur les boutiques officielles. Aucun compte n’est requis.</p>
+    </div>
+
+    <aside class="rat-card" aria-label="Contenu d’une fiche Claake Rat">
+      <p class="eyebrow">Format de fiche</p>
+      <h2>Un bundle lisible par tous vos agents</h2>
+      <p>Chaque analyse produit un dossier autonome (ou un ZIP) utilisable localement, en pièce jointe ou dans Claake Code :</p>
+      <ul>
+        <li><code>resume.md</code> — résumé concis d’environ 1 000 tokens à lire en premier.</li>
+        <li><code>fiche.md</code> et <code>details/*.md</code> — spécification complète (structure, styles, tokens, assets).</li>
+        <li><code>images/capture.png</code> et <code>svg/*.svg</code> — capture recadrée et icônes extraites.</li>
+        <li><code>fiche.json</code> — données structurées pour vérifier la fidélité.</li>
+      </ul>
+    </aside>
+  </section>
+
+  <section class="rat-grid" aria-label="Façons d’utiliser Claake Rat">
+    <article class="rat-card">
+      <p class="eyebrow">01 / Local</p>
+      <h2>Copier ou télécharger le ZIP</h2>
+      <p>Copiez le résumé ou la fiche complète en un clic, ou téléchargez le bundle ZIP pour le donner à n’importe quel agent de code, sans rien envoyer sur le réseau.</p>
+    </article>
+    <article class="rat-card">
+      <p class="eyebrow">02 / Claake Code</p>
+      <h2>Envoyer à Claake en privé</h2>
+      <p>Associez l’extension à Claake Code à l’aide d’un code à usage unique, sans jamais copier votre clé personnelle. La fiche reste privée et s’ouvre directement dans l’application.</p>
+    </article>
+    <article class="rat-card">
+      <p class="eyebrow">03 / MCP</p>
+      <h2>Compatible avec vos outils MCP</h2>
+      <p>Exposez votre bibliothèque de fiches à vos agents compatibles MCP pour lire le résumé, inspecter les captures et enregistrer un score de fidélité après reproduction.</p>
+    </article>
+  </section>
+
+  <section class="rat-privacy" aria-labelledby="rat-privacy-title">
+    <div>
+      <p class="eyebrow">Confidentialité</p>
+      <h2 id="rat-privacy-title">L’analyse reste dans votre navigateur.</h2>
+    </div>
+    <div>
+      <p>Claake Rat analyse la page localement. Rien ne quitte votre navigateur tant que vous ne cliquez pas explicitement sur « Envoyer à Claake » ou sur un bouton de partage.</p>
+      <p>Les valeurs des champs de formulaire ne sont jamais lues. L’extension ne charge aucune police ni aucun script distant, et ne demande que les permissions strictement nécessaires.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <span>Claake Rat · Extension gratuite pour Chrome et Firefox.</span>
+  <nav aria-label="Informations">
+    <a href="/">Claake Code</a>
+    <a href="/mentions-legales">Mentions légales</a>
+    <a href="/confidentialite">Confidentialité</a>
+  </nav>
+  <span class="footer-version">Bientôt sur les stores</span>
+</footer>
+</body>
+</html>
