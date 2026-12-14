@@ -10,6 +10,8 @@ pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 const SESSION_ALREADY_OPEN: &str =
     "session already open in another Prime process (quit Claake Code completely, including Claaky in the menu bar and the dev version, then reopen it)";
+const PROVIDER_SIGN_IN_EXPIRED: &str =
+    "provider sign-in expired or was revoked; send the message again, and reconnect the provider in Settings if it persists";
 
 /// Only fixed categories cross the boundary; even short upstream strings can contain secrets.
 fn error_category(raw: &str) -> &'static str {
@@ -23,6 +25,7 @@ fn error_category(raw: &str) -> &'static str {
     else if raw.starts_with("Agent name \"") && raw.ends_with("\" is unavailable: an agent of that name already exists at depth 0 under this parent") { "another Prime session already uses this name" }
     else if raw.starts_with("continueRecent is not supported:") { "explicit sessionPath required" }
     else if raw.contains("is already active in") || raw.starts_with("This session is currently open in another") { SESSION_ALREADY_OPEN }
+    else if raw.starts_with("Provider authentication failed") || raw.starts_with("Authentication failed for \"") { PROVIDER_SIGN_IN_EXPIRED }
     else { "unclassified failure (upstream details withheld)" }
 }
 
@@ -764,14 +767,20 @@ fn dir_size(path: &std::path::Path) -> u64 {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrimeCredential {
     ApiKey(String),
-    /// Access token only: the refresh token stays with Claake Code, which refreshes before each
-    /// turn. Giving Prime the refresh token would let it rotate it behind Claake's back.
+    /// Access token only: the refresh token stays with Claake Code, which refreshes ahead of the
+    /// expiry and rewrites auth.json (`sync_auth_file`). Giving Prime the refresh token would let
+    /// it rotate it behind Claake's back.
     OAuth { access: String, expires_ms: i64, account_id: Option<String> },
 }
 
+/// The per-message write and the background sync share one temp file: one writer at a time.
+static AUTH_FILE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Writes Prime's credential store atomically with 0600 permissions. Prime re-reads this file
-/// when a cached OAuth credential expires, so a rewrite takes effect without a restart.
+/// before each model attempt and when a cached OAuth credential expires, so a rewrite takes
+/// effect without a restart.
 pub fn write_auth_file(agent_dir: &std::path::Path, credentials: &[(String, PrimeCredential)]) -> Result<()> {
+    let _writing = AUTH_FILE_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     std::fs::create_dir_all(agent_dir).context("create Prime agent dir")?;
     let mut document = serde_json::Map::new();
     for (provider, credential) in credentials {
@@ -799,6 +808,30 @@ pub fn write_auth_file(agent_dir: &std::path::Path, credentials: &[(String, Prim
     }
     std::fs::rename(&temp, &target).context("install Prime auth file")?;
     Ok(())
+}
+
+/// Brings Prime's auth.json up to date with `credentials` and returns whether it was rewritten.
+/// `written` is what the last write carried; an unchanged set leaves the file alone. A provider
+/// missing from `credentials` (its token refresh failed) keeps its entry instead of being
+/// signed out.
+pub fn sync_auth_file(
+    agent_dir: &std::path::Path,
+    credentials: &[(String, PrimeCredential)],
+    written: &mut Vec<(String, PrimeCredential)>,
+) -> Result<bool> {
+    let mut merged = written.clone();
+    for (provider, credential) in credentials {
+        match merged.iter_mut().find(|(id, _)| id == provider) {
+            Some((_, current)) => *current = credential.clone(),
+            None => merged.push((provider.clone(), credential.clone())),
+        }
+    }
+    if merged == *written {
+        return Ok(false);
+    }
+    write_auth_file(agent_dir, &merged)?;
+    *written = merged;
+    Ok(true)
 }
 
 /// Launch parameters. Credentials are injected explicitly; nothing else is inherited.
@@ -1403,6 +1436,9 @@ mod tests {
             "Prime daemon rejected command `set_model`: model unavailable");
         assert_eq!(error_category("No API key found for SECRET"), "provider authentication unavailable");
         assert_eq!(error_category("Unknown active session: SECRET"), "session unavailable");
+        let revoked = "Provider authentication failed (authentication_error, 401): OAuth access token has been revoked. [request_id: req_SECRET]";
+        assert_eq!(stop_error(&json!({"stopReason":"error","errorMessage":revoked})), Some(format!("Prime run failed: {PROVIDER_SIGN_IN_EXPIRED}")));
+        assert_eq!(error_category("Authentication failed for \"anthropic\". Credentials may have expired.\n\nRun /login to update credentials."), PROVIDER_SIGN_IN_EXPIRED);
         assert!(error_category("Session file /SECRET.jsonl is already active in abc — open elsewhere").starts_with("session already open"));
         assert!(!error_category("Session file /SECRET.jsonl is already active in abc").contains("SECRET"));
         let duplicate = rejection("create", &json!({"error": "Agent name \"SECRET\" is unavailable: an agent of that name already exists at depth 0 under this parent"}));
@@ -1679,6 +1715,29 @@ mod tests {
         #[cfg(unix)]
         { use std::os::unix::fs::PermissionsExt;
           assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600); }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn auth_sync_writes_only_changed_credentials_and_never_drops_a_provider() {
+        let dir = std::env::temp_dir().join(format!("cc-prime-auth-sync-{}", uuid::Uuid::new_v4()));
+        let oauth = |access: &str| PrimeCredential::OAuth { access: access.into(), expires_ms: 42, account_id: None };
+        let path = dir.join("auth.json");
+        let mut written = Vec::new();
+        let first = vec![
+            ("anthropic".to_string(), oauth("old")),
+            ("openrouter".to_string(), PrimeCredential::ApiKey("sk-or".into())),
+        ];
+        assert!(sync_auth_file(&dir, &first, &mut written).unwrap());
+        // The same credentials never touch the file again: a marker in it survives.
+        std::fs::write(&path, "marker").unwrap();
+        assert!(!sync_auth_file(&dir, &first, &mut written).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "marker");
+        // A rotated token is written; the provider whose refresh failed stays signed in.
+        assert!(sync_auth_file(&dir, &[("anthropic".to_string(), oauth("rotated"))], &mut written).unwrap());
+        let doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(doc["anthropic"]["access"], "rotated");
+        assert_eq!(doc["openrouter"], json!({"type":"api_key","key":"sk-or"}));
         let _ = std::fs::remove_dir_all(dir);
     }
 

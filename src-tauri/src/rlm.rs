@@ -141,6 +141,8 @@ pub(super) struct RlmRuntime {
     /// Prime provider ids the running daemon was started with.
     providers: Vec<String>,
     observers: HashMap<String, tokio::task::JoinHandle<()>>,
+    /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
+    auth_sync: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub(super) type SharedRlm = Arc<Mutex<RlmRuntime>>;
@@ -195,6 +197,24 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
         credentials.push((PRIME_GEMINI_PROVIDER.to_string(), PrimeCredential::ApiKey(key)));
     }
     credentials
+}
+
+/// How often the running daemon's auth.json is compared with Claake's credentials.
+const AUTH_SYNC_INTERVAL: Duration = Duration::from_secs(30);
+
+/// A daemon only reads auth.json: a token Claake rotated (the old one is revoked) or one close to
+/// its expiry would stay stale in Prime until the next message. `collect_credentials` refreshes
+/// a token ahead of its expiry (Anthropic 10 min, OpenAI 1 min); the file follows within one tick.
+async fn keep_auth_current(agent_dir: std::path::PathBuf, mut written: Vec<(String, prime::PrimeCredential)>) {
+    let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + AUTH_SYNC_INTERVAL, AUTH_SYNC_INTERVAL);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        let credentials = collect_credentials().await;
+        if let Err(error) = prime::sync_auth_file(&agent_dir, &credentials, &mut written) {
+            tracing::warn!(error = %error, "could not update Prime's auth file");
+        }
+    }
 }
 
 fn provider_set(credentials: &[(String, prime::PrimeCredential)]) -> Vec<String> {
@@ -346,7 +366,8 @@ async fn ensure_sidecar(
     let prime_dir = data_root.join("prime");
     std::fs::create_dir_all(&prime_dir).map_err(|err| err.to_string())?;
     let prime_dir = std::fs::canonicalize(&prime_dir).map_err(|err| err.to_string())?;
-    prime::write_auth_file(&prime_dir.join("agent"), &credentials).map_err(error_to_string)?;
+    let agent_dir = prime_dir.join("agent");
+    prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
     let providers = provider_set(&credentials);
     if let Some(sidecar) = &runtime.sidecar {
         let alive = prime::daemon_alive(&sidecar.socket).await;
@@ -358,6 +379,7 @@ async fn ensure_sidecar(
         }
         runtime.sessions.clear();
         for (_, task) in runtime.observers.drain() { task.abort(); }
+        if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     }
     let sidecar = Sidecar::start(&SidecarConfig {
         binary: sidecar_binary()?,
@@ -371,6 +393,7 @@ async fn ensure_sidecar(
     let socket = sidecar.socket.clone();
     runtime.sidecar = Some(sidecar);
     runtime.providers = providers;
+    runtime.auth_sync = Some(tokio::spawn(keep_auth_current(agent_dir, credentials.clone())));
     Ok((socket, credentials))
 }
 
@@ -777,6 +800,7 @@ pub(super) async fn restart_python_runtime(state: State<'_, DesktopState>) -> st
 pub(super) async fn shutdown_rlm(rlm: &SharedRlm) {
     let mut runtime = rlm.lock().await;
     for (_, task) in runtime.observers.drain() { task.abort(); }
+    if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     runtime.sessions.clear();
     runtime.providers.clear();
     if let Some(sidecar) = runtime.sidecar.take() {
