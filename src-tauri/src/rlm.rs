@@ -201,15 +201,34 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
 
 /// How often the running daemon's auth.json is compared with Claake's credentials.
 const AUTH_SYNC_INTERVAL: Duration = Duration::from_secs(30);
+/// How often the sign-in files are checked for a rotation made elsewhere in Claake (usage poll,
+/// classic chat). Prime retries a rejected request once, a few seconds later, with a re-read auth.json.
+const AUTH_WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+fn sign_in_files_modified() -> Vec<Option<std::time::SystemTime>> {
+    [claakecode_anthropic::default_auth_path(), claakecode_openai::default_auth_path()]
+        .into_iter()
+        .map(|path| path.ok().and_then(|path| std::fs::metadata(path).ok()).and_then(|meta| meta.modified().ok()))
+        .collect()
+}
 
 /// A daemon only reads auth.json: a token Claake rotated (the old one is revoked) or one close to
 /// its expiry would stay stale in Prime until the next message. `collect_credentials` refreshes
-/// a token ahead of its expiry (Anthropic 10 min, OpenAI 1 min); the file follows within one tick.
+/// a token ahead of its expiry (Anthropic 10 min, OpenAI 1 min); the file follows within one
+/// interval, or within seconds when another part of Claake rotated the token.
 async fn keep_auth_current(agent_dir: std::path::PathBuf, mut written: Vec<(String, prime::PrimeCredential)>) {
-    let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + AUTH_SYNC_INTERVAL, AUTH_SYNC_INTERVAL);
+    let mut modified = sign_in_files_modified();
+    let mut synced = tokio::time::Instant::now();
+    let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + AUTH_WATCH_INTERVAL, AUTH_WATCH_INTERVAL);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
+        let current = sign_in_files_modified();
+        if current == modified && synced.elapsed() < AUTH_SYNC_INTERVAL {
+            continue;
+        }
+        modified = current;
+        synced = tokio::time::Instant::now();
         let credentials = collect_credentials().await;
         if let Err(error) = prime::sync_auth_file(&agent_dir, &credentials, &mut written) {
             tracing::warn!(error = %error, "could not update Prime's auth file");
