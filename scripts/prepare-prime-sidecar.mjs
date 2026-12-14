@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 const execFile = promisify(execFileCallback);
 
 export const PRIME_REPO = "https://github.com/WilliamPeynichou/prime-agent.git";
-export const PRIME_SHA = "19d655ee546f286717901fee19013260c6986492";
+export const PRIME_SHA = "2f819435183e69899a92e759ad92160f020ea7e6";
 export const UV_VERSION = "0.12.22";
 const UV_SHA256 = {
   "aarch64-apple-darwin": "5d714de09501a59393ceca78f4bc232a50478729640d251907160299b2a93ddd",
