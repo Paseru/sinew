@@ -59,6 +59,7 @@ pub(super) struct DesktopState {
     pub(super) xai_login: Arc<Mutex<Option<XaiLoginAttempt>>>,
     pub(super) mcp_login: Arc<Mutex<Option<McpLoginAttempt>>>,
     pub(super) rlm: crate::rlm::SharedRlm,
+    pub(super) party: crate::party::SharedParty,
 }
 
 #[derive(Clone)]

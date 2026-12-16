@@ -24,6 +24,14 @@ class_name = "TicketEvents"
 tag = "v2"
 new_sqlite_classes = ["TicketEvents"]
 
+[[durable_objects.bindings]]
+name = "PARTY_HUB"
+class_name = "PartyHub"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["PartyHub"]
+
 # Claake Ask data (schema in migrations/, applied with `wrangler d1 migrations apply claake-ask`).
 [[d1_databases]]
 binding = "DB"

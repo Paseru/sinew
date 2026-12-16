@@ -4,6 +4,14 @@ import type {
   FactoryEcosystem, FactoryMode, FactoryPolicy, FactoryRun, FactorySettings,
 } from "./factory";
 import type {
+  PartyFriend,
+  PartyHarness,
+  PartyMessageKind,
+  PartyMessageOrigin,
+  PartyPublishMode,
+  PartyStateView,
+} from "./party";
+import type {
   AttachmentInput,
   ActiveTurnReplay,
   ActiveTurnSummary,
@@ -603,6 +611,49 @@ export const api = {
     return invoke<FactoryPolicy>("factory_approve_policy", { workspace, sha256 });
   },
   factoryRevokePolicy(workspace: string) { return invoke<FactoryPolicy>("factory_revoke_policy", { workspace }); },
+  partyGetState(workspacePath: string) {
+    return invoke<PartyStateView>("party_get_state", { workspacePath });
+  },
+  partyCreate(workspacePath: string, slug: string, harness: PartyHarness, loginOverride?: string | null) {
+    return invoke<PartyStateView>("party_create", { workspacePath, slug, harness, loginOverride: loginOverride ?? null });
+  },
+  partyJoinMember(workspacePath: string, login: string, harness: PartyHarness) {
+    return invoke<PartyStateView>("party_join_member", { workspacePath, login, harness });
+  },
+  partyLeave(workspacePath: string, login?: string | null) {
+    return invoke<PartyStateView>("party_leave", { workspacePath, login: login ?? null });
+  },
+  partyPostMessage(
+    workspacePath: string,
+    kind: PartyMessageKind,
+    body: string,
+    claimedFiles: string[],
+    origin: PartyMessageOrigin,
+  ) {
+    return invoke<PartyStateView>("party_post_message", { workspacePath, kind, body, claimedFiles, origin });
+  },
+  partySetPolicy(
+    workspacePath: string,
+    shareContextWithAgent: boolean,
+    publishMode: PartyPublishMode,
+    maxAutoReplies?: number | null,
+  ) {
+    return invoke<PartyStateView>("party_set_policy", {
+      workspacePath,
+      shareContextWithAgent,
+      publishMode,
+      maxAutoReplies: maxAutoReplies ?? null,
+    });
+  },
+  partyCreateWorktree(workspacePath: string) {
+    return invoke<PartyStateView>("party_create_worktree", { workspacePath });
+  },
+  partyListFriends() {
+    return invoke<PartyFriend[]>("party_list_friends");
+  },
+  partyAddFriend(login: string) {
+    return invoke<PartyFriend[]>("party_add_friend", { login });
+  },
   sendRlmMessage(
     workspacePath: string,
     conversationId: string,

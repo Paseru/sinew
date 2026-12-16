@@ -135,6 +135,8 @@ pub(super) async fn send_message(
     if input.voice {
         turn_system_prompt = format!("{turn_system_prompt}\n\n{}", crate::voice::VOICE_TURN_NOTE);
     }
+    let party_digest = crate::party::context_digest_for_workspace(&state, &workspace_root);
+    turn_system_prompt = crate::party::append_party_context(&turn_system_prompt, party_digest.as_deref());
     let mut mode_model_settings = conversation.mode_model_settings.clone();
     let selected_model = model_with_optional_selection(
         mode_model_settings.get(policy.mode),

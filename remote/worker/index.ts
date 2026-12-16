@@ -1,6 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from "cloudflare:workers";
 export { TicketEvents } from "./ticket-events";
+export { PartyHub } from "./party";
 import { handleAsk, type AskEnv } from "./ask";
 import { sendPush, type PushSubscription, type VapidConfig } from "./push";
 

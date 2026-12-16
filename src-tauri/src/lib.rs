@@ -154,6 +154,7 @@ mod redact;
 mod remote;
 mod factory;
 mod factory_git;
+mod party;
 mod rlm;
 mod state;
 mod stats;
@@ -272,6 +273,7 @@ pub fn run() {
         xai_login: Arc::new(Mutex::new(None)),
         mcp_login: Arc::new(Mutex::new(None)),
         rlm: Arc::new(Mutex::new(rlm::RlmRuntime::default())),
+        party: Arc::new(StdMutex::new(party::PartyRuntime::default())),
     };
 
     tauri::Builder::default()
@@ -555,6 +557,17 @@ pub fn run() {
             factory::factory_init_policy,
             factory::factory_approve_policy,
             factory::factory_revoke_policy,
+            party::party_get_state,
+            party::party_create,
+            party::party_join_member,
+            party::party_leave,
+            party::party_post_message,
+            party::party_set_policy,
+            party::party_reset_auto_budget,
+            party::party_create_worktree,
+            party::party_post_conflict,
+            party::party_list_friends,
+            party::party_add_friend,
             rlm::create_rlm_conversation,
             rlm::send_rlm_message,
             rlm::stop_rlm_turn,

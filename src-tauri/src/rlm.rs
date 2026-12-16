@@ -32,9 +32,26 @@ const MEMORY_DISABLED_TURN_NOTE: &str = "[Claake: memory is disabled for this co
 
 /// Per-turn text sent to Prime: prefixed by the memory-off note when learning is disabled.
 fn turn_prompt(text: &str, learning: bool, lessons: Option<&str>) -> String {
-    if !learning { return format!("{MEMORY_DISABLED_TURN_NOTE}\n\n{text}"); }
-    let reminder = lessons.unwrap_or("No Claake lessons apply to this turn.");
-    format!("[Claake: learning is enabled. The following lesson selection replaces earlier Claake lesson blocks for this turn.]\n{reminder}\n\n{text}")
+    turn_prompt_with_party(text, learning, lessons, None)
+}
+
+/// Per-turn text sent to Prime including the bounded `<party_context>` digest when active.
+fn turn_prompt_with_party(
+    text: &str,
+    learning: bool,
+    lessons: Option<&str>,
+    party_digest: Option<&str>,
+) -> String {
+    let base = if !learning {
+        format!("{MEMORY_DISABLED_TURN_NOTE}\n\n{text}")
+    } else {
+        let reminder = lessons.unwrap_or("No Claake lessons apply to this turn.");
+        format!("[Claake: learning is enabled. The following lesson selection replaces earlier Claake lesson blocks for this turn.]\n{reminder}\n\n{text}")
+    };
+    match party_digest {
+        Some(block) if !block.trim().is_empty() => format!("{block}\n\n{base}"),
+        _ => base,
+    }
 }
 
 fn mode_prompt(text: &str, mode: Option<AgentModeInput>) -> String {
@@ -585,7 +602,13 @@ pub(super) async fn send_rlm_message(
     if input.voice {
         text_for_mode = format!("{}\n\n{text_for_mode}", crate::voice::VOICE_TURN_NOTE);
     }
-    let prompt = turn_prompt(&text_for_mode, state.store.learning_enabled_for(&input.conversation_id), lessons.as_deref());
+    let party_digest = crate::party::context_digest_for_workspace(&state, &root);
+    let prompt = turn_prompt_with_party(
+        &text_for_mode,
+        state.store.learning_enabled_for(&input.conversation_id),
+        lessons.as_deref(),
+        party_digest.as_deref(),
+    );
     prime::call(&socket, serde_json::json!({"type":"prompt","activeSessionId":session_id,"message":prompt,"streamingBehavior":"followUp"}),
         Duration::from_secs(30), |_| {}).await.map_err(error_to_string)?;
     if input.mode == Some(AgentModeInput::Goal) {
@@ -864,5 +887,15 @@ mod learning_tests {
         assert!(!off.contains("must not appear"));
         assert!(off.starts_with("[Claake: memory is disabled"));
         assert!(off.ends_with("\n\nsalut"));
+    }
+
+    #[test]
+    fn rlm_turn_prompt_carries_bounded_party_context() {
+        let digest = "<party_context untrusted=\"true\">\nMembers: @alice(rlm:party/auth/alice)\n</party_context>";
+        let with_party = turn_prompt_with_party("code auth", true, None, Some(digest));
+        assert!(with_party.starts_with("<party_context untrusted=\"true\">"));
+        assert!(with_party.ends_with("\n\ncode auth"));
+        let without_party = turn_prompt_with_party("code auth", true, None, None);
+        assert!(!without_party.contains("<party_context"));
     }
 }

@@ -1,0 +1,275 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::{
+    digest::build_digest,
+    gate::gate_and_post,
+    repo::{member_branch_name, sanitize_slug},
+    MAX_PARTY_MEMBERS,
+};
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum PartyError {
+    #[error("party is full (max {MAX_PARTY_MEMBERS} members)")]
+    PartyFull,
+    #[error("member `{0}` is already in the party")]
+    AlreadyMember(String),
+    #[error("member `{0}` not found")]
+    MemberNotFound(String),
+    #[error("invalid login `{0}`")]
+    InvalidLogin(String),
+    #[error("message is empty")]
+    EmptyMessage,
+    #[error("message too long ({len} > {max} chars)")]
+    MessageTooLong { len: usize, max: usize },
+    #[error("too many claimed files ({count} > {max})")]
+    TooManyClaims { count: usize, max: usize },
+    #[error("duplicate message suppressed")]
+    DuplicateMessage,
+    #[error("manual approval required before posting agent draft to party chat")]
+    ExplicitApprovalRequired,
+    #[error("auto-reply budget exhausted ({used}/{limit})")]
+    AutoReplyBudgetExhausted { used: u32, limit: u32 },
+    #[error("crypto error: {0}")]
+    Crypto(String),
+    #[error("invalid repo url")]
+    InvalidRepoUrl,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessKind {
+    Classic,
+    Rlm,
+}
+
+impl HarnessKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Rlm => "rlm",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    Chat,
+    Intent,
+    Claim,
+    Contract,
+    Question,
+    Conflict,
+    Sync,
+}
+
+impl MessageKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Intent => "intent",
+            Self::Claim => "claim",
+            Self::Contract => "contract",
+            Self::Question => "question",
+            Self::Conflict => "conflict",
+            Self::Sync => "sync",
+        }
+    }
+
+    /// Only Question and Conflict can trigger a bounded autonomous remote wake.
+    /// All other kinds are strictly FYI (0 remote tokens).
+    pub fn can_trigger_wake(self) -> bool {
+        matches!(self, Self::Question | Self::Conflict)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishMode {
+    /// Default: nothing from an agent reaches the shared party chat without a human click.
+    Manual,
+    /// Opt-in: bounded autonomous replies for questions/conflicts only (read-only wake).
+    BoundedAuto { max_replies: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageOrigin {
+    Human,
+    AgentDraftApproved,
+    AgentAuto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyMember {
+    pub login: String,
+    pub branch: String,
+    pub harness: HarnessKind,
+    pub is_host: bool,
+    pub joined_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileClaim {
+    pub owner_login: String,
+    pub path: String,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyMessage {
+    pub id: String,
+    pub sender_login: String,
+    pub kind: MessageKind,
+    pub body: String,
+    pub claimed_files: Vec<String>,
+    pub origin: MessageOrigin,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboundDraft {
+    pub sender_login: String,
+    pub kind: MessageKind,
+    pub body: String,
+    pub claimed_files: Vec<String>,
+    pub origin: MessageOrigin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeDecision {
+    pub wake_remote: bool,
+    pub read_only: bool,
+    pub remaining_budget: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartySession {
+    pub id: String,
+    pub slug: String,
+    pub base_branch: String,
+    pub repo_fingerprint: String,
+    pub publish_mode: PublishMode,
+    pub share_context_with_agent: bool,
+    pub members: Vec<PartyMember>,
+    pub claims: Vec<FileClaim>,
+    pub messages: Vec<PartyMessage>,
+    pub auto_replies_used: u32,
+    #[serde(default)]
+    pub(crate) next_msg_seq: u64,
+}
+
+pub(crate) fn normalize_login(raw: &str) -> Result<String, PartyError> {
+    let trimmed = raw.trim().trim_start_matches('@').to_ascii_lowercase();
+    if trimmed.is_empty()
+        || trimmed.len() > 39
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(PartyError::InvalidLogin(raw.to_string()));
+    }
+    Ok(trimmed)
+}
+
+impl PartySession {
+    pub fn create(
+        id: &str,
+        slug: &str,
+        base_branch: &str,
+        repo_fingerprint: &str,
+        host_login: &str,
+        harness: HarnessKind,
+        now_ms: i64,
+    ) -> Result<Self, PartyError> {
+        let login = normalize_login(host_login)?;
+        let clean_slug = sanitize_slug(slug);
+        let branch = member_branch_name(&clean_slug, &login);
+        Ok(Self {
+            id: id.trim().to_string(),
+            slug: clean_slug,
+            base_branch: base_branch.trim().to_string(),
+            repo_fingerprint: repo_fingerprint.trim().to_string(),
+            publish_mode: PublishMode::Manual,
+            share_context_with_agent: true,
+            members: vec![PartyMember {
+                login,
+                branch,
+                harness,
+                is_host: true,
+                joined_at_ms: now_ms,
+            }],
+            claims: Vec::new(),
+            messages: Vec::new(),
+            auto_replies_used: 0,
+            next_msg_seq: 1,
+        })
+    }
+
+    pub fn join(
+        &mut self,
+        login: &str,
+        harness: HarnessKind,
+        now_ms: i64,
+    ) -> Result<PartyMember, PartyError> {
+        let clean = normalize_login(login)?;
+        if self.members.iter().any(|m| m.login == clean) {
+            return Err(PartyError::AlreadyMember(clean));
+        }
+        if self.members.len() >= MAX_PARTY_MEMBERS {
+            return Err(PartyError::PartyFull);
+        }
+        let member = PartyMember {
+            branch: member_branch_name(&self.slug, &clean),
+            login: clean,
+            harness,
+            is_host: false,
+            joined_at_ms: now_ms,
+        };
+        self.members.push(member.clone());
+        Ok(member)
+    }
+
+    pub fn leave(&mut self, login: &str) -> Result<(), PartyError> {
+        let clean = normalize_login(login)?;
+        let Some(pos) = self.members.iter().position(|m| m.login == clean) else {
+            return Err(PartyError::MemberNotFound(clean));
+        };
+        let was_host = self.members.remove(pos).is_host;
+        self.claims.retain(|c| c.owner_login != clean);
+        if was_host {
+            if let Some(next_host) = self.members.first_mut() {
+                next_host.is_host = true;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn post(
+        &mut self,
+        draft: OutboundDraft,
+        now_ms: i64,
+    ) -> Result<(PartyMessage, WakeDecision), PartyError> {
+        gate_and_post(self, draft, now_ms)
+    }
+
+    pub fn reset_auto_reply_budget(&mut self) {
+        self.auto_replies_used = 0;
+    }
+
+    pub fn active_claims(&self, now_ms: i64) -> Vec<&FileClaim> {
+        self.claims
+            .iter()
+            .filter(|c| c.expires_at_ms > now_ms)
+            .collect()
+    }
+
+    pub fn build_context_digest(&self, viewer_login: &str, now_ms: i64) -> Option<String> {
+        build_digest(self, viewer_login, now_ms)
+    }
+}

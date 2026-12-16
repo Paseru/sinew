@@ -172,6 +172,10 @@ pub(super) fn event_token(store: &AppStore) -> Option<String> {
     read_file(store).token
 }
 
+pub(super) fn signed_in_login(store: &AppStore) -> Option<String> {
+    read_file(store).login
+}
+
 fn bearer(store: &AppStore) -> Result<String> {
     read_file(store).token.context(crate::i18n::tr("Connexion au compte requise", "Sign-in required"))
 }

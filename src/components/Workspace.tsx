@@ -32,6 +32,15 @@ import { EditorPane } from "./EditorPane";
 import { SettingsPane } from "./SettingsPane";
 import { UsageBubble } from "./UsageBubble";
 import { AccountButton } from "./AccountButton";
+import { PartyBanner, PartyPanel } from "./PartyPanel";
+import {
+  MAX_PARTY_MEMBERS,
+  MAX_PARTY_MESSAGE_CHARS,
+  parsePartyCommand,
+  type PartyFriend,
+  type PartyMessageKind,
+  type PartyStateView,
+} from "../lib/party";
 import type { AccountStatus } from "../types";
 import { TicketsBoard } from "./TicketsBoard";
 import { TerminalPanel } from "./TerminalPanel";
@@ -1525,9 +1534,141 @@ export function Workspace({
     };
   }, [workspacePath, findFolderTargetAt, refreshFileTree]);
 
-  // /factory commands never reach the model: handled before the optimistic message, title or streaming state.
+  const [partyOpen, setPartyOpen] = useState(false);
+  const [partyState, setPartyState] = useState<PartyStateView | null>(null);
+  const [partyFriends, setPartyFriends] = useState<PartyFriend[]>([]);
+  const [partyError, setPartyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.partyGetState(workspacePath).then((st) => {
+      if (!cancelled) setPartyState(st);
+    }).catch(() => {});
+    void api.partyListFriends().then((list) => {
+      if (!cancelled) setPartyFriends(list);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspacePath]);
+
+  const currentPartyHarness =
+    surfaceOf(conversations.find((c) => c.id === activeConv.id)) === "rlm" ? "rlm" : "classic";
+
+  const handlePartyCreate = useCallback(
+    async (slug: string) => {
+      try {
+        setPartyError(null);
+        setPartyState(await api.partyCreate(workspacePath, slug, currentPartyHarness));
+      } catch (err) {
+        setPartyError(String(err));
+      }
+    },
+    [workspacePath, currentPartyHarness],
+  );
+
+  const handlePartyAddFriend = useCallback(async (login: string) => {
+    try {
+      setPartyError(null);
+      setPartyFriends(await api.partyAddFriend(login));
+    } catch (err) {
+      setPartyError(String(err));
+    }
+  }, []);
+
+  const handlePartyInvite = useCallback(
+    async (login: string) => {
+      try {
+        setPartyError(null);
+        setPartyState(await api.partyJoinMember(workspacePath, login, currentPartyHarness));
+      } catch (err) {
+        setPartyError(String(err));
+      }
+    },
+    [workspacePath, currentPartyHarness],
+  );
+
+  const handlePartyPost = useCallback(
+    async (kind: PartyMessageKind, body: string, claimedFiles: string[], fromAgentDraft: boolean) => {
+      try {
+        setPartyError(null);
+        setPartyState(
+          await api.partyPostMessage(
+            workspacePath,
+            kind,
+            body,
+            claimedFiles,
+            fromAgentDraft ? "agent_draft_approved" : "human",
+          ),
+        );
+      } catch (err) {
+        setPartyError(String(err));
+      }
+    },
+    [workspacePath],
+  );
+
+  const handlePartyLeave = useCallback(async () => {
+    try {
+      setPartyError(null);
+      setPartyState(await api.partyLeave(workspacePath));
+    } catch (err) {
+      setPartyError(String(err));
+    }
+  }, [workspacePath]);
+
+  const handlePartyToggleShare = useCallback(
+    async (enabled: boolean) => {
+      if (!partyState) return;
+      try {
+        setPartyError(null);
+        setPartyState(
+          await api.partySetPolicy(
+            workspacePath,
+            enabled,
+            partyState.publishMode,
+            partyState.maxAutoReplies,
+          ),
+        );
+      } catch (err) {
+        setPartyError(String(err));
+      }
+    },
+    [workspacePath, partyState],
+  );
+
+  const handlePartyWorktree = useCallback(async () => {
+    try {
+      setPartyError(null);
+      setPartyState(await api.partyCreateWorktree(workspacePath));
+    } catch (err) {
+      setPartyError(String(err));
+    }
+  }, [workspacePath]);
+
+  // /party (Classic + RLM) and /factory (RLM) commands never reach the model.
   const interceptFactoryCommand = useCallback(
     async (text: string): Promise<boolean> => {
+      const partyCmd = parsePartyCommand(text);
+      if (partyCmd) {
+        if (partyCmd.kind === "open") {
+          setPartyOpen(true);
+        } else if (partyCmd.kind === "create") {
+          await handlePartyCreate(partyCmd.slug);
+          setPartyOpen(true);
+        } else if (partyCmd.kind === "invite") {
+          await handlePartyInvite(partyCmd.login);
+          setPartyOpen(true);
+        } else if (partyCmd.kind === "send") {
+          await handlePartyPost(partyCmd.messageKind, partyCmd.body, [], false);
+        } else if (partyCmd.kind === "leave") {
+          await handlePartyLeave();
+        } else if (partyCmd.kind === "invalid") {
+          setPartyError(partyCmd.reason);
+          setPartyOpen(true);
+        }
+        return true;
+      }
       if (conversations.find((c) => c.id === activeConv.id)?.harness !== "rlm") return false;
       const factory = await handleFactoryText(text, workspacePath, api.factoryStart);
       if (!factory.handled) return false;
@@ -1541,7 +1682,15 @@ export function Workspace({
       }
       return true;
     },
-    [conversations, activeConv.id, workspacePath],
+    [
+      conversations,
+      activeConv.id,
+      workspacePath,
+      handlePartyCreate,
+      handlePartyInvite,
+      handlePartyPost,
+      handlePartyLeave,
+    ],
   );
 
   const sendMessage = useCallback(
@@ -2449,6 +2598,18 @@ export function Workspace({
             </span>
             <span className="titlebar__brand-name">Claake Code</span>
           </div>
+          <button
+            type="button"
+            className="titlebar__party"
+            data-active={Boolean(partyState?.active)}
+            onClick={() => setPartyOpen(true)}
+            title="Party Claake (amis & chat commun, max 4)"
+          >
+            <Icon icon="solar:users-group-rounded-linear" width={14} height={14} />
+            <span>
+              {partyState?.active ? `Party ${partyState.members.length}/${MAX_PARTY_MEMBERS}` : "Party"}
+            </span>
+          </button>
           <AccountButton onStatus={onAccountStatus} onOpenAccount={() => openSettings("account")} />
         </div>
         <WindowControls />
@@ -2763,13 +2924,28 @@ export function Workspace({
             headTabs={surfaceTabs}
             headActions={autoComputeAction}
             belowHead={
-              activeSurface === "rlm" ? (
-                <>
-                  <RlmBanner workspacePath={workspacePath} conversationId={activeConv.id} />
-                  <FactoryRuns workspacePath={workspacePath} />
-                  {rlmError && <div className="rlm-error" role="alert">{rlmError}</div>}
-                </>
-              ) : null
+              <>
+                <PartyBanner
+                  state={partyState}
+                  surface={currentPartyHarness}
+                  lastAgentExcerpt={
+                    lastAssistantText(activeConv.history)
+                      ? lastAssistantText(activeConv.history)!.trim().slice(0, MAX_PARTY_MESSAGE_CHARS)
+                      : null
+                  }
+                  onOpenPanel={() => setPartyOpen(true)}
+                  onToggleShareContext={(enabled) => void handlePartyToggleShare(enabled)}
+                  onSendAgentExcerpt={(excerpt) => void handlePartyPost("intent", excerpt, [], true)}
+                  onLeave={() => void handlePartyLeave()}
+                />
+                {activeSurface === "rlm" ? (
+                  <>
+                    <RlmBanner workspacePath={workspacePath} conversationId={activeConv.id} />
+                    <FactoryRuns workspacePath={workspacePath} />
+                    {rlmError && <div className="rlm-error" role="alert">{rlmError}</div>}
+                  </>
+                ) : null}
+              </>
             }
             workspacePath={workspacePath}
             conversationId={activeConv.id}
@@ -2796,6 +2972,25 @@ export function Workspace({
           )}
         </div>
       </div>
+      <PartyPanel
+        open={partyOpen}
+        surface={currentPartyHarness}
+        state={partyState}
+        friends={partyFriends}
+        error={partyError}
+        lastAgentExcerpt={
+          lastAssistantText(activeConv.history)
+            ? lastAssistantText(activeConv.history)!.trim().slice(0, MAX_PARTY_MESSAGE_CHARS)
+            : null
+        }
+        onClose={() => setPartyOpen(false)}
+        onCreateParty={(slug) => void handlePartyCreate(slug)}
+        onAddFriend={(login) => void handlePartyAddFriend(login)}
+        onInviteFriend={(login) => void handlePartyInvite(login)}
+        onPostMessage={(kind, body, files, fromAgent) => void handlePartyPost(kind, body, files, fromAgent)}
+        onCreateWorktree={() => void handlePartyWorktree()}
+        onLeave={() => void handlePartyLeave()}
+      />
     </div>
   );
 }

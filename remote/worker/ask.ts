@@ -4,11 +4,13 @@
 // /v1/providers, which keeps their credentials encrypted and relays the model calls.
 import { handleAccounts, isSuperAdmin, issueDesktopCode, validDesktopNonce } from "./accounts";
 import { handleTickets } from "./tickets";
+import { handleParty } from "./party";
 import { handleProviders, type ProvidersEnv } from "./providers";
 
 export interface AskEnv extends ProvidersEnv {
   DB: D1Database;
   TICKET_EVENTS: DurableObjectNamespace<import("./ticket-events").TicketEvents>;
+  PARTY_HUB?: DurableObjectNamespace<import("./party").PartyHub>;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
@@ -399,7 +401,10 @@ export async function handleAsk(request: Request, env: AskEnv, url: URL): Promis
       if (method === "GET" && parts[1] === "github" && parts[2] === "callback") return await finishSignIn(env, request, url);
     }
     // Desktop routes use Bearer tokens (no cookie, no Origin), so they come before the Origin check.
-    const bearerRoute = await handleAccounts(request, env, parts) ?? (await handleTickets(request, env, url, parts));
+    const bearerRoute =
+      (await handleAccounts(request, env, parts)) ??
+      (await handleTickets(request, env, url, parts)) ??
+      (await handleParty(request, env, url, parts));
     if (bearerRoute) return bearerRoute;
     // Cookies are SameSite=Lax; the Origin check also covers older browsers.
     if (method !== "GET" && method !== "HEAD" && request.headers.get("origin") !== url.origin) {

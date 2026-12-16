@@ -484,6 +484,7 @@ dependencies = [
  "claakecode-mistral",
  "claakecode-openai",
  "claakecode-openrouter",
+ "claakecode-party",
  "claakecode-xai",
  "futures-util",
  "notify",
@@ -694,6 +695,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "claakecode-party"
+version = "0.6.7"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "regex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

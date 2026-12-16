@@ -11,6 +11,7 @@ members = [
     "crates/claakecode-openrouter",
     "crates/claakecode-app",
     "crates/claakecode-factory",
+    "crates/claakecode-party",
     "src-tauri",
 ]
 
