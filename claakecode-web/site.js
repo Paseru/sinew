@@ -13,17 +13,17 @@
       if (metaTheme) metaTheme.setAttribute('content', '#ffffff');
       if (themeBtn) {
         themeBtn.setAttribute('aria-pressed', 'true');
-        themeBtn.setAttribute('aria-label', 'Passer au thème sombre');
+        themeBtn.setAttribute('aria-label', 'Switch to dark theme');
       }
-      if (themeLabel) themeLabel.textContent = 'Sombre';
+      if (themeLabel) themeLabel.textContent = 'Dark';
     } else {
       root.removeAttribute('data-theme');
       if (metaTheme) metaTheme.setAttribute('content', '#101211');
       if (themeBtn) {
         themeBtn.setAttribute('aria-pressed', 'false');
-        themeBtn.setAttribute('aria-label', 'Passer au thème clair');
+        themeBtn.setAttribute('aria-label', 'Switch to light theme');
       }
-      if (themeLabel) themeLabel.textContent = 'Clair';
+      if (themeLabel) themeLabel.textContent = 'Light';
     }
   }
 
@@ -107,7 +107,6 @@
 
     function step(now) {
       const p = Math.min(1, (now - start) / duration);
-      // Ease out expo
       const eased = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
       window.scrollTo(0, startY + delta * eased);
       if (p < 1) {
@@ -298,7 +297,7 @@
         li.classList.remove('is-running');
         li.classList.add('is-waiting');
         const st = li.querySelector('.trace-state');
-        if (st) st.textContent = 'en attente';
+        if (st) st.textContent = 'waiting';
       });
       diffLines.forEach(l => l.classList.add('is-pending'));
 
@@ -307,7 +306,7 @@
           li.classList.remove('is-waiting');
           li.classList.add('is-running');
           const st = li.querySelector('.trace-state');
-          if (st) st.textContent = 'en cours';
+          if (st) st.textContent = 'running';
           if (idx === 2) {
             diffLines.forEach((l, di) => {
               replayTimers.push(window.setTimeout(() => l.classList.remove('is-pending'), di * 65));
@@ -318,7 +317,7 @@
         replayTimers.push(window.setTimeout(() => {
           li.classList.remove('is-running');
           const st = li.querySelector('.trace-state');
-          if (st) st.textContent = li.dataset.doneLabel || 'ok';
+          if (st) st.textContent = li.dataset.doneLabel || 'done';
           if (idx === traceSteps.length - 1) replayBtn.disabled = false;
         }, idx * 420 + 320));
       });
@@ -336,9 +335,9 @@
       sw.closest('.tool-item')?.classList.toggle('is-off', !on);
       if (on) active.push(sw.dataset.toolName);
     });
-    if (toolSummary) toolSummary.textContent = `${active.length} outils actifs sur ${toolSwitches.length}`;
+    if (toolSummary) toolSummary.textContent = `${active.length} of ${toolSwitches.length} tools active`;
     if (mdPolicy) {
-      mdPolicy.textContent = `# Politique projet\n\nOutils actifs : ${active.length ? active.join(', ') : 'aucun'}\n\n- Demander accord avant écriture SQL\n- Bloquer le profil Google Chrome\n- Garder les diffs visibles avant fusion`;
+      mdPolicy.textContent = `# Project policy\n\nActive tools: ${active.length ? active.join(', ') : 'none'}\n\n- Require approval before SQL writes\n- Protect the Google Chrome profile\n- Keep diffs visible before merging`;
     }
   }
 
@@ -374,20 +373,20 @@
       window.ClaakeScenes?.rlmTurn?.();
       rlmTokens = Math.min(126000, rlmTokens + 26000);
       if (rlmTokens >= 112000) {
-        renderRlm(`${rlmTokens.toLocaleString('fr-FR')} / 128 000 tokens — compaction prête`, 'is-cedar');
+        renderRlm(`${rlmTokens.toLocaleString('en-US')} / 128,000 tokens — ready to compact`, 'is-cedar');
       } else {
-        renderRlm(`Tour Python exécuté — variables conservées (${rlmTokens.toLocaleString('fr-FR')} tokens)`, 'is-emerald');
+        renderRlm(`Python turn executed — variables kept in memory (${rlmTokens.toLocaleString('en-US')} tokens)`, 'is-emerald');
       }
     });
 
     rlmCompactBtn.addEventListener('click', () => {
       window.ClaakeScenes?.rlmCompact?.();
       rlmTokens = 32000;
-      renderRlm('Compaction exécutée — 32 000 tokens actifs, session Python intacte', 'is-emerald');
+      renderRlm('Compaction complete — 32,000 active tokens, Python state preserved', 'is-emerald');
     });
   }
 
-  // ---------- 7. SQL Vault Interactive WebGL Lock Deck ----------
+  // ---------- 7. SQL Guard Interactive WebGL Lock Deck ----------
   const vaultSelectBtn = document.querySelector('[data-vault-select]');
   const vaultUpdateBtn = document.querySelector('[data-vault-update]');
   const vaultApproveRow = document.querySelector('[data-vault-approve]');
@@ -405,25 +404,25 @@
     vaultSelectBtn.addEventListener('click', () => {
       if (vaultApproveRow) vaultApproveRow.hidden = true;
       window.ClaakeScenes?.vaultMode?.('read');
-      setVaultReadout('SELECT exécuté en transaction READ ONLY annulée — 14 lignes lues', 'is-emerald');
+      setVaultReadout('SELECT executed in rolled-back READ ONLY transaction — 14 rows read', 'is-emerald');
     });
 
     vaultUpdateBtn.addEventListener('click', () => {
       if (vaultApproveRow) vaultApproveRow.hidden = false;
       window.ClaakeScenes?.vaultMode?.('locked');
-      setVaultReadout('Verrou engagé — UPDATE invoices SET status = \'archived\' attend votre accord', 'is-cedar');
+      setVaultReadout('Lock engaged — UPDATE invoices SET status = \'archived\' awaits your approval', 'is-cedar');
     });
 
     vaultAllowBtn?.addEventListener('click', () => {
       if (vaultApproveRow) vaultApproveRow.hidden = true;
       window.ClaakeScenes?.vaultMode?.('unlocked');
-      setVaultReadout('Écriture approuvée — 1 ligne mise à jour puis verrou refermé', 'is-emerald');
+      setVaultReadout('Write approved — 1 row updated, guard re-locked', 'is-emerald');
     });
 
     vaultDenyBtn?.addEventListener('click', () => {
       if (vaultApproveRow) vaultApproveRow.hidden = true;
       window.ClaakeScenes?.vaultMode?.('denied');
-      setVaultReadout('Écriture refusée — transaction annulée, aucune donnée modifiée', 'is-danger');
+      setVaultReadout('Write denied — transaction rolled back, no data changed', 'is-danger');
     });
   }
 
@@ -441,9 +440,9 @@
   const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '').toLowerCase();
   const os = ua.includes('mac') ? 'macos' : ua.includes('win') ? 'windows' : ua.includes('linux') ? 'linux' : null;
   const downloads = {
-    macos:   { label: 'Télécharger pour macOS',   url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg' },
-    windows: { label: 'Télécharger pour Windows', url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_x64-setup.exe' },
-    linux:   { label: 'Télécharger pour Linux',   url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_amd64.AppImage' },
+    macos:   { label: 'Download for macOS',   url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg' },
+    windows: { label: 'Download for Windows', url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_x64-setup.exe' },
+    linux:   { label: 'Download for Linux',   url: 'https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_amd64.AppImage' },
   };
   if (os && downloads[os]) {
     document.querySelectorAll('[data-os-cta]').forEach(el => {
@@ -458,9 +457,9 @@
   const ratReadout = document.querySelector('[data-rat-readout]');
   const ratTargets = Array.from(document.querySelectorAll('[data-rat-target]'));
   const ratSpecs = {
-    header: 'Élément : header.site-header\nDisposition : grille centrée à 3 colonnes\nSurface : verre dépoli #101211, filet fin\nSortie : resume.md + details/structure.md',
-    title: 'Élément : h1.hero-title\nPolice : Hanken Grotesk 700, -0.048em\nTaille : clamp(3.15rem, 8.2vw, 6.75rem)\nSortie : details/tokens.md',
-    action: 'Élément : a.btn-primary\nAccent : Vert Claaky #4fb477 sur #07140d\nCapture : images/capture.png + svg/',
+    header: 'Element: header.site-header\nLayout: 3-column centered grid\nSurface: frosted #ffffff, 1px hairline\nOutput: resume.md + details/structure.md',
+    title: 'Element: h1.hero-title\nFont: Hanken Grotesk 700, -0.048em\nSize: clamp(3.15rem, 8.2vw, 6.75rem)\nOutput: details/tokens.md',
+    action: 'Element: a.btn-primary\nAccent: Claaky green #2f9e5e on #ffffff\nCapture: images/capture.png + svg/',
   };
   if (ratReadout && ratTargets.length) {
     ratTargets.forEach(t => {
@@ -490,14 +489,14 @@
     };
 
     const actions = [
-      { label: 'Télécharger Claake Code 0.6.7', hint: 'Section', run: () => go('#telecharger') },
-      { label: 'L’atelier et les diffs', hint: 'Atelier', run: () => go('#atelier') },
-      { label: 'RLM Prime — mémoire 3D', hint: 'RLM Prime', run: () => go('#rlm') },
-      { label: 'Verrou SQL 0.6.7', hint: 'Verrou', run: () => go('#version') },
-      { label: 'Modèles et accès', hint: 'Modèles', run: () => go('#modeles') },
-      { label: 'Découvrir Claake Rat', hint: 'Page', run: () => { window.location.href = '/claake-rat'; } },
-      { label: 'Basculer Clair / Sombre', hint: 'Thème', run: () => toggleTheme() },
-      { label: 'Code source sur GitHub', hint: 'Externe', run: () => { window.location.href = 'https://github.com/WilliamPeynichou/ClaakeCode'; } },
+      { label: 'Download Claake Code 0.6.7', hint: 'Section', run: () => go('#telecharger') },
+      { label: 'Workshop & diffs', hint: 'Workshop', run: () => go('#atelier') },
+      { label: 'RLM Prime — persistent memory', hint: 'RLM Prime', run: () => go('#rlm') },
+      { label: 'SQL Guard 0.6.7', hint: 'SQL Guard', run: () => go('#version') },
+      { label: 'Models & API keys', hint: 'Models', run: () => go('#modeles') },
+      { label: 'Explore Claake Rat', hint: 'Page', run: () => { window.location.href = '/claake-rat'; } },
+      { label: 'Toggle Light / Dark theme', hint: 'Theme', run: () => toggleTheme() },
+      { label: 'Source code on GitHub', hint: 'External', run: () => { window.location.href = 'https://github.com/WilliamPeynichou/ClaakeCode'; } },
     ];
 
     let selectedIdx = 0;

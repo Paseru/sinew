@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="fr" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claake Code — L’atelier du code ouvert aux yeux</title>
-<meta name="description" content="Application desktop open source de code IA avec éditeur, terminal, chat agentique, RLM Prime et contrôle SQL. macOS, Windows et Linux, licence MIT.">
+<title>Claake Code — The open coding workshop</title>
+<meta name="description" content="Open-source AI coding desktop app with editor, terminal, agentic chat, RLM Prime, and SQL guardrails. macOS, Windows, and Linux, MIT license.">
 <meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://claakecode-web.vercel.app/">
 <link rel="icon" href="/assets/favicon-64.png">
 <meta property="og:type" content="website">
-<meta property="og:locale" content="fr_FR">
+<meta property="og:locale" content="en_US">
 <meta property="og:site_name" content="Claake Code">
-<meta property="og:title" content="Claake Code — L’atelier du code ouvert aux yeux">
-<meta property="og:description" content="Éditeur, terminal, chat agentique, RLM Prime et garde-fous SQL dans une application desktop open source.">
+<meta property="og:title" content="Claake Code — The open coding workshop">
+<meta property="og:description" content="Editor, terminal, agentic chat, RLM Prime, and SQL guardrails in an open-source desktop app.">
 <meta property="og:url" content="https://claakecode-web.vercel.app/">
 <meta property="og:image" content="https://claakecode-web.vercel.app/assets/og-card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -23,102 +23,102 @@
 <script src="/scenes3d.js" defer></script>
 <script src="/site.js" defer></script>
 <script type="speculationrules">{"prerender":[{"where":{"href_matches":["/claake-rat","/mentions-legales","/confidentialite"]},"eagerness":"moderate"}]}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Claake Code","softwareVersion":"0.6.7","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Windows, Linux","url":"https://claakecode-web.vercel.app/","downloadUrl":"https://github.com/WilliamPeynichou/ClaakeCode/releases/latest","license":"https://opensource.org/license/mit/","description":"Outil desktop open source de code IA avec chat, éditeur, terminal et outils configurables. RLM Prime expérimental sur macOS, Windows et Linux."}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Claake Code","softwareVersion":"0.6.7","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Windows, Linux","url":"https://claakecode-web.vercel.app/","downloadUrl":"https://github.com/WilliamPeynichou/ClaakeCode/releases/latest","license":"https://opensource.org/license/mit/","description":"Open-source desktop AI coding workspace with chat, editor, terminal, and configurable tools. Experimental RLM Prime on macOS, Windows, and Linux."}</script>
 </head>
 <body data-webgl-mode="home">
-<a class="skip-link" href="#contenu">Aller au contenu principal</a>
+<a class="skip-link" href="#contenu">Skip to main content</a>
 
-<!-- Continuous Full-Bleed Blank-Slate Three.js GLSL World -->
+<!-- Continuous Full-Bleed Three.js GLSL World -->
 <canvas class="webgl-world" data-webgl-world aria-hidden="true"></canvas>
 
 <div class="scroll-progress" data-scroll-progress aria-hidden="true"></div>
 
-<nav class="chapter-rail" aria-label="Chapitres">
-  <a class="chapter-dot is-active" href="#fonctions" data-chapter-dot="fonctions" aria-label="Ouverture"></a>
-  <a class="chapter-dot" href="#atelier" data-chapter-dot="atelier" aria-label="Atelier"></a>
+<nav class="chapter-rail" aria-label="Sections">
+  <a class="chapter-dot is-active" href="#fonctions" data-chapter-dot="fonctions" aria-label="Overview"></a>
+  <a class="chapter-dot" href="#atelier" data-chapter-dot="atelier" aria-label="Workshop"></a>
   <a class="chapter-dot" href="#rlm" data-chapter-dot="rlm" aria-label="RLM Prime"></a>
-  <a class="chapter-dot" href="#version" data-chapter-dot="version" aria-label="Verrou SQL"></a>
-  <a class="chapter-dot" href="#modeles" data-chapter-dot="modeles" aria-label="Modèles"></a>
-  <a class="chapter-dot" href="#telecharger" data-chapter-dot="telecharger" aria-label="Télécharger"></a>
+  <a class="chapter-dot" href="#version" data-chapter-dot="version" aria-label="SQL Guard"></a>
+  <a class="chapter-dot" href="#modeles" data-chapter-dot="modeles" aria-label="Models"></a>
+  <a class="chapter-dot" href="#telecharger" data-chapter-dot="telecharger" aria-label="Download"></a>
 </nav>
 
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href="#fonctions" aria-label="Claake Code, accueil">
+    <a class="brand" href="#fonctions" aria-label="Claake Code, home">
       <img src="/assets/claakecode-icon.webp" width="26" height="26" alt="">
       <span>claake <span class="brand-accent">code</span></span>
     </a>
 
-    <nav class="header-nav" data-header-nav aria-label="Navigation principale">
-      <a href="#atelier">Atelier</a>
+    <nav class="header-nav" data-header-nav aria-label="Main navigation">
+      <a href="#atelier">Workshop</a>
       <a href="#rlm">RLM Prime</a>
-      <a href="#version">Verrou</a>
-      <a href="#modeles">Modèles</a>
+      <a href="#version">SQL Guard</a>
+      <a href="#modeles">Models</a>
       <a href="/claake-rat">Claake Rat</a>
       <span class="nav-indicator" aria-hidden="true"></span>
     </nav>
 
     <div class="header-actions">
-      <button type="button" class="cmd-btn" data-cmd-open aria-label="Ouvrir la palette de commandes">
+      <button type="button" class="cmd-btn" data-cmd-open aria-label="Open command palette">
         <kbd class="cmd-kbd">⌘K</kbd>
       </button>
-      <button type="button" class="theme-btn" data-theme-toggle aria-pressed="true" aria-label="Passer au thème sombre">
+      <button type="button" class="theme-btn" data-theme-toggle aria-pressed="true" aria-label="Switch to dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        <span class="theme-label" data-theme-label>Sombre</span>
+        <span class="theme-label" data-theme-label>Dark</span>
       </button>
-      <a class="btn btn-primary btn-sm" href="#telecharger" data-magnetic>Télécharger</a>
-      <button type="button" class="menu-btn" data-menu-toggle aria-expanded="false" aria-controls="mobile-nav" aria-label="Ouvrir le menu">
+      <a class="btn btn-primary btn-sm" href="#telecharger" data-magnetic>Download</a>
+      <button type="button" class="menu-btn" data-menu-toggle aria-expanded="false" aria-controls="mobile-nav" aria-label="Open menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
     </div>
   </div>
 
-  <nav id="mobile-nav" class="mobile-drawer" data-mobile-drawer aria-label="Menu mobile">
-    <a href="#atelier">Atelier</a>
+  <nav id="mobile-nav" class="mobile-drawer" data-mobile-drawer aria-label="Mobile menu">
+    <a href="#atelier">Workshop</a>
     <a href="#rlm">RLM Prime</a>
-    <a href="#version">Verrou 0.6.7</a>
-    <a href="#modeles">Modèles</a>
+    <a href="#version">SQL Guard 0.6.7</a>
+    <a href="#modeles">Models</a>
     <a href="/claake-rat">Claake Rat</a>
-    <a href="#telecharger">Télécharger</a>
+    <a href="#telecharger">Download</a>
   </nav>
 </header>
 
 <main id="contenu">
-  <!-- ================= ACTE 01 : OUVERTURE ================= -->
+  <!-- ================= ACT 1: OPENING ================= -->
   <section id="fonctions" class="act act-hero" data-scene-act="hero" aria-labelledby="hero-title">
     <div class="container">
       <div class="act-head">
         <h1 id="hero-title" class="hero-title">
-          <span class="line-mask"><span class="line-inner" style="--d:0">L’atelier du code</span></span>
-          <span class="line-mask"><span class="line-inner" style="--d:1">ouvert aux yeux.</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:0">The open coding</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:1">workshop in view.</span></span>
         </h1>
-        <p class="act-sub hero-stagger" style="--d:2">Éditeur, terminal, chat agentique et RLM Prime dans une application desktop open source.</p>
+        <p class="act-sub hero-stagger" style="--d:2">Editor, terminal, agentic chat, and RLM Prime in one open-source desktop app.</p>
       </div>
 
       <div class="webgl-window is-hero" aria-hidden="true"></div>
 
       <div class="act-foot hero-stagger" style="--d:3">
         <div class="act-cta">
-          <a class="btn btn-primary btn-xl" href="#telecharger" data-os-cta data-magnetic>Télécharger Claake Code</a>
-          <a class="quiet-link" href="#telecharger">macOS, Windows et Linux</a>
+          <a class="btn btn-primary btn-xl" href="#telecharger" data-os-cta data-magnetic>Download Claake Code</a>
+          <a class="quiet-link" href="#telecharger">macOS, Windows, and Linux</a>
         </div>
-        <p class="act-whisper">Glissez ou cliquez l’espace 3D — Édition 0.6.7, licence MIT, aucune télémétrie</p>
+        <p class="act-whisper">Drag or click the 3D space — Release 0.6.7, MIT license, zero telemetry</p>
       </div>
     </div>
   </section>
 
-  <!-- ================= ACTE 02 : L’ATELIER ================= -->
+  <!-- ================= ACT 2: WORKSHOP ================= -->
   <section id="atelier" class="act" data-scene-act="workbench" aria-labelledby="atelier-title">
     <div id="outils" class="container">
-      <h2 id="atelier-title" class="act-title" data-motion>Chaque geste reste visible.</h2>
-      <p class="act-sub" data-motion style="--stagger:1">Relisez les diffs, inspectez chaque appel d’outil et réglez vos permissions.</p>
+      <h2 id="atelier-title" class="act-title" data-motion>Every edit stays visible.</h2>
+      <p class="act-sub" data-motion style="--stagger:1">Review every diff, inspect every tool call, and control permissions per project.</p>
 
       <div class="workbench-block" data-motion style="--stagger:2">
         <div class="wb-tabs-wrap">
-          <div class="wb-tabs" role="tablist" aria-label="Vues de l’atelier" data-wb-tabs>
-            <button type="button" class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" tabindex="0" data-branch="main" data-context="Chat classique">Chat et diffs</button>
-            <button type="button" class="wb-tab" role="tab" id="tab-tools" aria-selected="false" aria-controls="panel-tools" tabindex="-1" data-branch="main" data-context="Outils et MCP">Outils et MCP</button>
+          <div class="wb-tabs" role="tablist" aria-label="Workshop views" data-wb-tabs>
+            <button type="button" class="wb-tab" role="tab" id="tab-chat" aria-selected="true" aria-controls="panel-chat" tabindex="0" data-branch="main" data-context="Classic chat">Chat &amp; diffs</button>
+            <button type="button" class="wb-tab" role="tab" id="tab-tools" aria-selected="false" aria-controls="panel-tools" tabindex="-1" data-branch="main" data-context="Tools &amp; MCP">Tools &amp; MCP</button>
             <span class="tab-indicator" aria-hidden="true"></span>
           </div>
         </div>
@@ -126,17 +126,17 @@
         <div class="workbench" data-workbench>
           <div class="wb-bar">
             <div class="wb-bar-left">
-              <span>~/projets/facturation-api</span>
+              <span>~/projects/billing-api</span>
               <span class="wb-branch" data-wb-branch>main</span>
             </div>
-            <span data-wb-context>Chat classique</span>
+            <span data-wb-context>Classic chat</span>
           </div>
 
           <div class="wb-panel" role="tabpanel" id="panel-chat" aria-labelledby="tab-chat">
             <div class="wb-pane">
               <div class="wb-pane-head">
                 <strong>src/billing/invoice.ts</strong>
-                <span>Diff proposé</span>
+                <span>Proposed diff</span>
               </div>
               <div class="code-view">
                 <div class="code-line"><span class="ln">41</span><span class="sig"> </span><span><span class="kw">export function</span> <span class="fn">computeTotal</span>(lines: InvoiceLine[]) {</span></div>
@@ -150,21 +150,21 @@
               </div>
               <div class="wb-foot">
                 <span>npm test -- invoice</span>
-                <button type="button" class="deck-btn" data-replay-agent>Rejouer la séquence</button>
+                <button type="button" class="deck-btn" data-replay-agent>Replay sequence</button>
               </div>
             </div>
 
             <div class="wb-pane">
               <div class="wb-pane-head">
-                <strong>Journal d’outils</strong>
-                <span>Sorties affichées</span>
+                <strong>Tool log</strong>
+                <span>Live outputs</span>
               </div>
-              <p class="chat-prompt">Corrige les arrondis flottants dans <code>computeTotal</code> et lance les tests.</p>
+              <p class="chat-prompt">Fix floating-point rounding in <code>computeTotal</code> and run the tests.</p>
               <ul class="trace-list">
-                <li data-trace-step data-done-label="lu"><span><span class="trace-tool">grep</span><span class="trace-arg">computeTotal src/</span></span><span class="trace-state">lu</span></li>
-                <li data-trace-step data-done-label="lu"><span><span class="trace-tool">read_file</span><span class="trace-arg">src/billing/invoice.ts</span></span><span class="trace-state">lu</span></li>
-                <li data-trace-step data-done-label="diff prêt"><span><span class="trace-tool">edit_file</span><span class="trace-arg">somme en centimes</span></span><span class="trace-state">diff prêt</span></li>
-                <li data-trace-step data-done-label="code 0"><span><span class="trace-tool">bash</span><span class="trace-arg">npm test -- invoice</span></span><span class="trace-state">code 0</span></li>
+                <li data-trace-step data-done-label="read"><span><span class="trace-tool">grep</span><span class="trace-arg">computeTotal src/</span></span><span class="trace-state">read</span></li>
+                <li data-trace-step data-done-label="read"><span><span class="trace-tool">read_file</span><span class="trace-arg">src/billing/invoice.ts</span></span><span class="trace-state">read</span></li>
+                <li data-trace-step data-done-label="diff ready"><span><span class="trace-tool">edit_file</span><span class="trace-arg">sum in integer cents</span></span><span class="trace-state">diff ready</span></li>
+                <li data-trace-step data-done-label="exit 0"><span><span class="trace-tool">bash</span><span class="trace-arg">npm test -- invoice</span></span><span class="trace-state">exit 0</span></li>
               </ul>
             </div>
           </div>
@@ -172,37 +172,37 @@
           <div class="wb-panel" role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" hidden>
             <div class="wb-pane">
               <div class="wb-pane-head">
-                <strong>Outils configurables</strong>
-                <span data-tool-summary>4 outils actifs sur 5</span>
+                <strong>Configurable tools</strong>
+                <span data-tool-summary>4 of 5 tools active</span>
               </div>
               <ul class="tool-list">
                 <li class="tool-item">
-                  <div><strong>read_file / grep</strong><small>Lecture locale</small></div>
-                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Activer read_file et grep" data-tool-switch data-tool-name="read_file / grep"></button>
+                  <div><strong>read_file / grep</strong><small>Local file reading</small></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Toggle read_file and grep" data-tool-switch data-tool-name="read_file / grep"></button>
                 </li>
                 <li class="tool-item">
-                  <div><strong>edit_file</strong><small>Diffs visibles</small></div>
-                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Activer edit_file" data-tool-switch data-tool-name="edit_file"></button>
+                  <div><strong>edit_file</strong><small>Visible diffs</small></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Toggle edit_file" data-tool-switch data-tool-name="edit_file"></button>
                 </li>
                 <li class="tool-item">
-                  <div><strong>bash</strong><small>Profil Chrome protégé</small></div>
-                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Activer bash" data-tool-switch data-tool-name="bash"></button>
+                  <div><strong>bash</strong><small>Protected Chrome profile</small></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Toggle bash" data-tool-switch data-tool-name="bash"></button>
                 </li>
                 <li class="tool-item">
-                  <div><strong>mcp:claake-rat</strong><small>Fiches d’interface</small></div>
-                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Activer mcp:claake-rat" data-tool-switch data-tool-name="mcp:claake-rat"></button>
+                  <div><strong>mcp:claake-rat</strong><small>UI design bundles</small></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="true" aria-label="Toggle mcp:claake-rat" data-tool-switch data-tool-name="mcp:claake-rat"></button>
                 </li>
                 <li class="tool-item is-off">
-                  <div><strong>web_fetch</strong><small>Désactivé ici</small></div>
-                  <button type="button" class="switch-btn" role="switch" aria-checked="false" aria-label="Activer web_fetch" data-tool-switch data-tool-name="web_fetch"></button>
+                  <div><strong>web_fetch</strong><small>Disabled here</small></div>
+                  <button type="button" class="switch-btn" role="switch" aria-checked="false" aria-label="Toggle web_fetch" data-tool-switch data-tool-name="web_fetch"></button>
                 </li>
               </ul>
             </div>
 
             <div class="wb-pane">
               <div class="wb-pane-head">
-                <strong>Politique Markdown</strong>
-                <span>En direct</span>
+                <strong>Markdown policy</strong>
+                <span>Live</span>
               </div>
               <div class="md-box" data-md-policy></div>
             </div>
@@ -212,12 +212,12 @@
     </div>
   </section>
 
-  <!-- ================= ACTE 03 : RLM PRIME ================= -->
+  <!-- ================= ACT 3: RLM PRIME ================= -->
   <section id="rlm" class="act act-stage" data-scene-act="rlm" aria-labelledby="rlm-title">
     <div class="container">
       <div class="act-head">
-        <h2 id="rlm-title" class="act-title" data-motion>RLM Prime garde sa mémoire.</h2>
-        <p class="act-sub" data-motion style="--stagger:1">Un Python persistant dans un worktree Git séparé, compacté à 128 000 tokens.</p>
+        <h2 id="rlm-title" class="act-title" data-motion>RLM Prime keeps its memory.</h2>
+        <p class="act-sub" data-motion style="--stagger:1">A persistent Python session in a separate Git worktree, compacted at 128,000 tokens.</p>
       </div>
 
       <div class="webgl-window" aria-hidden="true"></div>
@@ -225,25 +225,25 @@
       <div class="act-foot" data-motion style="--stagger:2">
         <div class="deck">
           <div class="deck-buttons">
-            <button type="button" class="deck-btn" data-rlm-turn>Envoyer un tour Python</button>
-            <button type="button" class="deck-btn" data-rlm-compact>Compacter à 128 000 tokens</button>
+            <button type="button" class="deck-btn" data-rlm-turn>Run a Python turn</button>
+            <button type="button" class="deck-btn" data-rlm-compact>Compact at 128,000 tokens</button>
           </div>
           <div class="deck-meter">
             <div class="deck-meter-track"><div class="deck-meter-fill" data-rlm-meter></div></div>
-            <p class="deck-readout" data-rlm-readout>Auto Compute, outils Prime intégrés et file de messages préservée</p>
+            <p class="deck-readout" data-rlm-readout>Auto Compute, built-in Prime tools, and preserved message queue</p>
           </div>
         </div>
-        <p class="act-whisper">Expérimental sur macOS, Windows et Linux. Un worktree sépare les fichiers, pas les permissions.</p>
+        <p class="act-whisper">Experimental on macOS, Windows, and Linux. A worktree separates files, not permissions.</p>
       </div>
     </div>
   </section>
 
-  <!-- ================= ACTE 04 : VERROU SQL 0.6.7 ================= -->
+  <!-- ================= ACT 4: SQL GUARD 0.6.7 ================= -->
   <section id="version" class="act act-stage" data-scene-act="vault" aria-labelledby="vault-title">
     <div id="apprentissage" class="container">
       <div class="act-head">
-        <h2 id="vault-title" class="act-title" data-motion>Vos bases restent verrouillées.</h2>
-        <p class="act-sub" data-motion style="--stagger:1">Lectures PostgreSQL et MySQL en lecture seule. Chaque écriture attend votre accord.</p>
+        <h2 id="vault-title" class="act-title" data-motion>Your databases stay locked.</h2>
+        <p class="act-sub" data-motion style="--stagger:1">PostgreSQL and MySQL reads stay read-only. Every write waits for your approval.</p>
       </div>
 
       <div class="webgl-window" aria-hidden="true"></div>
@@ -251,27 +251,27 @@
       <div class="act-foot" data-motion style="--stagger:2">
         <div class="deck">
           <div class="deck-buttons">
-            <button type="button" class="deck-btn" data-vault-select>Lecture SELECT</button>
-            <button type="button" class="deck-btn" data-vault-update>Écriture UPDATE</button>
+            <button type="button" class="deck-btn" data-vault-select>Read SELECT</button>
+            <button type="button" class="deck-btn" data-vault-update>Write UPDATE</button>
           </div>
           <div class="deck-buttons" data-vault-approve hidden>
-            <button type="button" class="deck-btn is-primary" data-vault-allow>Autoriser l’écriture</button>
-            <button type="button" class="deck-btn is-danger" data-vault-deny>Refuser</button>
+            <button type="button" class="deck-btn is-primary" data-vault-allow>Approve write</button>
+            <button type="button" class="deck-btn is-danger" data-vault-deny>Deny</button>
           </div>
-          <p class="deck-readout" data-vault-readout>PostgreSQL, MySQL et Supabase — modes Plan et Ask en lecture seule</p>
+          <p class="deck-readout" data-vault-readout>PostgreSQL, MySQL, and Supabase — Plan and Ask modes enforce read-only</p>
         </div>
-        <p class="act-whisper">Aussi inclus : leçons vérifiées sur banc de test et protection du profil Google Chrome</p>
+        <p class="act-whisper">Also included: test-verified lessons and Google Chrome profile protection</p>
       </div>
     </div>
   </section>
 
-  <!-- ================= ACTE 05 : VOS MODÈLES & CLAAKE RAT ================= -->
+  <!-- ================= ACT 5: MODELS & CLAAKE RAT ================= -->
   <section id="modeles" class="act" data-scene-act="models" aria-labelledby="modeles-title">
     <div class="container">
-      <h2 id="modeles-title" class="act-title" data-motion>Vos modèles, vos accès.</h2>
+      <h2 id="modeles-title" class="act-title" data-motion>Your models, your keys.</h2>
 
-      <div class="filter-bar" role="group" aria-label="Filtrer par mode" data-motion style="--stagger:1">
-        <button type="button" class="filter-btn" data-provider-filter="all" aria-pressed="true">Tous les modèles</button>
+      <div class="filter-bar" role="group" aria-label="Filter by mode" data-motion style="--stagger:1">
+        <button type="button" class="filter-btn" data-provider-filter="all" aria-pressed="true">All models</button>
         <button type="button" class="filter-btn" data-provider-filter="rlm" aria-pressed="false">RLM Prime</button>
       </div>
 
@@ -285,67 +285,67 @@
         <span class="provider-name" data-provider-name data-rlm="no">xAI</span>
       </div>
 
-      <p class="act-whisper">Vos clés API ou vos comptes. Aucun crédit revendu.</p>
+      <p class="act-whisper">Bring your own API keys or accounts. No resold credits.</p>
 
       <div class="rat-card" data-motion style="--stagger:3">
-        <h3>Claaky et Claake Rat</h3>
-        <p>Un compagnon dans l’application, et une extension Chrome / Firefox gratuite pour envoyer vos designs web à votre agent.</p>
-        <a class="btn btn-secondary" href="/claake-rat" data-magnetic>Découvrir Claake Rat</a>
+        <h3>Claaky &amp; Claake Rat</h3>
+        <p>A companion inside the app, plus a free Chrome and Firefox extension that sends web designs straight to your coding agent.</p>
+        <a class="btn btn-secondary" href="/claake-rat" data-magnetic>Explore Claake Rat</a>
       </div>
     </div>
   </section>
 
-  <!-- ================= ACTE 06 : FINALE TÉLÉCHARGEMENT ================= -->
+  <!-- ================= ACT 6: DOWNLOAD FINALE ================= -->
   <section id="telecharger" class="act act-stage" data-scene-act="finale" aria-labelledby="download-title">
     <div class="container">
       <div class="act-head">
-        <h2 id="download-title" class="hero-title" data-motion>Ouvrez votre atelier.</h2>
+        <h2 id="download-title" class="hero-title" data-motion>Open your workshop.</h2>
       </div>
 
       <div class="webgl-window" aria-hidden="true"></div>
 
       <div class="act-foot" data-motion style="--stagger:1">
         <div class="act-cta">
-          <a class="btn btn-primary btn-xl" href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg" data-os-cta data-magnetic>Télécharger pour macOS</a>
+          <a class="btn btn-primary btn-xl" href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg" data-os-cta data-magnetic>Download for macOS</a>
         </div>
 
         <div class="os-links">
           <a data-os-link="macos" href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg">macOS (.dmg)</a>
           <a data-os-link="windows" href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_x64-setup.exe">Windows (.exe)</a>
           <a data-os-link="linux" href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_amd64.AppImage">Linux (.AppImage)</a>
-          <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest">Releases GitHub</a>
+          <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest">GitHub Releases</a>
         </div>
 
-        <p class="act-whisper">Édition 0.6.7. Sur macOS, les binaires non notarisés peuvent demander une autorisation d’ouverture.</p>
+        <p class="act-whisper">Release 0.6.7. On macOS, non-notarized binaries may prompt you to allow opening.</p>
       </div>
     </div>
   </section>
 
-  <!-- ================= FAQ COMPACTE ================= -->
+  <!-- ================= COMPACT FAQ ================= -->
   <section id="faq" class="act" data-scene-act="models" aria-labelledby="faq-title">
     <div class="container">
-      <h2 id="faq-title" class="act-title" data-motion>Questions utiles.</h2>
+      <h2 id="faq-title" class="act-title" data-motion>Useful answers.</h2>
 
       <div class="faq-wrap" data-motion style="--stagger:1">
         <details class="faq-item">
-          <summary>Qu’est-ce qui est gratuit dans Claake Code ?</summary>
-          <div class="faq-body">Le logiciel est gratuit et sous licence MIT. Les frais, quotas et conditions de vos fournisseurs de modèles s’appliquent selon vos propres accès.</div>
+          <summary>What is free in Claake Code?</summary>
+          <div class="faq-body">The app is free and distributed under the MIT license. Your model providers’ own fees, quotas, and terms apply through your own API keys or accounts.</div>
         </details>
         <details class="faq-item">
-          <summary>Les modèles fonctionnent-ils hors ligne ?</summary>
-          <div class="faq-body">Les requêtes et le contexte utile partent vers vos fournisseurs configurés. Le terminal et les serveurs MCP peuvent aussi accéder au réseau.</div>
+          <summary>Do the models work offline?</summary>
+          <div class="faq-body">Prompts and relevant code context are sent to the providers you configure. The integrated terminal and MCP servers can also access the network.</div>
         </details>
         <details class="faq-item">
-          <summary>RLM Prime fonctionne-t-il sous Windows ?</summary>
-          <div class="faq-body">Oui, depuis la 0.4.1. L’outil <code>bash()</code> de Prime demande Git for Windows. Fournisseurs pris en charge : Anthropic, OpenAI, OpenRouter, Mistral et Gemini avec clé API.</div>
+          <summary>Does RLM Prime work on Windows?</summary>
+          <div class="faq-body">Yes, since release 0.4.1. Prime’s <code>bash()</code> tool requires Git for Windows. Supported providers: Anthropic, OpenAI, OpenRouter, Mistral, and Gemini via API key.</div>
         </details>
         <details class="faq-item">
-          <summary>L’agent peut-il travailler sans surveillance ?</summary>
-          <div class="faq-body">Il peut enchaîner des étapes sans garantir le résultat. Gardez les approbations actives et relisez ses diffs. Un worktree Git n’est pas un bac à sable de sécurité.</div>
+          <summary>Can the agent run unattended?</summary>
+          <div class="faq-body">It can chain steps without guaranteeing the outcome. Keep approvals enabled and review its diffs. A Git worktree isolates files, not security permissions.</div>
         </details>
         <details class="faq-item">
-          <summary>Comment mes bases de données sont-elles protégées ?</summary>
-          <div class="faq-body">Les lectures PostgreSQL et MySQL tournent en transaction <code>READ ONLY</code> annulée. Chaque écriture demande votre accord, et les modes Plan et Ask bloquent les écritures.</div>
+          <summary>How are my databases protected?</summary>
+          <div class="faq-body">PostgreSQL and MySQL reads run inside a rolled-back <code>READ ONLY</code> transaction. Every write requires explicit approval, and Plan and Ask modes block writes altogether.</div>
         </details>
       </div>
     </div>
@@ -359,25 +359,25 @@
       <span>claake <span class="brand-accent">code</span></span>
     </a>
 
-    <nav class="footer-links" aria-label="Liens du site">
+    <nav class="footer-links" aria-label="Site links">
       <a href="/claake-rat">Claake Rat</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode">GitHub</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases">Releases</a>
       <a href="/llms.txt">llms.txt</a>
-      <a href="/mentions-legales">Mentions légales</a>
-      <a href="/confidentialite">Confidentialité</a>
+      <a href="/mentions-legales">Legal notice</a>
+      <a href="/confidentialite">Privacy</a>
     </nav>
 
-    <p class="footer-meta">Licence MIT, dérivé de Sinew, sans cookie et sans télémétrie, édition 0.6.7</p>
+    <p class="footer-meta">MIT license, forked from Sinew, zero cookies and zero telemetry, release 0.6.7</p>
   </div>
 </footer>
 
-<dialog id="command-palette" class="cmd-dialog" aria-label="Palette de commandes">
+<dialog id="command-palette" class="cmd-dialog" aria-label="Command palette">
   <div class="cmd-head">
-    <input type="search" class="cmd-input" data-cmd-input placeholder="Rechercher une action ou une section..." autocomplete="off">
+    <input type="search" class="cmd-input" data-cmd-input placeholder="Search an action or section..." autocomplete="off">
     <kbd class="cmd-esc">ESC</kbd>
   </div>
-  <ul class="cmd-list" data-cmd-list role="listbox" aria-label="Commandes"></ul>
+  <ul class="cmd-list" data-cmd-list role="listbox" aria-label="Commands"></ul>
 </dialog>
 </body>
 </html>

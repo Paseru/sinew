@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="fr" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claake Rat — Montrez un design web à votre agent de code</title>
-<meta name="description" content="Claake Rat est une extension gratuite pour Chrome et Firefox qui transforme un composant ou une page web en fiche autonome pour votre agent de code.">
+<title>Claake Rat — Show a web design to your coding agent</title>
+<meta name="description" content="Claake Rat is a free Chrome and Firefox extension that turns any web component or page into a self-contained design bundle for your coding agent.">
 <meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://claakecode-web.vercel.app/claake-rat">
 <link rel="icon" href="/assets/favicon-64.png">
@@ -17,47 +17,47 @@
 <script type="speculationrules">{"prerender":[{"where":{"href_matches":["/","/mentions-legales","/confidentialite"]},"eagerness":"moderate"}]}</script>
 </head>
 <body data-webgl-mode="rat">
-<a class="skip-link" href="#contenu">Aller au contenu principal</a>
+<a class="skip-link" href="#contenu">Skip to main content</a>
 <canvas class="webgl-world" data-webgl-world aria-hidden="true"></canvas>
 <div class="scroll-progress" data-scroll-progress aria-hidden="true"></div>
 
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href="/" aria-label="Claake Code, retour à l’accueil">
+    <a class="brand" href="/" aria-label="Claake Code, back home">
       <img src="/assets/claakecode-icon.webp" width="26" height="26" alt="">
       <span>claake <span class="brand-accent">code</span></span>
     </a>
 
-    <nav class="header-nav" data-header-nav aria-label="Navigation principale">
-      <a href="/#atelier">Atelier</a>
+    <nav class="header-nav" data-header-nav aria-label="Main navigation">
+      <a href="/#atelier">Workshop</a>
       <a href="/#rlm">RLM Prime</a>
-      <a href="/#version">Verrou</a>
-      <a href="/#modeles">Modèles</a>
+      <a href="/#version">SQL Guard</a>
+      <a href="/#modeles">Models</a>
       <a href="/claake-rat" aria-current="page">Claake Rat</a>
       <span class="nav-indicator" aria-hidden="true"></span>
     </nav>
 
     <div class="header-actions">
-      <button type="button" class="cmd-btn" data-cmd-open aria-label="Ouvrir la palette de commandes">
+      <button type="button" class="cmd-btn" data-cmd-open aria-label="Open command palette">
         <kbd class="cmd-kbd">⌘K</kbd>
       </button>
-      <button type="button" class="theme-btn" data-theme-toggle aria-pressed="true" aria-label="Passer au thème sombre">
+      <button type="button" class="theme-btn" data-theme-toggle aria-pressed="true" aria-label="Switch to dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        <span class="theme-label" data-theme-label>Sombre</span>
+        <span class="theme-label" data-theme-label>Dark</span>
       </button>
-      <a class="btn btn-primary btn-sm" href="/#telecharger" data-magnetic>Télécharger</a>
-      <button type="button" class="menu-btn" data-menu-toggle aria-expanded="false" aria-controls="mobile-nav" aria-label="Ouvrir le menu">
+      <a class="btn btn-primary btn-sm" href="/#telecharger" data-magnetic>Download</a>
+      <button type="button" class="menu-btn" data-menu-toggle aria-expanded="false" aria-controls="mobile-nav" aria-label="Open menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
     </div>
   </div>
 
-  <nav id="mobile-nav" class="mobile-drawer" data-mobile-drawer aria-label="Menu mobile">
-    <a href="/">Accueil Claake Code</a>
-    <a href="/#atelier">Atelier</a>
+  <nav id="mobile-nav" class="mobile-drawer" data-mobile-drawer aria-label="Mobile menu">
+    <a href="/">Claake Code Home</a>
+    <a href="/#atelier">Workshop</a>
     <a href="/#rlm">RLM Prime</a>
-    <a href="/#telecharger">Télécharger</a>
+    <a href="/#telecharger">Download</a>
   </nav>
 </header>
 
@@ -65,12 +65,12 @@
   <section class="act act-stage" aria-labelledby="rat-title">
     <div class="container">
       <div class="act-head">
-        <a class="back-link" href="/">← Retour à Claake Code</a>
+        <a class="back-link" href="/">← Back to Claake Code</a>
         <h1 id="rat-title" class="hero-title">
-          <span class="line-mask"><span class="line-inner" style="--d:0">Montrez un design</span></span>
-          <span class="line-mask"><span class="line-inner" style="--d:1">à votre agent.</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:0">Show any design</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:1">to your agent.</span></span>
         </h1>
-        <p class="act-sub hero-stagger" style="--d:2">Extension Chrome et Firefox gratuite. Structure, styles, captures et SVG en un bundle local.</p>
+        <p class="act-sub hero-stagger" style="--d:2">Free Chrome and Firefox extension. Structure, styles, screenshots, and SVGs in one local bundle.</p>
       </div>
 
       <div class="webgl-window" aria-hidden="true"></div>
@@ -78,31 +78,31 @@
       <div class="act-foot hero-stagger" style="--d:3">
         <div class="store-list">
           <div class="store-row">
-            <div><strong>Chrome Web Store</strong><small>Chrome, Brave, Arc et Edge</small></div>
-            <span class="store-status">Publication en cours</span>
+            <div><strong>Chrome Web Store</strong><small>Chrome, Brave, Arc, and Edge</small></div>
+            <span class="store-status">Submission in progress</span>
           </div>
           <div class="store-row">
             <div><strong>Firefox Add-ons</strong><small>Mozilla Firefox</small></div>
-            <span class="store-status">Publication en cours</span>
+            <span class="store-status">Submission in progress</span>
           </div>
         </div>
 
         <div class="rat-grid-center">
-          <aside class="fiche-box" aria-label="Structure d’un bundle Claake Rat">
-            <div class="fiche-tabs" role="tablist" aria-label="Fichiers du bundle" data-fiche-tabs>
+          <aside class="fiche-box" aria-label="Claake Rat bundle structure">
+            <div class="fiche-tabs" role="tablist" aria-label="Bundle files" data-fiche-tabs>
               <button type="button" class="fiche-tab" role="tab" id="ftab-resume" aria-selected="true" aria-controls="fpanel-resume" tabindex="0">resume.md</button>
               <button type="button" class="fiche-tab" role="tab" id="ftab-fiche" aria-selected="false" aria-controls="fpanel-fiche" tabindex="-1">fiche.md</button>
               <button type="button" class="fiche-tab" role="tab" id="ftab-json" aria-selected="false" aria-controls="fpanel-json" tabindex="-1">fiche.json</button>
-              <button type="button" class="fiche-tab" role="tab" id="ftab-assets" aria-selected="false" aria-controls="fpanel-assets" tabindex="-1">images/ et svg/</button>
+              <button type="button" class="fiche-tab" role="tab" id="ftab-assets" aria-selected="false" aria-controls="fpanel-assets" tabindex="-1">images/ &amp; svg/</button>
               <span class="tab-indicator" aria-hidden="true"></span>
             </div>
 
-            <div class="fiche-content" role="tabpanel" id="fpanel-resume" aria-labelledby="ftab-resume"># resume.md (niveau 1)
+            <div class="fiche-content" role="tabpanel" id="fpanel-resume" aria-labelledby="ftab-resume"># resume.md (level 1)
 
-Résumé d’environ 1 000 tokens à lire en premier par l’agent :
-hiérarchie, mesures, couleurs, polices et liens vers details/.</div>
+Compact ~1,000-token summary read first by your agent:
+hierarchy, measurements, colors, fonts, and links to details/.</div>
 
-            <div class="fiche-content" role="tabpanel" id="fpanel-fiche" aria-labelledby="ftab-fiche" hidden># fiche.md et details/*.md
+            <div class="fiche-content" role="tabpanel" id="fpanel-fiche" aria-labelledby="ftab-fiche" hidden># fiche.md and details/*.md
 
 - details/structure.md
 - details/styles.md
@@ -112,14 +112,14 @@ hiérarchie, mesures, couleurs, polices et liens vers details/.</div>
             <div class="fiche-content" role="tabpanel" id="fpanel-json" aria-labelledby="ftab-json" hidden>{
   "schemaVersion": 1,
   "kind": "component",
-  "title": "Composant analysé",
+  "title": "Analyzed component",
   "viewport": { "width": 1440, "height": 900, "dpr": 2 }
 }</div>
 
             <div class="fiche-content" role="tabpanel" id="fpanel-assets" aria-labelledby="ftab-assets" hidden>images/capture.png
 svg/*.svg
 
-Utilisable sur disque, en archive ZIP, dans Claake Code ou via MCP.</div>
+Usable on disk, as a ZIP archive, inside Claake Code, or via MCP.</div>
           </aside>
         </div>
       </div>
@@ -128,28 +128,28 @@ Utilisable sur disque, en archive ZIP, dans Claake Code ou via MCP.</div>
 
   <section class="act" aria-labelledby="rat-demo-title">
     <div class="container">
-      <h2 id="rat-demo-title" class="act-title" data-motion>Survolez pour inspecter.</h2>
-      <p class="act-sub" data-motion style="--stagger:1">Analyse locale dans le navigateur, sans lecture des champs de formulaire.</p>
+      <h2 id="rat-demo-title" class="act-title" data-motion>Hover to inspect.</h2>
+      <p class="act-sub" data-motion style="--stagger:1">Runs locally inside your browser, without reading form input values.</p>
 
       <div class="caliper-panel" data-motion style="--stagger:2">
         <div class="caliper-stage">
           <button type="button" class="caliper-box is-inspected" data-rat-target="header">
             <strong>header.site-header</strong>
-            <span>Grille centrée et verre dépoli</span>
+            <span>Centered grid &amp; frosted glass</span>
           </button>
           <button type="button" class="caliper-box" data-rat-target="title">
             <strong>h1.hero-title</strong>
-            <span>Typographie Hanken Grotesk</span>
+            <span>Hanken Grotesk display type</span>
           </button>
           <button type="button" class="caliper-box" data-rat-target="action">
             <strong>a.btn-primary</strong>
-            <span>Vert Claaky et capture</span>
+            <span>Claaky green &amp; capture</span>
           </button>
         </div>
-        <pre class="caliper-readout" data-rat-readout>Élément : header.site-header
-Disposition : grille centrée à 3 colonnes
-Surface : verre dépoli #ffffff, filet fin
-Sortie : resume.md + details/structure.md</pre>
+        <pre class="caliper-readout" data-rat-readout>Element: header.site-header
+Layout: 3-column centered grid
+Surface: frosted #ffffff, 1px hairline
+Output: resume.md + details/structure.md</pre>
       </div>
     </div>
   </section>
@@ -162,23 +162,23 @@ Sortie : resume.md + details/structure.md</pre>
       <span>claake <span class="brand-accent">code</span></span>
     </a>
 
-    <nav class="footer-links" aria-label="Liens du site">
+    <nav class="footer-links" aria-label="Site links">
       <a href="/">Claake Code</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode">GitHub</a>
-      <a href="/mentions-legales">Mentions légales</a>
-      <a href="/confidentialite">Confidentialité</a>
+      <a href="/mentions-legales">Legal notice</a>
+      <a href="/confidentialite">Privacy</a>
     </nav>
 
-    <p class="footer-meta">Claake Rat, analyse locale dans Chrome et Firefox, aucun compte requis</p>
+    <p class="footer-meta">Claake Rat, local analysis in Chrome and Firefox, no account required</p>
   </div>
 </footer>
 
-<dialog id="command-palette" class="cmd-dialog" aria-label="Palette de commandes">
+<dialog id="command-palette" class="cmd-dialog" aria-label="Command palette">
   <div class="cmd-head">
-    <input type="search" class="cmd-input" data-cmd-input placeholder="Rechercher une action ou une section..." autocomplete="off">
+    <input type="search" class="cmd-input" data-cmd-input placeholder="Search an action or section..." autocomplete="off">
     <kbd class="cmd-esc">ESC</kbd>
   </div>
-  <ul class="cmd-list" data-cmd-list role="listbox" aria-label="Commandes"></ul>
+  <ul class="cmd-list" data-cmd-list role="listbox" aria-label="Commands"></ul>
 </dialog>
 </body>
 </html>
