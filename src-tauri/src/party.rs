@@ -246,8 +246,7 @@ impl PartyRuntime {
                 let safe = m
                     .body
                     .replace("</party_messages", "<\\/party_messages")
-                    .replace('\r', " ")
-                    .replace('\n', " ");
+                    .replace(['\r', '\n'], " ");
                 format!("- [{}] @{}: {}", m.kind.label(), m.sender_login, safe)
             })
             .collect();

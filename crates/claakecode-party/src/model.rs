@@ -101,18 +101,13 @@ pub enum MessageOrigin {
     AgentAuto,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PresenceStatus {
+    #[default]
     Online,
     Afk,
     Offline,
-}
-
-impl Default for PresenceStatus {
-    fn default() -> Self {
-        Self::Online
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

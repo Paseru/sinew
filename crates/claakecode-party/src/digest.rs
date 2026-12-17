@@ -11,8 +11,7 @@ fn sanitize_untrusted_text(raw: &str) -> String {
         .replace("<party_context", "<\\party_context")
         .replace("</peer_party_message", "<\\/peer_party_message")
         .replace("<peer_party_message", "<\\peer_party_message")
-        .replace('\r', " ")
-        .replace('\n', " ")
+        .replace(['\r', '\n'], " ")
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
