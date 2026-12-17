@@ -80,4 +80,3 @@ Les tests unitaires sont rédigés **avant** l'implémentation, puis exécutés 
    - Les pastilles (« dots » d'initiales/avatars) sous chaque bulle n'affichent que les *autres* membres ayant réellement vu le message.
 4. **Claake Mobile (PWA)** :
    - Onglet **Party** ajouté dans `remote/app/` (à côté de Conversations, Vocal, Remote), connecté au même `PartyHub` WebSocket, avec liste d'amis, invitations, chat commun, pastilles `online`/`afk` et accusés de lecture stricts.
-
