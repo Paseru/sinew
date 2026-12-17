@@ -38,6 +38,7 @@ import { ModelStatsSection } from "./ModelStatsSection";
 import { UsageSection } from "./UsageSection";
 import { RemotePanel } from "./RemotePanel";
 import { FactorySection } from "./FactorySection";
+import { PartySection } from "./PartySection";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import {
   EMPTY_PROD_SETTINGS,
@@ -148,6 +149,7 @@ type Section =
   | "modelStats"
   | "usage"
   | "factory"
+  | "party"
   | "remote"
   | "claaky"
   | "voice";
@@ -2218,6 +2220,21 @@ export function SettingsPane({ workspacePath }: Props) {
         <button
           type="button"
           className="settings-pane__nav-item"
+          data-active={section === "party" ? "true" : "false"}
+          onClick={() => setSection("party")}
+        >
+          <Icon
+            icon="solar:users-group-rounded-linear"
+            width={15}
+            height={15}
+            className="settings-pane__nav-icon"
+          />
+          <span className="settings-pane__nav-label">Party</span>
+          <span className="settings-pane__nav-count" />
+        </button>
+        <button
+          type="button"
+          className="settings-pane__nav-item"
           data-active={section === "remote" ? "true" : "false"}
           onClick={() => setSection("remote")}
         >
@@ -2489,6 +2506,8 @@ export function SettingsPane({ workspacePath }: Props) {
           <UsageSection />
         ) : section === "factory" ? (
           <FactorySection workspacePath={workspacePath} />
+        ) : section === "party" ? (
+          <PartySection workspacePath={workspacePath} />
 ) : section === "remote" ? (
           <RemotePanel />
         ) : section === "account" ? (

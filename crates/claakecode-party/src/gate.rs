@@ -166,6 +166,7 @@ pub(crate) fn gate_and_post(
         claimed_files,
         origin: draft.origin,
         created_at_ms: now_ms,
+        seen_by: Vec::new(),
     };
     session.messages.push(msg.clone());
     Ok((msg, wake))

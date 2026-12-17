@@ -6,8 +6,8 @@ use claakecode_core::{ChatMessage, Provider, ServiceTier};
 
 use crate::{
     BashTool, CreateImageTool, DatabaseTool, EditFileTool, GlobTool, GoalWorkflowState, GrepTool,
-    McpToolRegistry, PythonTool, QuestionTool, ReadTool, SkillTool, SubAgentTool, TeamTool,
-    ToDoListTool, TodoListState, ToolSettings, WebFetchTool, WebSearchTool, WriteFileTool,
+    McpToolRegistry, PartyTool, PythonTool, QuestionTool, ReadTool, SkillTool, SubAgentTool,
+    TeamTool, ToDoListTool, TodoListState, ToolSettings, WebFetchTool, WebSearchTool, WriteFileTool,
 };
 
 use super::{
@@ -63,6 +63,7 @@ pub struct TurnContext {
     pub mcp: Arc<McpToolRegistry>,
     pub subagents: Option<Arc<SubAgentTool>>,
     pub teams: Option<Arc<TeamTool>>,
+    pub party: Option<Arc<PartyTool>>,
     pub tool_settings: ToolSettings,
     pub event_scope: Option<AgentEventScope>,
     pub max_tool_rounds: usize,

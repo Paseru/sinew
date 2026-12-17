@@ -261,6 +261,7 @@ pub async fn run_task(
         mcp: Arc::new(McpToolRegistry::new(Default::default())),
         subagents: None,
         teams: None,
+        party: None,
         tool_settings: Default::default(),
         event_scope: None,
         max_tool_rounds: task.max_tool_rounds,

@@ -2,10 +2,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{
-    digest::build_digest,
+    digest::{build_action_prompt, build_digest},
     gate::gate_and_post,
     repo::{member_branch_name, sanitize_slug},
-    MAX_PARTY_MEMBERS,
+    AFK_IDLE_MS, MAX_PARTY_MEMBERS,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -101,6 +101,27 @@ pub enum MessageOrigin {
     AgentAuto,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresenceStatus {
+    Online,
+    Afk,
+    Offline,
+}
+
+impl Default for PresenceStatus {
+    fn default() -> Self {
+        Self::Online
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadReceipt {
+    pub login: String,
+    pub seen_at_ms: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartyMember {
@@ -109,6 +130,12 @@ pub struct PartyMember {
     pub harness: HarnessKind,
     pub is_host: bool,
     pub joined_at_ms: i64,
+    #[serde(default)]
+    pub presence: PresenceStatus,
+    #[serde(default)]
+    pub last_activity_ms: i64,
+    #[serde(default)]
+    pub chat_visible: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +156,8 @@ pub struct PartyMessage {
     pub claimed_files: Vec<String>,
     pub origin: MessageOrigin,
     pub created_at_ms: i64,
+    #[serde(default)]
+    pub seen_by: Vec<ReadReceipt>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +232,9 @@ impl PartySession {
                 harness,
                 is_host: true,
                 joined_at_ms: now_ms,
+                presence: PresenceStatus::Online,
+                last_activity_ms: now_ms,
+                chat_visible: true,
             }],
             claims: Vec::new(),
             messages: Vec::new(),
@@ -230,6 +262,9 @@ impl PartySession {
             harness,
             is_host: false,
             joined_at_ms: now_ms,
+            presence: PresenceStatus::Online,
+            last_activity_ms: now_ms,
+            chat_visible: false,
         };
         self.members.push(member.clone());
         Ok(member)
@@ -271,5 +306,81 @@ impl PartySession {
 
     pub fn build_context_digest(&self, viewer_login: &str, now_ms: i64) -> Option<String> {
         build_digest(self, viewer_login, now_ms)
+    }
+
+    /// Builds a bounded, untrusted-wrapped action prompt so the viewer's local agent
+    /// can act on a specific Party chat message on its own local branch.
+    pub fn build_agent_action_prompt(
+        &self,
+        viewer_login: &str,
+        message_id: &str,
+        now_ms: i64,
+    ) -> Option<String> {
+        build_action_prompt(self, viewer_login, message_id, now_ms)
+    }
+
+    /// Computes live presence, automatically downgrading Online -> Afk after AFK_IDLE_MS without activity.
+    pub fn effective_presence(&self, login: &str, now_ms: i64) -> Option<PresenceStatus> {
+        let clean = normalize_login(login).ok()?;
+        let member = self.members.iter().find(|m| m.login == clean)?;
+        match member.presence {
+            PresenceStatus::Offline => Some(PresenceStatus::Offline),
+            PresenceStatus::Afk => Some(PresenceStatus::Afk),
+            PresenceStatus::Online => {
+                if now_ms.saturating_sub(member.last_activity_ms) > AFK_IDLE_MS {
+                    Some(PresenceStatus::Afk)
+                } else {
+                    Some(PresenceStatus::Online)
+                }
+            }
+        }
+    }
+
+    pub fn update_presence(
+        &mut self,
+        login: &str,
+        status: PresenceStatus,
+        chat_visible: bool,
+        now_ms: i64,
+    ) -> Result<(), PartyError> {
+        let clean = normalize_login(login)?;
+        let Some(member) = self.members.iter_mut().find(|m| m.login == clean) else {
+            return Err(PartyError::MemberNotFound(clean));
+        };
+        member.presence = status;
+        member.chat_visible = chat_visible && status == PresenceStatus::Online;
+        if status == PresenceStatus::Online {
+            member.last_activity_ms = now_ms;
+        }
+        Ok(())
+    }
+
+    /// Records a read receipt ONLY when the reader is not the author, has the shared chat
+    /// actively visible on screen, and is Online (never AFK or Offline).
+    pub fn mark_seen(
+        &mut self,
+        reader_login: &str,
+        message_id: &str,
+        chat_visible: bool,
+        now_ms: i64,
+    ) -> Result<bool, PartyError> {
+        let clean = normalize_login(reader_login)?;
+        let Some(effective) = self.effective_presence(&clean, now_ms) else {
+            return Err(PartyError::MemberNotFound(clean));
+        };
+        if !chat_visible || effective != PresenceStatus::Online {
+            return Ok(false);
+        }
+        let Some(msg) = self.messages.iter_mut().find(|m| m.id == message_id) else {
+            return Ok(false);
+        };
+        if msg.sender_login == clean || msg.seen_by.iter().any(|r| r.login == clean) {
+            return Ok(false);
+        }
+        msg.seen_by.push(ReadReceipt {
+            login: clean,
+            seen_at_ms: now_ms,
+        });
+        Ok(true)
     }
 }

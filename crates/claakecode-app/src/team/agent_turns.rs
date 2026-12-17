@@ -174,6 +174,7 @@ impl TeamTool {
             mcp: Arc::new(McpToolRegistry::new(self.mcp_settings.clone())),
             subagents: None,
             teams: Some(team_tool),
+            party: None,
             tool_settings: self.tool_settings.clone(),
             event_scope: Some(AgentEventScope {
                 id: tool_call_id.to_string(),

@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod model_catalog;
 pub mod model_stats;
 pub mod model_turns;
+pub mod party_tool;
 #[cfg(windows)]
 mod powershell;
 pub mod prod;
@@ -77,6 +78,7 @@ pub use mcp::{
 };
 #[cfg(windows)]
 pub use powershell::{ensure_powershell_7_executable, find_powershell_7_executable};
+pub use party_tool::{PartyPostReceipt, PartyTool, PartyToolBridge, PARTY_COMMUNICATION_RULE};
 pub use prod::{
     normalize_prod_provider_id, prod_token_env_var, prod_token_preview, redact_prod_secret_text,
     validate_prod_provider_id, validate_prod_token, ProdProviderCachedStatus,

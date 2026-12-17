@@ -8,6 +8,7 @@ import type {
   PartyHarness,
   PartyMessageKind,
   PartyMessageOrigin,
+  PartyPresenceStatus,
   PartyPublishMode,
   PartyStateView,
 } from "./party";
@@ -647,6 +648,32 @@ export const api = {
   },
   partyCreateWorktree(workspacePath: string) {
     return invoke<PartyStateView>("party_create_worktree", { workspacePath });
+  },
+  partyUpdatePresence(
+    workspacePath: string,
+    status: PartyPresenceStatus,
+    chatVisible: boolean,
+    loginOverride?: string | null,
+  ) {
+    return invoke<PartyStateView>("party_update_presence", {
+      workspacePath,
+      status,
+      chatVisible,
+      loginOverride: loginOverride ?? null,
+    });
+  },
+  partyMarkSeen(
+    workspacePath: string,
+    messageId: string,
+    chatVisible: boolean,
+    readerLogin?: string | null,
+  ) {
+    return invoke<PartyStateView>("party_mark_seen", {
+      workspacePath,
+      messageId,
+      chatVisible,
+      readerLogin: readerLogin ?? null,
+    });
   },
   partyListFriends() {
     return invoke<PartyFriend[]>("party_list_friends");

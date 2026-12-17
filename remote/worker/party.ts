@@ -1,19 +1,27 @@
 /// <reference types="@cloudflare/workers-types" />
-// Friends roster, Party invitations, and PartyHub Durable Object (max 4 members, E2EE opaque frames).
+// Friends roster, Party invitations, and PartyHub Durable Object
+// (max 4 members, E2EE opaque frames, live WebSocket presence/AFK, strict seen receipts, sleep replay).
 import { DurableObject } from "cloudflare:workers";
-import { requireAccount } from "./accounts";
-import { ApiError, body, newId, now, ok, type AskEnv } from "./ask";
+import { bearerAccount } from "./accounts";
+import { ApiError, body, currentUser, newId, now, ok, type AskEnv } from "./ask";
 import {
+  appendCipherBuffer,
   canJoinRoom,
   canRequestFriend,
   isValidRepoFingerprint,
   removeMemberAndElectHost,
+  replaySince,
   validateEncryptedRelayFrame,
+  validatePresenceFrame,
+  validateSeenFrame,
+  type BufferedCipher,
   type FriendshipStatus,
   type PartyRoomState,
+  type PresenceStatus,
 } from "./party-logic";
 
 const INVITE_TTL_MS = 5 * 60_000;
+const MAX_BUFFER_FRAMES = 100;
 
 type FriendRow = {
   id: string;
@@ -33,6 +41,14 @@ type InviteRow = {
   expires_at: number;
 };
 
+async function requirePartyUser(env: AskEnv, request: Request): Promise<{ id: string; login: string }> {
+  const desktop = await bearerAccount(env, request);
+  if (desktop) return { id: desktop.id, login: desktop.login };
+  const mobile = await currentUser(env, request);
+  if (mobile) return { id: mobile.id, login: mobile.login };
+  throw new ApiError(401, "unauthenticated", "Connecte-toi avec GitHub.");
+}
+
 async function findFriendshipBetween(env: AskEnv, a: string, b: string) {
   return await env.DB.prepare(
     `SELECT id, requester_id, addressee_id, status FROM friendships
@@ -43,17 +59,31 @@ async function findFriendshipBetween(env: AskEnv, a: string, b: string) {
     .first<{ id: string; requester_id: string; addressee_id: string; status: FriendshipStatus }>();
 }
 
-/** Routes under /v1/friends/* and /v1/party/* (desktop Bearer token). */
+/** Routes under /v1/friends/* and /v1/party/* (desktop Bearer token OR Claake Mobile cookie). */
 export async function handleParty(
   request: Request,
   env: AskEnv,
-  _url: URL,
+  url: URL,
   parts: string[],
 ): Promise<Response | null> {
   const [resource, id, sub] = parts;
   if (resource !== "friends" && resource !== "party") return null;
 
-  const user = await requireAccount(env, request);
+  const user = await requirePartyUser(env, request);
+
+  if (resource === "party" && id === "ws" && request.method === "GET") {
+    if (!env.PARTY_HUB) throw new ApiError(503, "party_unavailable", "PartyHub non configuré.");
+    const partyId = url.searchParams.get("partyId")?.trim() ?? "";
+    const fp = url.searchParams.get("fp")?.trim() ?? "";
+    if (!partyId || !isValidRepoFingerprint(fp)) {
+      throw new ApiError(400, "invalid_field", "partyId ou empreinte de dépôt invalide.");
+    }
+    const stub = env.PARTY_HUB.get(env.PARTY_HUB.idFromName(partyId));
+    const fwdUrl = new URL(request.url);
+    fwdUrl.searchParams.set("userId", user.id);
+    fwdUrl.searchParams.set("login", user.login);
+    return await stub.fetch(new Request(fwdUrl.toString(), request));
+  }
 
   if (resource === "friends") {
     if (!id && request.method === "GET") {
@@ -195,13 +225,18 @@ type HubAttachment = {
   login: string;
   partyId: string;
   repoFingerprint: string;
+  presence: PresenceStatus;
+  chatVisible: boolean;
 };
 
 /**
- * Durable Object relaying opaque E2EE frames for a single Party room (max 4 members).
- * Uses WebSocket Hibernation with zero-wake ping/pong keepalive.
+ * Durable Object relaying opaque E2EE frames, presence/AFK, and strict seen receipts
+ * for a single Party room (max 4 members). Uses WebSocket Hibernation with zero-wake ping/pong.
  */
 export class PartyHub extends DurableObject<AskEnv> {
+  private seq = 0;
+  private cipherBuffer: BufferedCipher[] = [];
+
   constructor(ctx: DurableObjectState, env: AskEnv) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
@@ -216,6 +251,19 @@ export class PartyHub extends DurableObject<AskEnv> {
         return { userId: att.userId, login: att.login, isHost: idx === 0, joinedAtMs: idx };
       });
     return { partyId, repoFingerprint, members };
+  }
+
+  private broadcast(sender: WebSocket | null, payload: Record<string, unknown>) {
+    const encoded = JSON.stringify(payload);
+    for (const peer of this.ctx.getWebSockets()) {
+      if (peer !== sender && peer.readyState === WebSocket.READY_STATE_OPEN) {
+        try {
+          peer.send(encoded);
+        } catch {
+          // ignore closed peer
+        }
+      }
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -239,54 +287,108 @@ export class PartyHub extends DurableObject<AskEnv> {
 
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ userId, login, partyId, repoFingerprint } satisfies HubAttachment);
-    server.send(JSON.stringify({ type: "party_joined", partyId, members: [...state.members.map((m) => m.login), login] }));
+    const att: HubAttachment = {
+      userId,
+      login,
+      partyId,
+      repoFingerprint,
+      presence: "online",
+      chatVisible: false,
+    };
+    server.serializeAttachment(att);
+    server.send(
+      JSON.stringify({
+        type: "party_joined",
+        partyId,
+        latestSeq: this.seq,
+        members: [...state.members.map((m) => m.login), login],
+      }),
+    );
+    this.broadcast(server, { type: "party_presence", login, status: "online", chatVisible: false });
     return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): void {
     if (typeof message !== "string") return;
-    let parsed: unknown;
+    let parsed: Record<string, unknown>;
     try {
-      parsed = JSON.parse(message);
+      parsed = JSON.parse(message) as Record<string, unknown>;
     } catch {
       return;
     }
+
+    const senderAtt = ws.deserializeAttachment() as HubAttachment;
+    const type = parsed?.type;
+
+    if (type === "party_presence") {
+      const check = validatePresenceFrame(parsed);
+      if (!check.ok) {
+        ws.send(JSON.stringify({ type: "party_error", code: check.code }));
+        return;
+      }
+      const nextAtt: HubAttachment = {
+        ...senderAtt,
+        presence: parsed.status as PresenceStatus,
+        chatVisible: Boolean(parsed.chatVisible) && parsed.status === "online",
+      };
+      ws.serializeAttachment(nextAtt);
+      this.broadcast(ws, {
+        type: "party_presence",
+        login: nextAtt.login,
+        status: nextAtt.presence,
+        chatVisible: nextAtt.chatVisible,
+      });
+      return;
+    }
+
+    if (type === "party_seen") {
+      const check = validateSeenFrame(parsed, senderAtt.presence);
+      if (!check.ok) {
+        ws.send(JSON.stringify({ type: "party_error", code: check.code }));
+        return;
+      }
+      this.broadcast(ws, {
+        type: "party_seen",
+        messageId: parsed.messageId,
+        login: senderAtt.login,
+        seenAtMs: now(),
+      });
+      return;
+    }
+
+    if (type === "party_sync") {
+      const sinceSeq = typeof parsed.sinceSeq === "number" ? parsed.sinceSeq : 0;
+      const missed = replaySince(this.cipherBuffer, sinceSeq);
+      ws.send(JSON.stringify({ type: "party_sync_replay", frames: missed }));
+      return;
+    }
+
     const check = validateEncryptedRelayFrame(parsed);
     if (!check.ok) {
       ws.send(JSON.stringify({ type: "party_error", code: check.code }));
       return;
     }
-    const senderAtt = ws.deserializeAttachment() as HubAttachment;
-    const envelope = JSON.stringify({ ...(parsed as Record<string, unknown>), fromLogin: senderAtt.login });
-    for (const peer of this.ctx.getWebSockets()) {
-      if (peer !== ws && peer.readyState === WebSocket.READY_STATE_OPEN) {
-        try {
-          peer.send(envelope);
-        } catch {
-          // ignore closed peer
-        }
-      }
-    }
+    this.seq += 1;
+    const buffered: BufferedCipher = {
+      seq: this.seq,
+      ciphertextB64: String(parsed.ciphertextB64),
+      nonceB64: String(parsed.nonceB64),
+      keyEpoch: typeof parsed.keyEpoch === "number" ? parsed.keyEpoch : 1,
+      fromLogin: senderAtt.login,
+    };
+    this.cipherBuffer = appendCipherBuffer(this.cipherBuffer, buffered, MAX_BUFFER_FRAMES);
+    this.broadcast(ws, { ...parsed, seq: this.seq, fromLogin: senderAtt.login });
   }
 
   webSocketClose(ws: WebSocket): void {
     const att = ws.deserializeAttachment() as HubAttachment | null;
     if (!att) return;
     const updated = removeMemberAndElectHost(this.roomState(att.partyId, att.repoFingerprint), att.userId);
-    const frame = JSON.stringify({
+    this.broadcast(ws, {
       type: "party_member_left",
       login: att.login,
+      status: "offline",
       hostLogin: updated.members.find((m) => m.isHost)?.login ?? null,
     });
-    for (const peer of this.ctx.getWebSockets()) {
-      if (peer !== ws && peer.readyState === WebSocket.READY_STATE_OPEN) {
-        try {
-          peer.send(frame);
-        } catch {
-          // ignore
-        }
-      }
-    }
   }
 }

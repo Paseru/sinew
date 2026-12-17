@@ -5,8 +5,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     tool_names, BashTool, CreateImageTool, DatabaseTool, EditFileTool, GlobTool, GrepTool,
-    McpToolRegistry, PythonTool, QuestionTool, ReadFingerprint, ReadTool, SkillTool, SubAgentTool,
-    TeamTool, ToDoListTool, TodoListState, ToolRunResult, ToolSettings, WebFetchTool,
+    McpToolRegistry, PartyTool, PythonTool, QuestionTool, ReadFingerprint, ReadTool, SkillTool,
+    SubAgentTool, TeamTool, ToDoListTool, TodoListState, ToolRunResult, ToolSettings, WebFetchTool,
     WebSearchTool, WriteFileTool,
 };
 
@@ -49,6 +49,7 @@ pub(super) async fn run_tool(
     mcp: &McpToolRegistry,
     subagents: Option<&SubAgentTool>,
     teams: Option<&TeamTool>,
+    party: Option<&PartyTool>,
     tool_settings: &ToolSettings,
     read_fingerprints: &HashMap<String, ReadFingerprint>,
     todo_list: &mut TodoListState,
@@ -140,6 +141,16 @@ pub(super) async fn run_tool(
         web_fetch.run(input).await
     } else if canonical_name == tool_names::SKILL {
         skill.run(input).await
+    } else if canonical_name == tool_names::PARTY_POST || canonical_name == tool_names::PARTY_READ {
+        let Some(party) = party else {
+            return ToolRunResult::err(
+                "Aucun outil Party n'est connecté dans ce contexte. Connecte un outil permettant d'envoyer et de lire des messages dans /party.",
+                Vec::new(),
+            );
+        };
+        party
+            .run(canonical_name, input)
+            .unwrap_or_else(|| ToolRunResult::err(format!("unknown tool: {name}"), Vec::new()))
     } else if let Some(result) = database.run_metadata(canonical_name, input.clone()).await {
         result
     } else if name.starts_with("subagent_") {
@@ -212,6 +223,7 @@ fn ask_mode_tool_allowed(name: &str) -> bool {
             | crate::DATABASE_LIST_SOURCES_TOOL
             | crate::DATABASE_DESCRIBE_SCHEMA_TOOL
             | crate::DATABASE_EXECUTE_QUERY_TOOL
+            | tool_names::PARTY_READ
             | tool_names::CLEAN_CONTEXT
     )
 }

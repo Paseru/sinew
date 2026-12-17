@@ -32,6 +32,9 @@ pub const TASK_CREATE: &str = "task_create";
 pub const TASK_LIST: &str = "task_list";
 pub const TASK_UPDATE: &str = "task_update";
 
+pub const PARTY_POST: &str = "party_post";
+pub const PARTY_READ: &str = "party_read";
+
 pub fn canonical_tool_name(name: &str) -> &str {
     match name {
         "Glob" => GLOB,

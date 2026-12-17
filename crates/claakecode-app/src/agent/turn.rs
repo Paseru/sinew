@@ -79,6 +79,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         mcp,
         subagents,
         teams,
+        party,
         tool_settings,
         event_scope,
         max_tool_rounds,
@@ -172,6 +173,14 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         }
         if mode == AgentMode::Goal {
             tool_descriptors.push(update_goal_descriptor());
+        }
+        if let Some(party) = &party {
+            let descs = party.descriptors();
+            if mode == AgentMode::Ask {
+                tool_descriptors.extend(descs.into_iter().filter(|d| d.name == tool_names::PARTY_READ));
+            } else {
+                tool_descriptors.extend(descs);
+            }
         }
         if mode != AgentMode::Ask {
             tool_descriptors.extend(mcp.descriptors().await);
@@ -889,6 +898,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                         &mcp,
                         subagents.as_deref(),
                         teams.as_deref(),
+                        party.as_deref(),
                         &tool_settings,
                         &read_fingerprints,
                         &mut todo_list,
@@ -936,6 +946,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                             &mcp,
                             subagents.as_deref(),
                             teams.as_deref(),
+                            party.as_deref(),
                             &tool_settings,
                             &read_fingerprints,
                             &mut todo_list,

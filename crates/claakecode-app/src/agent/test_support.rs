@@ -125,6 +125,7 @@ pub(crate) fn test_turn_context(
         mcp: Arc::new(McpToolRegistry::new(Default::default())),
         subagents: None,
         teams: None,
+        party: None,
         tool_settings: Default::default(),
         event_scope: None,
         max_tool_rounds: 20,

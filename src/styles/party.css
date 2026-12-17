@@ -1,197 +1,862 @@
-/* Claake Party — friends roster, squad banner & shared party chat */
-.titlebar__party {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-elevated, var(--surface));
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
+/* ==================================================================
+   Claake Party — Exact Soft-UI Chat-Selection DA
+   Mirrors ConversationList (.conv-row, BlobAvatar), ChatSurfaceTabs
+   (pill segmented tabs), soft bubbles (.user-text) & floating
+   composer (.composer__box) from src/styles/soft-ui.css.
+   ================================================================== */
+
+/* ---- Top titlebar indicator dot -------------------------------- */
+.party-titlebar-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: 0 0 auto;
 }
-.titlebar__party[data-active="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+.party-titlebar-dot[data-status="afk"] {
+  background: var(--signal);
 }
+
+/* ---- Compact soft notice banner above Classic & RLM chat ------- */
 .party-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-card);
+  background: var(--bg-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-0);
   font-size: 12px;
+  flex-wrap: wrap;
 }
 .party-banner__info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-0);
+}
+.party-banner__info svg {
+  color: var(--accent);
 }
 .party-banner__actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
 }
-.party-banner__btn {
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 11px;
-  cursor: pointer;
-}
-.party-banner__btn--primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-.party-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(0, 0, 0, 0.28);
-  display: flex;
-  justify-content: flex-end;
-}
-.party-drawer {
-  width: 400px;
-  max-width: 92vw;
-  height: 100%;
-  background: var(--bg);
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  gap: 10px;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
-}
-.party-drawer__head {
-  display: flex;
+.party-banner__toggle {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-}
-.party-drawer__title {
-  font-size: 14px;
-  font-weight: 600;
-}
-.party-drawer__tabs {
-  display: flex;
-  gap: 6px;
-}
-.party-drawer__tab {
-  flex: 1;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: 11.5px;
   cursor: pointer;
 }
-.party-drawer__tab[data-active="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+
+/* ---- Shared Soft-UI Pill Buttons (exact match to composer__send) */
+.party-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  border: none;
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
   font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms var(--ease-out), color 140ms ease;
 }
-.party-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
+.party-btn:hover:not(:disabled) {
+  background: var(--bg-3);
+  color: var(--text-0);
+}
+.party-btn:disabled {
+  background: var(--bg-3);
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.party-btn--sm {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+.party-btn--primary {
+  background: var(--text-0);
+  color: var(--bg-0);
+}
+.party-btn--primary:hover:not(:disabled) {
+  background: var(--text-1);
+  color: var(--bg-0);
+}
+.party-btn--danger {
+  background: var(--diff-rem-bg);
+  color: var(--danger);
+}
+.party-btn--danger:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+/* ==================================================================
+   Central Party Surface (rendered inside EditorPane)
+   ================================================================== */
+.xblade-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
+  background: var(--bg-0);
+  color: var(--text-0);
+  font-family: var(--font-ui);
 }
-.party-row {
+
+.xblade-shell {
+  width: 100%;
+  max-width: 740px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---- Top Meta Bar (Claake Party | Centered BlobAvatar | Clock) - */
+.xblade-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px;
+}
+.xblade-topbar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-0);
+}
+.xblade-topbar__avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--bg-float);
+  box-shadow: var(--shadow-soft);
+}
+.xblade-topbar__avatar-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-float);
+  background: var(--accent);
+}
+.xblade-topbar__avatar-dot[data-status="afk"] {
+  background: var(--signal);
+}
+.xblade-topbar__clock {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Main Floating Card (same elevation & radius as Soft UI) --- */
+.xblade-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-feature);
+  overflow: hidden;
+  background: var(--bg-1);
+  box-shadow: var(--shadow-float);
+  min-height: 460px;
+  max-height: calc(100vh - 200px);
+}
+
+/* ---- Segmented Pill Tabs (exact match to .chat-surface-tabs) --- */
+.xblade-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--divider);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+.xblade-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+}
+.xblade-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms var(--ease-out), color 140ms ease, box-shadow 160ms ease;
+}
+.xblade-tab:hover:not([data-active="true"]) {
+  color: var(--text-0);
+}
+.xblade-tab[data-active="true"] {
+  background: var(--bg-float);
+  color: var(--text-0);
+  box-shadow: var(--shadow-soft);
+}
+.xblade-tab[data-active="true"] svg {
+  color: var(--accent);
+}
+.xblade-tab__count {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.xblade-tab[data-active="true"] .xblade-tab__count {
+  color: var(--text-2);
+}
+
+/* ---- Card Body (Soft list padding matching .conv-list) --------- */
+.xblade-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 14px;
+  overflow-y: auto;
+  background: var(--bg-1);
+}
+
+.xblade-section-kicker {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 6px 8px 2px;
+  letter-spacing: 0.01em;
+}
+
+.xblade-error {
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  border-radius: var(--r-med);
+  background: var(--diff-rem-bg);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---- Soft Action Rows (same geometry as .conv-row!) ------------ */
+.xblade-action {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--r-med);
+  background: transparent;
+  color: var(--text-0);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+.xblade-action:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+.xblade-action[data-primary="true"] {
+  background: var(--bg-float);
+  box-shadow: var(--shadow-soft);
+}
+.xblade-action[data-primary="true"]:hover:not(:disabled) {
+  background: var(--bg-float);
+  box-shadow: var(--shadow-float);
+}
+.xblade-action:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.xblade-action__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.xblade-action__icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.xblade-action[data-primary="true"] .xblade-action__icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.xblade-action__sub {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* ---- Soft Player & Friend Rows (exact 1-to-1 .conv-row DA!) ---- */
+.xblade-player-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--r-med);
+  background: transparent;
+  transition: background 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+.xblade-player-row:hover {
+  background: var(--bg-3);
+}
+.xblade-player-row[data-active="true"] {
+  background: var(--bg-float);
+  box-shadow: var(--shadow-soft);
+}
+.xblade-player-avatar {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.xblade-player-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg-1);
+  background: var(--accent);
+}
+.xblade-player-dot[data-status="afk"] {
+  background: var(--signal);
+}
+.xblade-player-dot[data-status="offline"] {
+  background: var(--text-muted);
+}
+.xblade-player-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.xblade-player-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.xblade-gamertag {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xblade-activity {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xblade-row-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.xblade-status-text {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.xblade-status-text[data-status="afk"] {
+  color: var(--signal);
+}
+.xblade-status-text[data-status="offline"] {
+  color: var(--text-3);
+}
+.xblade-same-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.xblade-host-star {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---- Soft Inline Input Form (matching floating composer box) --- */
+.xblade-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border-radius: var(--r-card);
+  background: var(--bg-float);
+  box-shadow: var(--shadow-soft);
+}
+.xblade-inline-form:focus-within {
+  box-shadow: var(--shadow-float), var(--shadow-focus);
+}
+.xblade-input,
+.xblade-select {
+  border: none;
+  background: transparent;
+  color: var(--text-0);
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+  padding: 5px 6px;
+}
+.xblade-input {
+  flex: 1;
+  min-width: 0;
+}
+.xblade-select {
+  background: var(--bg-2);
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+/* ---- Shared Party Chat inside Card (exact match to ChatPane) --- */
+.xblade-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-0);
+}
+.xblade-chat__feed {
+  flex: 1;
+  min-height: 220px;
+  overflow-y: auto;
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.xblade-chat__empty {
+  margin: auto;
+  text-align: center;
+  max-width: 380px;
+  padding: 18px 20px;
+  border-radius: var(--r-card);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.xblade-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.xblade-msg-row--mine {
+  justify-content: flex-end;
+}
+.xblade-bubble {
+  max-width: 82%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--bg-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-0);
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.xblade-bubble--mine {
+  border-radius: 14px 14px 4px 14px;
+  background: var(--bg-2);
+  box-shadow: none;
+}
+.xblade-bubble__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.xblade-bubble__author {
+  font-family: var(--font-display);
+  font-weight: 650;
+  color: var(--text-1);
+}
+.xblade-bubble__kind {
+  font-weight: 600;
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--bg-0);
+  color: var(--text-2);
+}
+.xblade-bubble__body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-0);
+}
+.xblade-bubble__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.xblade-bubble__file {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--text-2);
+}
+.xblade-seen-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+}
+.xblade-seen-label {
+  font-size: 10px;
+  color: var(--text-3);
+}
+.xblade-seen-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 9px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--bg-0);
+}
+
+/* ---- Floating Composer (exact 1-to-1 match to .composer__box) -- */
+.xblade-composer-wrap {
+  padding: 10px 16px 14px;
+  background: var(--bg-0);
+}
+.xblade-composer {
+  border-radius: 14px;
+  background: var(--bg-float);
+  box-shadow: var(--shadow-float);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: box-shadow 180ms var(--ease-out);
+}
+.xblade-composer:focus-within {
+  box-shadow: var(--shadow-float), var(--shadow-focus);
+}
+.xblade-textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 120px;
+  resize: none;
+  border: none;
+  background: transparent;
+  color: var(--text-0);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  line-height: 1.5;
+  padding: 2px 4px;
+}
+.xblade-composer__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- Bottom Quick-Action Pill Bar (Soft A / B / X / Y) --------- */
+.xblade-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  flex-wrap: wrap;
+}
+.xblade-footer__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.xblade-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 5px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms var(--ease-out), color 140ms ease;
+}
+.xblade-legend-btn:hover:not(:disabled) {
+  background: var(--bg-2);
+  color: var(--text-0);
+}
+.xblade-legend-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.xblade-abxy {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.xblade-abxy--a {
+  background: var(--accent);
+}
+.xblade-abxy--b {
+  background: var(--danger);
+}
+.xblade-abxy--x {
+  background: var(--blob-blue);
+}
+.xblade-abxy--y {
+  background: var(--signal);
+  color: #1c1917;
+}
+
+/* ---- iPhone-style Picture-in-Picture floating dock ------------- */
+.workbench-center {
+  position: relative;
+}
+.party-pip {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 40;
+  width: 296px;
+  max-width: calc(100% - 36px);
+  border-radius: var(--r-feature);
+  background: var(--bg-float);
+  box-shadow: var(--shadow-elevated);
+  color: var(--text-0);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+.party-pip:hover {
+  transform: translateY(-2px);
+}
+.party-pip__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.party-pip__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
   font-size: 12px;
+  font-weight: 650;
+  color: var(--text-0);
+}
+.party-pip__badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.party-pip__preview {
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.party-pip__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.party-pip__restore {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- Dedicated Settings -> Party section ----------------------- */
+.party-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.party-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+.party-settings__stat {
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: var(--bg-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.party-settings__stat-k {
+  font-size: 10.5px;
+  color: var(--text-3);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.party-settings__stat-v {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-0);
+}
+.party-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--divider);
+}
+.party-settings__row:last-child {
+  border-bottom: none;
 }
 .party-input-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+  align-items: center;
+}
+.party-input,
+.party-select {
+  padding: 6px 10px;
+  border-radius: var(--r-med);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-float);
+  color: var(--text-0);
+  font-size: 12px;
+  font-family: var(--font-ui);
 }
 .party-input {
   flex: 1;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12px;
+  min-width: 0;
 }
-.party-chat-feed {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.party-msg {
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.party-msg__meta {
+.party-member-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  opacity: 0.72;
-}
-.party-msg__kind {
-  text-transform: uppercase;
-  font-weight: 600;
-  font-size: 10px;
-}
-.party-composer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.party-composer textarea {
-  width: 100%;
-  min-height: 64px;
-  resize: vertical;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12px;
-  font-family: inherit;
-}
-.party-error {
-  color: #c93b3b;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--r-med);
+  background: var(--bg-2);
   font-size: 12px;
 }
 .party-pill {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--text-2);
 }
 .party-pill--same {
-  border-color: #2f9e44;
-  color: #2f9e44;
+  background: var(--accent-soft);
+  color: var(--accent);
 }

@@ -85,6 +85,12 @@ type Props = {
   ticketsView?: ReactNode;
   onTicketsActivate?: () => void;
   onTicketsClose?: () => void;
+  partyOpen?: boolean;
+  partyActive?: boolean;
+  partyTabLabel?: string;
+  partyView?: ReactNode;
+  onPartyActivate?: () => void;
+  onPartyClose?: () => void;
   revealTarget?: EditorRevealTarget | null;
   onSettingsActivate?: () => void;
   onSettingsClose?: () => void;
@@ -107,6 +113,12 @@ export function EditorPane({
   ticketsView,
   onTicketsActivate,
   onTicketsClose,
+  partyOpen = false,
+  partyActive = false,
+  partyTabLabel = "Party",
+  partyView,
+  onPartyActivate,
+  onPartyClose,
   revealTarget,
   onSettingsActivate,
   onSettingsClose,
@@ -407,6 +419,29 @@ export function EditorPane({
             </button>
           </div>
         )}
+        {partyOpen && (
+          <div
+            className="tab"
+            data-active={partyActive ? "true" : "false"}
+            onClick={onPartyActivate}
+            title={partyTabLabel}
+          >
+            <span className="tab__icon">
+              <Icon icon="solar:users-group-rounded-bold-duotone" width={14} height={14} />
+            </span>
+            <span className="tab__name">{partyTabLabel}</span>
+            <button
+              className="tab__close"
+              onClick={(event) => {
+                event.stopPropagation();
+                onPartyClose?.();
+              }}
+              title="Mettre la Party de côté"
+            >
+              <Icon icon="solar:close-circle-linear" width={13} height={13} />
+            </button>
+          </div>
+        )}
         <div className="tabs__spacer" />
         {activeIsMarkdown && (
           <button
@@ -451,7 +486,15 @@ export function EditorPane({
             {ticketsView}
           </div>
         )}
-        {!settingsActive && !ticketsActive &&
+        {partyOpen && (
+          <div
+            className="editor-settings-layer"
+            data-active={partyActive ? "true" : "false"}
+          >
+            {partyView}
+          </div>
+        )}
+        {!settingsActive && !ticketsActive && !partyActive &&
           (!activeTab ? (
             claakyOn ? (
               <ClaakyEmpty />

@@ -566,6 +566,8 @@ pub fn run() {
             party::party_reset_auto_budget,
             party::party_create_worktree,
             party::party_post_conflict,
+            party::party_update_presence,
+            party::party_mark_seen,
             party::party_list_friends,
             party::party_add_friend,
             rlm::create_rlm_conversation,

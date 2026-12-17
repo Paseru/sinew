@@ -1,4 +1,4 @@
-export const MAX_PARTY_MEMBERS = 4;
+export const MAX_PARTY_MEMBERS = 6;
 export const MAX_RELAY_FRAME_BYTES = 64 * 1024;
 
 export type FriendshipStatus = "pending" | "accepted" | "blocked";
@@ -99,4 +99,67 @@ export function validateEncryptedRelayFrame(
     return { ok: false, code: "frame_too_large" };
   }
   return { ok: true };
+}
+
+export type PresenceStatus = "online" | "afk" | "offline";
+const VALID_PRESENCE: ReadonlySet<string> = new Set(["online", "afk", "offline"]);
+
+export function validatePresenceFrame(
+  frame: unknown,
+): { ok: true } | { ok: false; code: string } {
+  if (!frame || typeof frame !== "object" || Array.isArray(frame)) {
+    return { ok: false, code: "invalid_frame" };
+  }
+  const obj = frame as Record<string, unknown>;
+  if (obj.type !== "party_presence") return { ok: false, code: "unknown_type" };
+  if (typeof obj.status !== "string" || !VALID_PRESENCE.has(obj.status)) {
+    return { ok: false, code: "invalid_status" };
+  }
+  if (typeof obj.chatVisible !== "boolean") {
+    return { ok: false, code: "invalid_visibility" };
+  }
+  return { ok: true };
+}
+
+/** Strict read-receipt gate: only an actively online member with the chat visible may emit seen. */
+export function validateSeenFrame(
+  frame: unknown,
+  senderPresence: PresenceStatus,
+): { ok: true } | { ok: false; code: string } {
+  if (!frame || typeof frame !== "object" || Array.isArray(frame)) {
+    return { ok: false, code: "invalid_frame" };
+  }
+  const obj = frame as Record<string, unknown>;
+  if (obj.type !== "party_seen") return { ok: false, code: "unknown_type" };
+  if (typeof obj.messageId !== "string" || !obj.messageId.trim()) {
+    return { ok: false, code: "missing_message_id" };
+  }
+  if (obj.chatVisible !== true) {
+    return { ok: false, code: "chat_not_visible" };
+  }
+  if (senderPresence !== "online") {
+    return { ok: false, code: "member_afk" };
+  }
+  return { ok: true };
+}
+
+export interface BufferedCipher {
+  seq: number;
+  ciphertextB64: string;
+  nonceB64?: string;
+  keyEpoch?: number;
+  fromLogin?: string;
+}
+
+export function appendCipherBuffer(
+  buffer: BufferedCipher[],
+  entry: BufferedCipher,
+  maxEntries = 100,
+): BufferedCipher[] {
+  const next = [...buffer, entry];
+  return next.length > maxEntries ? next.slice(next.length - maxEntries) : next;
+}
+
+export function replaySince(buffer: BufferedCipher[], sinceSeq: number): BufferedCipher[] {
+  return buffer.filter((item) => item.seq > sinceSeq);
 }

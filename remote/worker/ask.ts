@@ -173,7 +173,7 @@ async function finishSignIn(env: AskEnv, request: Request, url: URL): Promise<Re
   return redirect("/?tab=ask", [clearState, cookie(SESSION_COOKIE, session, SESSION_DAYS * 86_400)]);
 }
 
-async function currentUser(env: AskEnv, request: Request): Promise<User | null> {
+export async function currentUser(env: AskEnv, request: Request): Promise<User | null> {
   const session = cookies(request)[SESSION_COOKIE];
   if (!session) return null;
   const row = await env.DB.prepare(

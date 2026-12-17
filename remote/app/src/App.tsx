@@ -7,6 +7,7 @@ import { PairScreen } from "./screens/Pair";
 import { SettingsScreen } from "./screens/Settings";
 import { launchParams } from "./ask/launch";
 import { AskGate, AskTab, AskToast, VoiceTab, useAskUser } from "./screens/ask/AskTab";
+import { PartyTab } from "./screens/PartyTab";
 import { launchedFromNotification, useRemote, type Remote } from "./state";
 import { Icon, type IconName } from "./ui/Icon";
 import { SLIDE_MS, useEdgeSwipe } from "./ui/stack";
@@ -35,11 +36,12 @@ function useKeyboardInset() {
   }, []);
 }
 
-type Tab = "ask" | "voice" | "remote";
+type Tab = "ask" | "voice" | "party" | "remote";
 const TAB_KEY = "claake.tab";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "ask", label: "Conversations", icon: "bubble" },
   { id: "voice", label: "Vocal", icon: "mic" },
+  { id: "party", label: "Party", icon: "users" },
   { id: "remote", label: "Remote", icon: "laptop" },
 ];
 
@@ -47,7 +49,7 @@ function initialTab(): Tab {
   if (launchedFromNotification) return "remote";
   if (launchParams.tab === "ask" || launchParams.openrouterCode || launchParams.authError) return "ask";
   const saved = localStorage.getItem(TAB_KEY);
-  return saved === "voice" || saved === "remote" ? saved : "ask";
+  return saved === "voice" || saved === "party" || saved === "remote" ? saved : "ask";
 }
 
 /** The Mac remote: pairing, then the conversations of the Mac's projects. */
@@ -130,7 +132,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   // Tabs mount on first visit, then stay mounted so they keep their place.
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set([initialTab()]));
-  const [hidden, setHidden] = useState<Record<Tab, boolean>>({ ask: false, voice: false, remote: false });
+  const [hidden, setHidden] = useState<Record<Tab, boolean>>({ ask: false, voice: false, party: false, remote: false });
   useKeyboardInset();
 
   function open(next: Tab) {
@@ -160,6 +162,11 @@ export function App() {
       {visited.has("voice") && (
         <div className="tab-panel" hidden={tab !== "voice"}>
           <VoiceTab ask={ask} active={tab === "voice"} />
+        </div>
+      )}
+      {visited.has("party") && (
+        <div className="tab-panel" hidden={tab !== "party"}>
+          <AskGate ask={ask}>{(user) => <PartyTab user={user} active={tab === "party"} />}</AskGate>
         </div>
       )}
       {visited.has("remote") && (

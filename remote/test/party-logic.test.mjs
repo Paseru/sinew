@@ -35,7 +35,7 @@ test("canRequestFriend blocks self-invites, duplicates and blocked users", () =>
   );
 });
 
-test("room membership caps at 4 members, checks repo fingerprint, and transfers host on leave", () => {
+test("room membership caps at 6 members, checks repo fingerprint, and transfers host on leave", () => {
   const room = {
     partyId: "p1",
     repoFingerprint: FP,
@@ -43,23 +43,25 @@ test("room membership caps at 4 members, checks repo fingerprint, and transfers 
       { userId: "u1", login: "alice", isHost: true, joinedAtMs: 1 },
       { userId: "u2", login: "bob", isHost: false, joinedAtMs: 2 },
       { userId: "u3", login: "carol", isHost: false, joinedAtMs: 3 },
+      { userId: "u4", login: "dave", isHost: false, joinedAtMs: 4 },
+      { userId: "u5", login: "erin", isHost: false, joinedAtMs: 5 },
     ],
   };
 
   // Repo mismatch rejected
-  assert.deepEqual(party.canJoinRoom(room, "u4", "b".repeat(64)), { ok: false, code: "repo_mismatch" });
-  // 4th member allowed
-  assert.deepEqual(party.canJoinRoom(room, "u4", FP), { ok: true });
+  assert.deepEqual(party.canJoinRoom(room, "u6", "b".repeat(64)), { ok: false, code: "repo_mismatch" });
+  // 6th member allowed
+  assert.deepEqual(party.canJoinRoom(room, "u6", FP), { ok: true });
 
   const fullRoom = {
     ...room,
-    members: [...room.members, { userId: "u4", login: "dave", isHost: false, joinedAtMs: 4 }],
+    members: [...room.members, { userId: "u6", login: "frank", isHost: false, joinedAtMs: 6 }],
   };
-  assert.deepEqual(party.canJoinRoom(fullRoom, "u5", FP), { ok: false, code: "party_full" });
+  assert.deepEqual(party.canJoinRoom(fullRoom, "u7", FP), { ok: false, code: "party_full" });
 
   // Host leaves -> bob becomes host
   const afterLeave = party.removeMemberAndElectHost(fullRoom, "u1");
-  assert.equal(afterLeave.members.length, 3);
+  assert.equal(afterLeave.members.length, 5);
   assert.equal(afterLeave.members[0].userId, "u2");
   assert.equal(afterLeave.members[0].isHost, true);
 });
@@ -98,4 +100,37 @@ test("relay frame validator enforces opaque E2EE payload only and size cap", () 
     }),
     { ok: false, code: "frame_too_large" },
   );
+});
+
+test("presence and read-receipt frames enforce visible online reader and ring buffer replay", () => {
+  assert.deepEqual(
+    party.validatePresenceFrame({ type: "party_presence", status: "afk", chatVisible: false }),
+    { ok: true },
+  );
+  assert.deepEqual(
+    party.validatePresenceFrame({ type: "party_presence", status: "sleeping", chatVisible: false }),
+    { ok: false, code: "invalid_status" },
+  );
+
+  // Seen receipt rejected if member is AFK or does not have chat visible on screen
+  assert.deepEqual(
+    party.validateSeenFrame({ type: "party_seen", messageId: "pm_1", chatVisible: false }, "online"),
+    { ok: false, code: "chat_not_visible" },
+  );
+  assert.deepEqual(
+    party.validateSeenFrame({ type: "party_seen", messageId: "pm_1", chatVisible: true }, "afk"),
+    { ok: false, code: "member_afk" },
+  );
+  assert.deepEqual(
+    party.validateSeenFrame({ type: "party_seen", messageId: "pm_1", chatVisible: true }, "online"),
+    { ok: true },
+  );
+
+  // Ring buffer caps at maxEntries and replays frames after lastSeq (for wake-from-sleep / mobile reconnect)
+  let buf = [];
+  for (let i = 1; i <= 5; i++) {
+    buf = party.appendCipherBuffer(buf, { seq: i, ciphertextB64: `c${i}` }, 3);
+  }
+  assert.deepEqual(buf.map((x) => x.seq), [3, 4, 5]);
+  assert.deepEqual(party.replaySince(buf, 3).map((x) => x.seq), [4, 5]);
 });

@@ -136,6 +136,11 @@ pub(super) async fn send_message(
         turn_system_prompt = format!("{turn_system_prompt}\n\n{}", crate::voice::VOICE_TURN_NOTE);
     }
     let party_digest = crate::party::context_digest_for_workspace(&state, &workspace_root);
+    turn_system_prompt = format!(
+        "{turn_system_prompt}\n\n{}\nIdentifiant du chat courant : `{}`",
+        claakecode_app::PARTY_COMMUNICATION_RULE,
+        conversation.id
+    );
     turn_system_prompt = crate::party::append_party_context(&turn_system_prompt, party_digest.as_deref());
     let mut mode_model_settings = conversation.mode_model_settings.clone();
     let selected_model = model_with_optional_selection(
@@ -290,6 +295,12 @@ pub(super) async fn send_message(
             service_tier,
             state.team_runtime.clone(),
             cancel.clone(),
+        ))),
+        party: Some(Arc::new(crate::party::party_tool_for_turn(
+            &app,
+            &state,
+            &workspace_root,
+            &conversation.id,
         ))),
         tool_settings,
         event_scope: None,
@@ -1689,6 +1700,7 @@ pub(super) fn configurable_tool_catalog(workspace_root: &Path) -> Vec<ToolDescri
     tools.retain(|tool| tool.name != "skill");
     tools.extend(TeamTool::descriptors_static());
     tools.extend(TeamTool::agent_descriptors_static());
+    tools.extend(claakecode_app::PartyTool::descriptors_static());
     tools
 }
 

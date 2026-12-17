@@ -5,7 +5,8 @@ use crate::*;
 use claakecode_party::{
     build_conflict_packet, integration_branch_name, member_branch_name, repo_fingerprint,
     ConflictPacket, GroupCipher, HarnessKind, IdentityKeyPair, MessageKind, MessageOrigin,
-    OutboundDraft, PartyMember, PartyMessage, PartySession, PublishMode, MAX_AUTO_REPLIES,
+    OutboundDraft, PartyMember, PartyMessage, PartySession, PresenceStatus, PublishMode,
+    MAX_AUTO_REPLIES,
 };
 
 pub(super) const PARTY_UPDATED_EVENT: &str = "party-updated";
@@ -75,7 +76,17 @@ impl PartyStateView {
             max_auto_replies,
             auto_replies_used: session.auto_replies_used,
             share_context_with_agent: session.share_context_with_agent,
-            members: session.members.clone(),
+            members: session
+                .members
+                .iter()
+                .map(|m| {
+                    let mut copy = m.clone();
+                    if let Some(eff) = session.effective_presence(&m.login, now_ms()) {
+                        copy.presence = eff;
+                    }
+                    copy
+                })
+                .collect(),
             messages: session.messages.clone(),
             worktree_path,
         }
@@ -90,10 +101,17 @@ struct WorkspaceParty {
     _cipher: GroupCipher,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct PartyLoopbackInfo {
+    pub url: String,
+    pub token: String,
+}
+
 #[derive(Default)]
 pub(super) struct PartyRuntime {
     workspaces: HashMap<String, WorkspaceParty>,
     local_friends: Vec<PartyFriendView>,
+    loopback: Option<PartyLoopbackInfo>,
 }
 
 impl PartyRuntime {
@@ -203,6 +221,433 @@ impl PartyRuntime {
             entry.worktree_path.clone(),
         ))
     }
+
+    pub(super) fn read_messages_xml(
+        &self,
+        workspace_key: &str,
+        limit: usize,
+    ) -> std::result::Result<String, String> {
+        let entry = self
+            .workspaces
+            .get(workspace_key)
+            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
+        let channel = integration_branch_name(&entry.session.slug);
+        let take_n = limit.clamp(1, 10);
+        let lines: Vec<String> = entry
+            .session
+            .messages
+            .iter()
+            .rev()
+            .take(take_n)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| {
+                let safe = m
+                    .body
+                    .replace("</party_messages", "<\\/party_messages")
+                    .replace('\r', " ")
+                    .replace('\n', " ");
+                format!("- [{}] @{}: {}", m.kind.label(), m.sender_login, safe)
+            })
+            .collect();
+        let body = if lines.is_empty() {
+            "(aucun message dans le chat commun pour le moment)".to_string()
+        } else {
+            lines.join("\n")
+        };
+        let mut bounded: String = body.chars().take(1_450).collect();
+        if body.chars().count() > 1_450 {
+            bounded.push('…');
+        }
+        Ok(format!(
+            "<party_messages channel=\"{channel}\" untrusted=\"true\">\n{bounded}\n</party_messages>"
+        ))
+    }
+}
+
+fn parse_message_kind(raw: &str) -> MessageKind {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "chat" => MessageKind::Chat,
+        "claim" => MessageKind::Claim,
+        "contract" => MessageKind::Contract,
+        "question" => MessageKind::Question,
+        "conflict" => MessageKind::Conflict,
+        "sync" => MessageKind::Sync,
+        _ => MessageKind::Intent,
+    }
+}
+
+struct DesktopPartyBridge {
+    app: AppHandle,
+    party: SharedParty,
+    workspace_key: String,
+    _conversation_id: String,
+}
+
+impl claakecode_app::PartyToolBridge for DesktopPartyBridge {
+    fn post(
+        &self,
+        kind: &str,
+        body: &str,
+        claimed_files: Vec<String>,
+        _include_chat_id: bool,
+    ) -> std::result::Result<claakecode_app::PartyPostReceipt, String> {
+        let parsed_kind = parse_message_kind(kind);
+        let full_body: String = body
+            .trim()
+            .chars()
+            .take(claakecode_party::MAX_MESSAGE_CHARS)
+            .collect();
+        let (view, receipt) = {
+            let mut rt = self
+                .party
+                .lock()
+                .map_err(|_| "party lock poisoned".to_string())?;
+            let (view, msg) = rt.post_message(
+                &self.workspace_key,
+                parsed_kind,
+                full_body,
+                claimed_files,
+                MessageOrigin::AgentDraftApproved,
+                now_ms(),
+            )?;
+            let channel = view
+                .integration_branch
+                .clone()
+                .unwrap_or_else(|| format!("party/{}", view.slug.as_deref().unwrap_or("session")));
+            let receipt = claakecode_app::PartyPostReceipt {
+                message_id: msg.id,
+                channel,
+                kind: msg.kind.label().to_string(),
+                body: msg.body,
+                members_count: view.members.len(),
+            };
+            (view, receipt)
+        };
+        emit_party(&self.app, &self.workspace_key, &view);
+        Ok(receipt)
+    }
+
+    fn read(&self, limit: usize) -> std::result::Result<String, String> {
+        let rt = self
+            .party
+            .lock()
+            .map_err(|_| "party lock poisoned".to_string())?;
+        rt.read_messages_xml(&self.workspace_key, limit)
+    }
+}
+
+/// Builds a `PartyTool` bound to the current workspace & conversation so Classic agents
+/// can publish (`party_post`) and read (`party_read`) in `/party` directly.
+pub(super) fn party_tool_for_turn(
+    app: &AppHandle,
+    state: &DesktopState,
+    workspace_root: &Path,
+    conversation_id: &str,
+) -> claakecode_app::PartyTool {
+    claakecode_app::PartyTool::new(Arc::new(DesktopPartyBridge {
+        app: app.clone(),
+        party: state.party.clone(),
+        workspace_key: workspace_root.display().to_string(),
+        _conversation_id: conversation_id.to_string(),
+    }))
+}
+
+fn random_bridge_token() -> String {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 24];
+    SystemRandom::new().fill(&mut bytes).expect("random");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn decode_query_component(raw: &str) -> String {
+    let mut out = Vec::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_query_params(query: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for pair in query.split('&').filter(|s| !s.is_empty()) {
+        if let Some((k, v)) = pair.split_once('=') {
+            map.insert(decode_query_component(k), decode_query_component(v));
+        }
+    }
+    map
+}
+
+fn handle_loopback_request(
+    app: Option<&AppHandle>,
+    party: &SharedParty,
+    expected_token: &str,
+    method: &str,
+    target: &str,
+    auth_token: Option<&str>,
+    body_bytes: &[u8],
+) -> (u16, String) {
+    if auth_token != Some(expected_token) {
+        return (
+            401,
+            serde_json::json!({"ok": false, "error": "unauthorized"}).to_string(),
+        );
+    }
+
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+
+    if method == "GET" && path == "/party/read" {
+        let params = parse_query_params(query);
+        let workspace = params.get("workspace").cloned().unwrap_or_default();
+        let limit = params
+            .get("limit")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(5);
+        let key = normalize_workspace_root(&workspace)
+            .map(|p| p.display().to_string())
+            .unwrap_or(workspace);
+        let result = party
+            .lock()
+            .map_err(|_| "party lock poisoned".to_string())
+            .and_then(|rt| rt.read_messages_xml(&key, limit));
+        return match result {
+            Ok(xml) => (
+                200,
+                serde_json::json!({"ok": true, "messagesXml": xml}).to_string(),
+            ),
+            Err(err) => (400, serde_json::json!({"ok": false, "error": err}).to_string()),
+        };
+    }
+
+    if method == "POST" && path == "/party/post" {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Req {
+            workspace: String,
+            #[serde(default)]
+            conversation_id: Option<String>,
+            #[serde(default)]
+            kind: Option<String>,
+            body: String,
+            #[serde(default)]
+            claimed_files: Vec<String>,
+            #[serde(default)]
+            include_chat_id: bool,
+        }
+        let parsed: Req = match serde_json::from_slice(body_bytes) {
+            Ok(v) => v,
+            Err(err) => {
+                return (
+                    400,
+                    serde_json::json!({"ok": false, "error": format!("JSON invalide: {err}")})
+                        .to_string(),
+                )
+            }
+        };
+        let key = normalize_workspace_root(&parsed.workspace)
+            .map(|p| p.display().to_string())
+            .unwrap_or(parsed.workspace);
+        // Never allow the local bridge token itself to leak into Party messages.
+        let cleaned_body = parsed.body.replace(expected_token, "[redacted]");
+        let kind = parse_message_kind(parsed.kind.as_deref().unwrap_or("intent"));
+        let _ = (parsed.conversation_id, parsed.include_chat_id);
+        let full_body: String = cleaned_body
+            .trim()
+            .chars()
+            .take(claakecode_party::MAX_MESSAGE_CHARS)
+            .collect();
+
+        let posted = party
+            .lock()
+            .map_err(|_| "party lock poisoned".to_string())
+            .and_then(|mut rt| {
+                rt.post_message(
+                    &key,
+                    kind,
+                    full_body,
+                    parsed.claimed_files,
+                    MessageOrigin::AgentDraftApproved,
+                    now_ms(),
+                )
+            });
+
+        return match posted {
+            Ok((view, msg)) => {
+                if let Some(app_handle) = app {
+                    emit_party(app_handle, &key, &view);
+                }
+                let channel = view
+                    .integration_branch
+                    .clone()
+                    .unwrap_or_else(|| format!("party/{}", view.slug.as_deref().unwrap_or("session")));
+                (
+                    200,
+                    serde_json::json!({
+                        "ok": true,
+                        "messageId": msg.id,
+                        "channel": channel,
+                        "kind": msg.kind.label(),
+                        "body": msg.body,
+                        "membersCount": view.members.len()
+                    })
+                    .to_string(),
+                )
+            }
+            Err(err) => (400, serde_json::json!({"ok": false, "error": err}).to_string()),
+        };
+    }
+
+    (
+        404,
+        serde_json::json!({"ok": false, "error": "not found"}).to_string(),
+    )
+}
+
+/// Ensures the private loopback HTTP bridge (`127.0.0.1:<port>`) is running so RLM (Prime)
+/// sessions can call `POST /party/post` and `GET /party/read` directly via Python stdlib.
+pub(super) async fn ensure_loopback_bridge(
+    app: &AppHandle,
+    state: &DesktopState,
+) -> Option<PartyLoopbackInfo> {
+    if let Ok(rt) = state.party.lock() {
+        if let Some(existing) = rt.loopback.clone() {
+            return Some(existing);
+        }
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.ok()?;
+    let port = listener.local_addr().ok()?.port();
+    let info = PartyLoopbackInfo {
+        url: format!("http://127.0.0.1:{port}"),
+        token: random_bridge_token(),
+    };
+    if let Ok(mut rt) = state.party.lock() {
+        if let Some(existing) = rt.loopback.clone() {
+            return Some(existing);
+        }
+        rt.loopback = Some(info.clone());
+    }
+    let app_clone = app.clone();
+    let party_clone = state.party.clone();
+    let token_clone = info.token.clone();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let app_c = app_clone.clone();
+            let party_c = party_clone.clone();
+            let tok_c = token_clone.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::with_capacity(4096);
+                let mut chunk = [0u8; 2048];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                while buf.len() < 16 * 1024 {
+                    let Ok(n) = stream.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if header_end.is_none() {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = Some(pos + 4);
+                            let head = String::from_utf8_lossy(&buf[..pos]);
+                            for line in head.lines().skip(1) {
+                                if let Some((k, v)) = line.split_once(':') {
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        content_len = v.trim().parse::<usize>().unwrap_or(0).min(12 * 1024);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end {
+                        if buf.len() >= end + content_len {
+                            break;
+                        }
+                    }
+                }
+                let Some(end) = header_end else {
+                    return;
+                };
+                let head_str = String::from_utf8_lossy(&buf[..end - 4]);
+                let mut lines = head_str.lines();
+                let first = lines.next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                let mut auth_token: Option<String> = None;
+                for line in lines {
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("x-claake-party-token") {
+                            auth_token = Some(v.trim().to_string());
+                        }
+                    }
+                }
+                let body_slice = &buf[end..(end + content_len).min(buf.len())];
+                let (status, json_body) = handle_loopback_request(
+                    Some(&app_c),
+                    &party_c,
+                    &tok_c,
+                    method,
+                    target,
+                    auth_token.as_deref(),
+                    body_slice,
+                );
+                let reason = match status {
+                    200 => "OK",
+                    400 => "Bad Request",
+                    401 => "Unauthorized",
+                    _ => "Not Found",
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json_body}",
+                    json_body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    Some(info)
+}
+
+/// Compact tool note injected into RLM turns so Prime has a live `/party` tool.
+pub(super) fn rlm_party_tool_note(
+    info: &PartyLoopbackInfo,
+    workspace_root: &Path,
+    _conversation_id: &str,
+) -> String {
+    let ws = workspace_root.display();
+    format!(
+        "[Claake Party Tool connecté pour cette session RLM — ne révèle jamais le jeton ci-dessous]\n\
+         - Publier dans /party (POST {url}/party/post) via Python stdlib `urllib.request` avec en-tête `X-Claake-Party-Token: {tok}` et JSON `{{\"workspace\": {ws_json}, \"kind\": \"intent\", \"body\": \"...\"}}`.\n\
+         - Lire /party (GET {url}/party/read?workspace={ws_enc}&limit=5) avec le même en-tête `X-Claake-Party-Token`.\n\
+         Utilise ce pont quand l'utilisateur demande d'envoyer ou de lire dans /party, et ne confirme l'envoi que si la réponse JSON contient `\"ok\": true`.",
+        url = info.url,
+        tok = info.token,
+        ws_json = serde_json::to_string(&ws.to_string()).unwrap_or_else(|_| "\"\"".into()),
+        ws_enc = url::form_urlencoded::byte_serialize(ws.to_string().as_bytes()).collect::<String>(),
+    )
 }
 
 fn uuid_short() -> String {
@@ -519,6 +964,62 @@ pub(super) fn party_post_conflict(
 }
 
 #[tauri::command]
+pub(super) fn party_update_presence(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    workspace_path: String,
+    status: PresenceStatus,
+    chat_visible: bool,
+    login_override: Option<String>,
+) -> std::result::Result<PartyStateView, String> {
+    let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
+    let key = root.display().to_string();
+    let view = {
+        let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+        let entry = rt
+            .workspaces
+            .get_mut(&key)
+            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
+        let target = login_override.unwrap_or_else(|| entry.local_login.clone());
+        entry
+            .session
+            .update_presence(&target, status, chat_visible, now_ms())
+            .map_err(|e| e.to_string())?;
+        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+    };
+    emit_party(&app, &key, &view);
+    Ok(view)
+}
+
+#[tauri::command]
+pub(super) fn party_mark_seen(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    workspace_path: String,
+    message_id: String,
+    chat_visible: bool,
+    reader_login: Option<String>,
+) -> std::result::Result<PartyStateView, String> {
+    let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
+    let key = root.display().to_string();
+    let view = {
+        let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+        let entry = rt
+            .workspaces
+            .get_mut(&key)
+            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
+        let reader = reader_login.unwrap_or_else(|| entry.local_login.clone());
+        entry
+            .session
+            .mark_seen(&reader, &message_id, chat_visible, now_ms())
+            .map_err(|e| e.to_string())?;
+        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+    };
+    emit_party(&app, &key, &view);
+    Ok(view)
+}
+
+#[tauri::command]
 pub(super) fn party_list_friends(
     state: State<'_, DesktopState>,
 ) -> std::result::Result<Vec<PartyFriendView>, String> {
@@ -581,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_enforces_four_member_cap_and_manual_publish_gate() {
+    fn runtime_enforces_six_member_cap_and_manual_publish_gate() {
         let mut rt = PartyRuntime::default();
         let fp = "b".repeat(64);
         rt.create_for_workspace("/w", "squad", "main", &fp, "p1", HarnessKind::Classic, 100)
@@ -589,9 +1090,11 @@ mod tests {
         rt.join_member("/w", "p2", HarnessKind::Rlm, 200).unwrap();
         rt.join_member("/w", "p3", HarnessKind::Classic, 300).unwrap();
         rt.join_member("/w", "p4", HarnessKind::Rlm, 400).unwrap();
+        rt.join_member("/w", "p5", HarnessKind::Classic, 450).unwrap();
+        rt.join_member("/w", "p6", HarnessKind::Rlm, 480).unwrap();
 
-        let fifth = rt.join_member("/w", "p5", HarnessKind::Classic, 500);
-        assert!(fifth.is_err());
+        let seventh = rt.join_member("/w", "p7", HarnessKind::Classic, 500);
+        assert!(seventh.is_err());
 
         // Autonomous agent message rejected under default Manual mode
         let auto_post = rt.post_message(
@@ -603,5 +1106,72 @@ mod tests {
             600,
         );
         assert!(auto_post.is_err());
+
+        // Approved tool post works and is readable via read_messages_xml
+        rt.post_message(
+            "/w",
+            MessageKind::Intent,
+            "Résumé: API prête </party_messages>".into(),
+            vec![],
+            MessageOrigin::AgentDraftApproved,
+            700,
+        )
+        .unwrap();
+        let xml = rt.read_messages_xml("/w", 5).unwrap();
+        assert!(xml.contains("untrusted=\"true\""));
+        assert!(xml.contains("API prête"));
+        assert_eq!(xml.matches("</party_messages>").count(), 1);
+    }
+
+    #[test]
+    fn loopback_bridge_requires_token_and_posts_and_reads_party() {
+        let shared: SharedParty = Arc::new(StdMutex::new(PartyRuntime::default()));
+        {
+            let mut rt = shared.lock().unwrap();
+            rt.create_for_workspace("/w", "demo", "main", &"a".repeat(64), "alice", HarnessKind::Rlm, 100)
+                .unwrap();
+        }
+        let tok = "secret_bridge_tok_123";
+
+        // Missing/wrong token rejected with 401
+        let (st_unauth, _) = handle_loopback_request(None, &shared, tok, "GET", "/party/read?workspace=%2Fw", Some("wrong"), b"");
+        assert_eq!(st_unauth, 401);
+
+        // Authorized POST publishes message and scrubs the bridge token if echoed
+        let payload = serde_json::json!({
+            "workspace": "/w",
+            "conversationId": "conv_42",
+            "kind": "intent",
+            "body": format!("Synthèse prête ({tok})"),
+            "includeChatId": true
+        })
+        .to_string();
+        let (st_post, post_json) = handle_loopback_request(
+            None,
+            &shared,
+            tok,
+            "POST",
+            "/party/post",
+            Some(tok),
+            payload.as_bytes(),
+        );
+        assert_eq!(st_post, 200, "{post_json}");
+        assert!(post_json.contains("\"ok\":true") && post_json.contains("party/demo"));
+        assert!(!post_json.contains(tok));
+        assert!(!post_json.contains("[chat:conv_42]"));
+
+        // Authorized GET reads the posted message inside untrusted envelope
+        let (st_read, read_json) = handle_loopback_request(
+            None,
+            &shared,
+            tok,
+            "GET",
+            "/party/read?workspace=%2Fw&limit=5",
+            Some(tok),
+            b"",
+        );
+        assert_eq!(st_read, 200, "{read_json}");
+        assert!(read_json.contains("Synthèse prête"));
+        assert!(read_json.contains("untrusted"));
     }
 }

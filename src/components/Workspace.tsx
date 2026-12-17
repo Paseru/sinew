@@ -32,13 +32,18 @@ import { EditorPane } from "./EditorPane";
 import { SettingsPane } from "./SettingsPane";
 import { UsageBubble } from "./UsageBubble";
 import { AccountButton } from "./AccountButton";
-import { PartyBanner, PartyPanel } from "./PartyPanel";
+import { PartyBanner, PartyCenterView, PartyPipCard } from "./PartyPanel";
 import {
   MAX_PARTY_MEMBERS,
   MAX_PARTY_MESSAGE_CHARS,
+  buildAgentActionPrompt,
+  computePresenceStatus,
   parsePartyCommand,
+  shouldEmitReadReceipt,
   type PartyFriend,
   type PartyMessageKind,
+  type PartyMessageView,
+  type PartyPresenceStatus,
   type PartyStateView,
 } from "../lib/party";
 import type { AccountStatus } from "../types";
@@ -569,6 +574,7 @@ export function Workspace({
         setActiveTabIndex(existing);
         setSettingsActive(false);
         setTicketsActive(false);
+        setPartyActive(false);
         queueReveal();
         return;
       }
@@ -588,12 +594,14 @@ export function Workspace({
             setActiveTabIndex(existingIndex);
             setSettingsActive(false);
             setTicketsActive(false);
+            setPartyActive(false);
             return prev;
           }
           const next = [...prev, newTab];
           setActiveTabIndex(next.length - 1);
           setSettingsActive(false);
           setTicketsActive(false);
+          setPartyActive(false);
           return next;
         });
         queueReveal();
@@ -608,10 +616,12 @@ export function Workspace({
     setActiveTabIndex(index);
     setSettingsActive(false);
     setTicketsActive(false);
+    setPartyActive(false);
   }, []);
 
-  const openSettings = useCallback((section?: "providers" | "account" | "modelStats" | "usage") => {
+  const openSettings = useCallback((section?: "providers" | "account" | "modelStats" | "usage" | "party") => {
     setTicketsActive(false);
+    setPartyActive(false);
     setSettingsOpen(true);
     setSettingsActive(true);
     // Pickup hook for SettingsPane: when the caller wants to land on a
@@ -674,6 +684,7 @@ export function Workspace({
         setActiveTabIndex(existing);
         setSettingsActive(false);
         setTicketsActive(false);
+        setPartyActive(false);
         queueReveal();
         return;
       }
@@ -694,12 +705,14 @@ export function Workspace({
             setActiveTabIndex(existingIndex);
             setSettingsActive(false);
             setTicketsActive(false);
+            setPartyActive(false);
             return prev;
           }
           const next = [...prev, newTab];
           setActiveTabIndex(next.length - 1);
           setSettingsActive(false);
           setTicketsActive(false);
+          setPartyActive(false);
           return next;
         });
         queueReveal();
@@ -795,6 +808,7 @@ export function Workspace({
     setTicketsOpen(true);
     setTicketsActive(true);
     setSettingsActive(false);
+    setPartyActive(false);
   }, []);
 
   const closeTickets = useCallback(() => {
@@ -1535,9 +1549,96 @@ export function Workspace({
   }, [workspacePath, findFolderTargetAt, refreshFileTree]);
 
   const [partyOpen, setPartyOpen] = useState(false);
+  const [partyActive, setPartyActive] = useState(false);
+  const [partyChatTabVisible, setPartyChatTabVisible] = useState(false);
+  const [partyPipDismissed, setPartyPipDismissed] = useState(false);
+  const [partySeenCount, setPartySeenCount] = useState(0);
+  const [partyPresence, setPartyPresence] = useState<PartyPresenceStatus>("online");
+  const partyLastActivityRef = useRef<number>(Date.now());
   const [partyState, setPartyState] = useState<PartyStateView | null>(null);
   const [partyFriends, setPartyFriends] = useState<PartyFriend[]>([]);
   const [partyError, setPartyError] = useState<string | null>(null);
+
+  const openPartyCenter = useCallback(() => {
+    setPartyOpen(true);
+    setPartyActive(true);
+    setPartyPipDismissed(false);
+    setSettingsActive(false);
+    setTicketsActive(false);
+  }, []);
+
+  const dockPartyAside = useCallback(() => {
+    setPartyActive(false);
+    setPartyPipDismissed(false);
+  }, []);
+
+  const closePartyCenter = useCallback(() => {
+    setPartyActive(false);
+    if (!partyState?.active) {
+      setPartyOpen(false);
+    } else {
+      setPartyPipDismissed(false);
+    }
+  }, [partyState?.active]);
+
+  useEffect(() => {
+    const onOpenParty = () => openPartyCenter();
+    window.addEventListener("claakecode:open-party", onOpenParty);
+    return () => window.removeEventListener("claakecode:open-party", onOpenParty);
+  }, [openPartyCenter]);
+
+  useEffect(() => {
+    if (partyActive && partyState) {
+      setPartySeenCount(partyState.messages.length);
+    }
+  }, [partyActive, partyState]);
+
+  const partyChatVisible = partyActive && partyChatTabVisible;
+
+  // Track real mouse/keyboard activity & screen visibility to mark AFK and gate read receipts.
+  useEffect(() => {
+    if (!partyState?.active) return;
+    const syncPresence = (activeEvent = false) => {
+      const nowMs = Date.now();
+      if (activeEvent) partyLastActivityRef.current = nowMs;
+      const visible = document.visibilityState === "visible" && document.hasFocus();
+      const next = computePresenceStatus(partyLastActivityRef.current, nowMs, visible);
+      setPartyPresence((prev) => {
+        if (prev !== next) {
+          void api.partyUpdatePresence(workspacePath, next, partyChatVisible && visible).then(setPartyState).catch(() => {});
+        }
+        return next;
+      });
+    };
+    const onMove = () => syncPresence(true);
+    const onVis = () => syncPresence(false);
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("keydown", onMove, { passive: true });
+    window.addEventListener("pointerdown", onMove, { passive: true });
+    window.addEventListener("focus", onVis);
+    window.addEventListener("blur", onVis);
+    document.addEventListener("visibilitychange", onVis);
+    const timer = window.setInterval(() => syncPresence(false), 30_000);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("keydown", onMove);
+      window.removeEventListener("pointerdown", onMove);
+      window.removeEventListener("focus", onVis);
+      window.removeEventListener("blur", onVis);
+      document.removeEventListener("visibilitychange", onVis);
+      window.clearInterval(timer);
+    };
+  }, [partyState?.active, partyChatVisible, workspacePath]);
+
+  // Strict read receipts: only mark messages seen when the central Party view is open, window is visible, and dev is not AFK.
+  useEffect(() => {
+    if (!partyState?.active) return;
+    const pageVisible = document.visibilityState === "visible" && document.hasFocus();
+    if (!shouldEmitReadReceipt(partyChatVisible, pageVisible, partyPresence)) return;
+    const latest = partyState.messages[partyState.messages.length - 1];
+    if (!latest) return;
+    void api.partyMarkSeen(workspacePath, latest.id, true).then(setPartyState).catch(() => {});
+  }, [partyState?.active, partyState?.messages.length, partyChatVisible, partyPresence, workspacePath]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1547,8 +1648,18 @@ export function Workspace({
     void api.partyListFriends().then((list) => {
       if (!cancelled) setPartyFriends(list);
     }).catch(() => {});
+    let unlisten: UnlistenFn | null = null;
+    void listen<{ workspace?: string; state?: PartyStateView }>("party-updated", (event) => {
+      if (cancelled) return;
+      const next = event.payload?.state;
+      if (next) setPartyState(next);
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
     return () => {
       cancelled = true;
+      unlisten?.();
     };
   }, [workspacePath]);
 
@@ -1559,12 +1670,19 @@ export function Workspace({
     async (slug: string) => {
       try {
         setPartyError(null);
-        setPartyState(await api.partyCreate(workspacePath, slug, currentPartyHarness));
+        const created = await api.partyCreate(workspacePath, slug, currentPartyHarness);
+        setPartyState(created);
+        // Launching a Party automatically starts a fresh agent chat on the active harness (Classic or RLM).
+        if (currentPartyHarness === "rlm") {
+          void createRlmConversation();
+        } else {
+          void createConversation();
+        }
       } catch (err) {
         setPartyError(String(err));
       }
     },
-    [workspacePath, currentPartyHarness],
+    [workspacePath, currentPartyHarness, createConversation, createRlmConversation],
   );
 
   const handlePartyAddFriend = useCallback(async (login: string) => {
@@ -1652,20 +1770,20 @@ export function Workspace({
       const partyCmd = parsePartyCommand(text);
       if (partyCmd) {
         if (partyCmd.kind === "open") {
-          setPartyOpen(true);
+          openPartyCenter();
         } else if (partyCmd.kind === "create") {
           await handlePartyCreate(partyCmd.slug);
-          setPartyOpen(true);
+          openPartyCenter();
         } else if (partyCmd.kind === "invite") {
           await handlePartyInvite(partyCmd.login);
-          setPartyOpen(true);
+          openPartyCenter();
         } else if (partyCmd.kind === "send") {
           await handlePartyPost(partyCmd.messageKind, partyCmd.body, [], false);
         } else if (partyCmd.kind === "leave") {
           await handlePartyLeave();
         } else if (partyCmd.kind === "invalid") {
           setPartyError(partyCmd.reason);
-          setPartyOpen(true);
+          openPartyCenter();
         }
         return true;
       }
@@ -2535,6 +2653,30 @@ export function Workspace({
           )}
           <button
             className="titlebar__btn"
+            data-on={partyActive || Boolean(partyState?.active) ? "true" : "false"}
+            onClick={() => (partyActive ? dockPartyAside() : openPartyCenter())}
+            title="Party Claake (chat commun au centre, amis, max 6)"
+          >
+            <Icon
+              icon={
+                partyState?.active
+                  ? "solar:users-group-rounded-bold-duotone"
+                  : "solar:users-group-rounded-linear"
+              }
+              width={14}
+              height={14}
+            />
+            {partyState?.active && (
+              <span className="party-titlebar-dot" data-status={partyPresence} />
+            )}
+            <span>
+              {partyState?.active
+                ? `Party ${partyState.members.length}/${MAX_PARTY_MEMBERS}`
+                : "Party"}
+            </span>
+          </button>
+          <button
+            className="titlebar__btn"
             data-on={terminalVisible ? "true" : "false"}
             onClick={toggleTerminal}
             title={terminalVisible ? t.ide.workspace.hideTerminal : t.ide.workspace.showTerminal}
@@ -2598,18 +2740,6 @@ export function Workspace({
             </span>
             <span className="titlebar__brand-name">Claake Code</span>
           </div>
-          <button
-            type="button"
-            className="titlebar__party"
-            data-active={Boolean(partyState?.active)}
-            onClick={() => setPartyOpen(true)}
-            title="Party Claake (amis & chat commun, max 4)"
-          >
-            <Icon icon="solar:users-group-rounded-linear" width={14} height={14} />
-            <span>
-              {partyState?.active ? `Party ${partyState.members.length}/${MAX_PARTY_MEMBERS}` : "Party"}
-            </span>
-          </button>
           <AccountButton onStatus={onAccountStatus} onOpenAccount={() => openSettings("account")} />
         </div>
         <WindowControls />
@@ -2828,9 +2958,56 @@ export function Workspace({
               }
               onTicketsActivate={openTickets}
               onTicketsClose={closeTickets}
+              partyOpen={partyOpen || Boolean(partyState?.active)}
+              partyActive={partyActive}
+              partyTabLabel={
+                partyState?.active
+                  ? `Party · ${partyState.slug} (${partyState.members.length}/${MAX_PARTY_MEMBERS})`
+                  : "Party"
+              }
+              partyView={
+                <PartyCenterView
+                  surface={currentPartyHarness}
+                  state={partyState}
+                  friends={partyFriends}
+                  myLogin={null}
+                  myPresence={partyPresence}
+                  error={partyError}
+                  lastAgentExcerpt={
+                    lastAssistantText(activeConv.history)
+                      ? lastAssistantText(activeConv.history)!.trim().slice(0, MAX_PARTY_MESSAGE_CHARS)
+                      : null
+                  }
+                  onDockSide={dockPartyAside}
+                  onOpenSettings={() => openSettings("party")}
+                  onCreateParty={(slug) => void handlePartyCreate(slug)}
+                  onAddFriend={(login) => void handlePartyAddFriend(login)}
+                  onInviteFriend={(login) => void handlePartyInvite(login)}
+                  onPostMessage={(kind, body, files, fromAgent) =>
+                    void handlePartyPost(kind, body, files, fromAgent)
+                  }
+                  onCreateWorktree={() => void handlePartyWorktree()}
+                  onLeave={() => void handlePartyLeave()}
+                  onActWithAgent={(msg: PartyMessageView) => {
+                    if (!partyState?.active) return;
+                    const prompt = buildAgentActionPrompt(partyState, msg);
+                    void sendMessage(
+                      prompt,
+                      [],
+                      activeConv.model,
+                      thinkingFromRef(activeConv.model),
+                      "act",
+                    );
+                  }}
+                  onChatTabVisible={setPartyChatTabVisible}
+                />
+              }
+              onPartyActivate={openPartyCenter}
+              onPartyClose={closePartyCenter}
               revealTarget={editorRevealTarget}
               onSettingsActivate={() => {
                 setTicketsActive(false);
+                setPartyActive(false);
                 setSettingsActive(true);
               }}
               onSettingsClose={closeSettings}
@@ -2844,6 +3021,15 @@ export function Workspace({
             onRerun={() => void diagnostics.rerun()}
             onOpen={openProblem}
           />
+          {partyState?.active && !partyActive && !partyPipDismissed && (
+            <PartyPipCard
+              state={partyState}
+              myPresence={partyPresence}
+              unreadCount={Math.max(0, partyState.messages.length - partySeenCount)}
+              onRestore={openPartyCenter}
+              onDismiss={() => setPartyPipDismissed(true)}
+            />
+          )}
           {terminalVisible && !terminalFullHeight && (
             <Splitter
               orientation="horizontal"
@@ -2933,7 +3119,7 @@ export function Workspace({
                       ? lastAssistantText(activeConv.history)!.trim().slice(0, MAX_PARTY_MESSAGE_CHARS)
                       : null
                   }
-                  onOpenPanel={() => setPartyOpen(true)}
+                  onOpenCenter={openPartyCenter}
                   onToggleShareContext={(enabled) => void handlePartyToggleShare(enabled)}
                   onSendAgentExcerpt={(excerpt) => void handlePartyPost("intent", excerpt, [], true)}
                   onLeave={() => void handlePartyLeave()}
@@ -2972,25 +3158,6 @@ export function Workspace({
           )}
         </div>
       </div>
-      <PartyPanel
-        open={partyOpen}
-        surface={currentPartyHarness}
-        state={partyState}
-        friends={partyFriends}
-        error={partyError}
-        lastAgentExcerpt={
-          lastAssistantText(activeConv.history)
-            ? lastAssistantText(activeConv.history)!.trim().slice(0, MAX_PARTY_MESSAGE_CHARS)
-            : null
-        }
-        onClose={() => setPartyOpen(false)}
-        onCreateParty={(slug) => void handlePartyCreate(slug)}
-        onAddFriend={(login) => void handlePartyAddFriend(login)}
-        onInviteFriend={(login) => void handlePartyInvite(login)}
-        onPostMessage={(kind, body, files, fromAgent) => void handlePartyPost(kind, body, files, fromAgent)}
-        onCreateWorktree={() => void handlePartyWorktree()}
-        onLeave={() => void handlePartyLeave()}
-      />
     </div>
   );
 }

@@ -404,6 +404,7 @@ pub(super) async fn wake_main_agent_for_swarm_notice(
             state.team_runtime.clone(),
             cancel.clone(),
         ))),
+        party: None,
         tool_settings,
         event_scope: None,
         max_tool_rounds: state.max_tool_rounds,

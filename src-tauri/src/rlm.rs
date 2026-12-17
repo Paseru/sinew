@@ -31,6 +31,7 @@ Only report an entry as saved after a successful native persistence operation. L
 const MEMORY_DISABLED_TURN_NOTE: &str = "[Claake: memory is disabled for this conversation. Do not read, write or refine persistent harness memory, and say so if asked about your memory policy.]";
 
 /// Per-turn text sent to Prime: prefixed by the memory-off note when learning is disabled.
+#[cfg(test)]
 fn turn_prompt(text: &str, learning: bool, lessons: Option<&str>) -> String {
     turn_prompt_with_party(text, learning, lessons, None)
 }
@@ -85,6 +86,7 @@ fn rlm_append_prompt(
     } else {
         "Memory is disabled for this conversation: do not read, write or refine persistent harness memory.".to_string()
     });
+    parts.push(claakecode_app::PARTY_COMMUNICATION_RULE.to_string());
     parts.join("\n\n")
 }
 
@@ -603,11 +605,20 @@ pub(super) async fn send_rlm_message(
         text_for_mode = format!("{}\n\n{text_for_mode}", crate::voice::VOICE_TURN_NOTE);
     }
     let party_digest = crate::party::context_digest_for_workspace(&state, &root);
+    let party_bridge_note = crate::party::ensure_loopback_bridge(&app, &state)
+        .await
+        .map(|info| crate::party::rlm_party_tool_note(&info, &root, &input.conversation_id));
+    let combined_party = match (party_bridge_note, party_digest) {
+        (Some(note), Some(digest)) => Some(format!("{note}\n\n{digest}")),
+        (Some(note), None) => Some(note),
+        (None, Some(digest)) => Some(digest),
+        (None, None) => None,
+    };
     let prompt = turn_prompt_with_party(
         &text_for_mode,
         state.store.learning_enabled_for(&input.conversation_id),
         lessons.as_deref(),
-        party_digest.as_deref(),
+        combined_party.as_deref(),
     );
     prime::call(&socket, serde_json::json!({"type":"prompt","activeSessionId":session_id,"message":prompt,"streamingBehavior":"followUp"}),
         Duration::from_secs(30), |_| {}).await.map_err(error_to_string)?;
