@@ -29,6 +29,15 @@ fn error_category(raw: &str) -> &'static str {
     else { "unclassified failure (upstream details withheld)" }
 }
 
+fn response_error(frame: &Value) -> &str {
+    frame["error"].as_str().or_else(|| frame["error"]["message"].as_str()).unwrap_or("")
+}
+
+/// Waits until the run, its queued follow-ups and its subagents have all settled.
+fn completion_barrier(session_id: &str) -> Value {
+    json!({"type":"wait_for_headless_completion","activeSessionId":session_id,"waitForRlmQuiescence":true})
+}
+
 fn rejection(kind: &str, frame: &Value) -> String {
     // Command names are caller-controlled too: display only known wire tags.
     let kind = match kind {
@@ -40,8 +49,7 @@ fn rejection(kind: &str, frame: &Value) -> String {
     if frame["errorInfo"]["code"].as_str() == Some("session_already_active") {
         return format!("Prime daemon rejected command `{kind}`: {SESSION_ALREADY_OPEN}");
     }
-    let raw = frame["error"].as_str().or_else(|| frame["error"]["message"].as_str()).unwrap_or("");
-    format!("Prime daemon rejected command `{kind}`: {}", error_category(raw))
+    format!("Prime daemon rejected command `{kind}`: {}", error_category(response_error(frame)))
 }
 
 pub fn command_frame(id: &str, command: Value) -> Result<Value> {
@@ -614,8 +622,7 @@ async fn drive_session(
     let mut active = initial.streaming;
     if active { on_event(crate::AgentEvent::TurnStarted); }
     let mut settlement: Option<String> = if active {
-        Some(connection.send(json!({"type":"wait_for_headless_completion",
-            "activeSessionId":session_id,"waitForRlmQuiescence":true})).await?)
+        Some(connection.send(completion_barrier(session_id)).await?)
     } else { None };
     let mut terminal = None;
     let mut reconnects = 0;
@@ -652,8 +659,7 @@ async fn drive_session(
                     if !retained { return Ok(()); }
                 } else {
                     active = true;
-                    settlement = Some(connection.send(json!({"type":"wait_for_headless_completion",
-                        "activeSessionId":session_id,"waitForRlmQuiescence":true})).await?);
+                    settlement = Some(connection.send(completion_barrier(session_id)).await?);
                 }
                 continue;
             }
@@ -666,7 +672,15 @@ async fn drive_session(
                 continue;
             }
             if settlement.as_deref() == id && settlement.is_some() {
-                if frame["success"] != true { bail!("{}", rejection("wait_for_headless_completion", &frame)); }
+                if frame["success"] != true {
+                    // Prime answers one barrier within 10 minutes, but a run with subagents can last
+                    // longer: it is still going, so only the barrier is sent again, never the prompt.
+                    if response_error(&frame) == "Session worker timed out" {
+                        settlement = Some(connection.send(completion_barrier(session_id)).await?);
+                        continue;
+                    }
+                    bail!("{}", rejection("wait_for_headless_completion", &frame));
+                }
                 settlement = None;
                 if active {
                     for event in stream.push(PrimeEnvelope { session_id: session_id.to_string(),
@@ -693,8 +707,7 @@ async fn drive_session(
                 // Consume the boundary sequence without publishing a false terminal to Claake.
                 stream.last_sequence = envelope.sequence.or(stream.last_sequence);
                 if settlement.is_none() {
-                    settlement = Some(connection.send(json!({"type":"wait_for_headless_completion",
-                        "activeSessionId":session_id,"waitForRlmQuiescence":true})).await?);
+                    settlement = Some(connection.send(completion_barrier(session_id)).await?);
                 }
                 continue;
             }
