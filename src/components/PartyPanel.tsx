@@ -7,17 +7,29 @@ import {
   MAX_PARTY_MESSAGE_CHARS,
   canPublishToParty,
   formatPartyBannerSummary,
+  friendInviteAction,
   harnessTag,
+  inviteMinutesLeft,
+  isSameRepoInvite,
   remainingPartySlots,
   seenByOthers,
   sortFriendsForLobby,
+  type PartyConnection,
   type PartyFriend,
   type PartyHarness,
+  type PartyInvite,
   type PartyMessageKind,
   type PartyMessageView,
   type PartyPresenceStatus,
   type PartyStateView,
 } from "../lib/party";
+
+const CONNECTION_LABEL: Record<PartyConnection, string> = {
+  connected: "Connecté",
+  connecting: "Connexion…",
+  offline: "Hors ligne",
+  denied: "Accès refusé",
+};
 
 const KIND_OPTIONS: { value: PartyMessageKind; label: string }[] = [
   { value: "chat", label: "Chat" },
@@ -95,6 +107,9 @@ type CenterViewProps = {
   surface: PartyHarness;
   state: PartyStateView | null;
   friends: PartyFriend[];
+  invites: PartyInvite[];
+  onRespondInvite: (inviteId: string, accept: boolean) => void;
+  onAcceptFriend: (friendId: string) => void;
   myLogin: string | null;
   myPresence: PartyPresenceStatus;
   error: string | null;
@@ -125,10 +140,35 @@ function formatClock(date: Date): string {
  * exact Soft-UI DA of Claake's chat selector (BlobAvatar, .conv-row lists,
  * .chat-surface-tabs pill switcher, floating .composer__box).
  */
+type InviteToastProps = {
+  invite: PartyInvite;
+  onView: () => void;
+  onClose: () => void;
+};
+
+export function PartyInviteToast({ invite, onView, onClose }: InviteToastProps) {
+  return (
+    <div className="ticket-toast party-invite-toast" role="status">
+      <span>
+        @{invite.fromLogin} t&apos;invite dans la Party « {invite.slug} »
+      </span>
+      <button type="button" className="party-btn party-btn--sm party-btn--primary" onClick={onView}>
+        Voir
+      </button>
+      <button type="button" className="party-btn party-btn--sm" onClick={onClose}>
+        Fermer
+      </button>
+    </div>
+  );
+}
+
 export function PartyCenterView({
   surface,
   state,
   friends,
+  invites,
+  onRespondInvite,
+  onAcceptFriend,
   myLogin,
   myPresence,
   error,
@@ -152,9 +192,13 @@ export function PartyCenterView({
   const [msgBody, setMsgBody] = useState("");
   const [claimInput, setClaimInput] = useState("");
   const [clock, setClock] = useState(() => formatClock(new Date()));
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const id = window.setInterval(() => setClock(formatClock(new Date())), 30_000);
+    const id = window.setInterval(() => {
+      setClock(formatClock(new Date()));
+      setNowMs(Date.now());
+    }, 30_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -287,6 +331,53 @@ export function PartyCenterView({
           {/* Tab 1: Party Roster & Quick Actions (Soft .conv-row style) */}
           {bladeTab === "party" && (
             <div className="xblade-body">
+              {invites.map((invite) => {
+                const sameRepo = isSameRepoInvite(invite, state);
+                return (
+                  <div className="xblade-invite" key={invite.id}>
+                    <span className="xblade-player-avatar">
+                      <BlobAvatar seed={invite.fromLogin} size={24} />
+                    </span>
+                    <span className="xblade-player-text">
+                      <span className="xblade-invite__title">
+                        @{invite.fromLogin} t&apos;invite dans la Party « {invite.slug} »
+                      </span>
+                      <span className="xblade-activity">
+                        {sameRepo
+                          ? `Expire dans ${inviteMinutesLeft(invite, nowMs)} min`
+                          : "Ouvre le même dépôt (même remote origin) pour rejoindre"}
+                      </span>
+                    </span>
+                    <span className="xblade-row-end">
+                      <button
+                        type="button"
+                        className="party-btn party-btn--sm party-btn--primary"
+                        disabled={!sameRepo}
+                        onClick={() => onRespondInvite(invite.id, true)}
+                      >
+                        Accepter
+                      </button>
+                      <button
+                        type="button"
+                        className="party-btn party-btn--sm"
+                        onClick={() => onRespondInvite(invite.id, false)}
+                      >
+                        Refuser
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+
+              {state && (state.active || state.connection === "denied") && (
+                <div className="xblade-connection" data-status={state.connection}>
+                  <span className="xblade-connection__label">{CONNECTION_LABEL[state.connection]}</span>
+                  {state.active && !state.keyReady && (
+                    <span className="xblade-activity">Échange des clés de chiffrement…</span>
+                  )}
+                </div>
+              )}
+
               {!state?.active ? (
                 <>
                   <div className="xblade-inline-form">
@@ -444,6 +535,20 @@ export function PartyCenterView({
                       </div>
                     );
                   })}
+
+                  {state.pendingInvites.map((p) => (
+                    <div className="xblade-player-row" key={`invite-${p.login}`}>
+                      <span className="xblade-player-avatar">
+                        <BlobAvatar seed={p.login} size={24} />
+                      </span>
+                      <span className="xblade-player-text">
+                        <span className="xblade-player-line">
+                          <span className="xblade-gamertag">@{p.login}</span>
+                          <span className="xblade-activity">· invitation envoyée</span>
+                        </span>
+                      </span>
+                    </div>
+                  ))}
                 </>
               )}
             </div>
@@ -484,7 +589,7 @@ export function PartyCenterView({
                 </div>
               ) : (
                 sortedFriends.map((f) => {
-                  const alreadyIn = Boolean(state?.members.some((m) => m.login === f.login));
+                  const action = friendInviteAction(f, state);
                   return (
                     <div className="xblade-player-row" key={f.login}>
                       <span className="xblade-player-avatar">
@@ -506,17 +611,35 @@ export function PartyCenterView({
                       </span>
 
                       <span className="xblade-row-end">
-                        <button
-                          type="button"
-                          className={`party-btn party-btn--sm ${!alreadyIn && state?.active && slotsLeft > 0 ? "party-btn--primary" : ""}`}
-                          disabled={!state?.active || slotsLeft <= 0 || alreadyIn}
-                          onClick={() => {
-                            onInviteFriend(f.login);
-                            setBladeTab("party");
-                          }}
-                        >
-                          {alreadyIn ? "Présent" : "Inviter"}
-                        </button>
+                        {f.status === "pending_in" ? (
+                          <button
+                            type="button"
+                            className="party-btn party-btn--sm party-btn--primary"
+                            onClick={() => onAcceptFriend(f.id)}
+                          >
+                            Accepter
+                          </button>
+                        ) : f.status === "pending_out" ? (
+                          <button type="button" className="party-btn party-btn--sm" disabled>
+                            Demande envoyée
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`party-btn party-btn--sm ${action === "invite" ? "party-btn--primary" : ""}`}
+                            disabled={action !== "invite"}
+                            onClick={() => {
+                              onInviteFriend(f.login);
+                              setBladeTab("party");
+                            }}
+                          >
+                            {action === "member"
+                              ? "Présent"
+                              : action === "pending"
+                                ? "Invitation envoyée"
+                                : "Inviter"}
+                          </button>
+                        )}
                       </span>
                     </div>
                   );

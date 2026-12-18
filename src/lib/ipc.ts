@@ -5,6 +5,7 @@ import type {
 } from "./factory";
 import type {
   PartyFriend,
+  PartyInvite,
   PartyHarness,
   PartyMessageKind,
   PartyMessageOrigin,
@@ -618,8 +619,14 @@ export const api = {
   partyCreate(workspacePath: string, slug: string, harness: PartyHarness, loginOverride?: string | null) {
     return invoke<PartyStateView>("party_create", { workspacePath, slug, harness, loginOverride: loginOverride ?? null });
   },
-  partyJoinMember(workspacePath: string, login: string, harness: PartyHarness) {
-    return invoke<PartyStateView>("party_join_member", { workspacePath, login, harness });
+  partyInvite(workspacePath: string, login: string) {
+    return invoke<PartyStateView>("party_invite", { workspacePath, login });
+  },
+  partyListInvites() {
+    return invoke<PartyInvite[]>("party_list_invites");
+  },
+  partyRespondInvite(workspacePath: string, inviteId: string, accept: boolean, harness: PartyHarness) {
+    return invoke<PartyStateView>("party_respond_invite", { workspacePath, inviteId, accept, harness });
   },
   partyLeave(workspacePath: string, login?: string | null) {
     return invoke<PartyStateView>("party_leave", { workspacePath, login: login ?? null });
@@ -680,6 +687,9 @@ export const api = {
   },
   partyAddFriend(login: string) {
     return invoke<PartyFriend[]>("party_add_friend", { login });
+  },
+  partyAcceptFriend(friendId: string) {
+    return invoke<PartyFriend[]>("party_accept_friend", { friendId });
   },
   sendRlmMessage(
     workspacePath: string,

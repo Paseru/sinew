@@ -17,10 +17,27 @@ export interface PartyReadReceipt {
 }
 
 export interface PartyFriend {
+  id: string;
   login: string;
   online: boolean;
   sameRepo: boolean;
   status: "pending_in" | "pending_out" | "accepted";
+}
+
+export interface PartyInvite {
+  id: string;
+  partyId: string;
+  slug: string;
+  fromLogin: string;
+  repoFingerprint: string;
+  expiresAtMs: number;
+}
+
+export type PartyConnection = "offline" | "connecting" | "connected" | "denied";
+
+export interface PartyPendingInvite {
+  login: string;
+  expiresAtMs: number;
 }
 
 export interface PartyMemberView {
@@ -58,6 +75,10 @@ export interface PartyStateView {
   members: PartyMemberView[];
   messages: PartyMessageView[];
   worktreePath?: string | null;
+  connection: PartyConnection;
+  keyReady: boolean;
+  localLogin: string | null;
+  pendingInvites: PartyPendingInvite[];
 }
 
 export type ParsedPartyCommand =
@@ -156,6 +177,25 @@ export function sortFriendsForLobby(friends: PartyFriend[]): PartyFriend[] {
     return 4;
   };
   return [...friends].sort((a, b) => rank(a) - rank(b) || a.login.localeCompare(b.login));
+}
+
+export function inviteMinutesLeft(invite: Pick<PartyInvite, "expiresAtMs">, nowMs: number): number {
+  return Math.max(0, Math.ceil((invite.expiresAtMs - nowMs) / 60_000));
+}
+
+export function isSameRepoInvite(invite: PartyInvite, state: PartyStateView | null): boolean {
+  return Boolean(state?.repoFingerprint) && invite.repoFingerprint === state?.repoFingerprint;
+}
+
+export type FriendInviteAction = "invite" | "member" | "pending" | "full" | "no_party";
+
+/** What the "Inviter" button of an accepted friend should do or say. */
+export function friendInviteAction(friend: PartyFriend, state: PartyStateView | null): FriendInviteAction {
+  if (!state?.active) return "no_party";
+  if (state.members.some((m) => m.login.toLowerCase() === friend.login.toLowerCase())) return "member";
+  if (state.pendingInvites.some((p) => p.login.toLowerCase() === friend.login.toLowerCase())) return "pending";
+  if (remainingPartySlots(state) <= 0) return "full";
+  return "invite";
 }
 
 export function remainingPartySlots(state: PartyStateView): number {
