@@ -510,7 +510,7 @@ export const sections = {
     retroTitle: "Historique des réponses (rétroactif)",
     emptyTitle: "Pas encore de données sur cette période",
     emptyHint: "Les statistiques apparaissent après quelques échanges avec un modèle dans le chat.",
-    emptyRlm: " Le chat RLM n'enregistre pas encore l'usage des tokens.",
+    emptyRlm: " Les totaux RLM incluent les tokens de ses sous-agents.",
     model: "Modèle",
     lowTitle: (n: number) => `Moins de ${n} réponses : chiffres peu fiables.`,
     lowN: "n faible",
