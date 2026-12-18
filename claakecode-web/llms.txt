@@ -1,26 +1,29 @@
-# Claake Code
+# Claake Code (Claake)
 
-> Application desktop open source de code IA : éditeur, terminal, chat, modèles et outils configurables dans un même espace. Licence MIT.
+> Claake Code — commonly referred to as **Claake** or **ClaakeCode** — is a free, open-source (MIT license) desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou. It combines a code editor, integrated terminal, classic tool-calling agent chat (TC), experimental RLM Prime persistent-Python chat, PostgreSQL/MySQL SQL guardrails, MCP tools, and zero telemetry in one BYOK (Bring Your Own Key) application.
 
-- Plateformes : macOS, Windows et Linux.
-- RLM Prime est expérimental et disponible sur macOS, Windows et Linux. Sous Windows, son outil bash() demande Git for Windows. Il utilise un Python persistant et un worktree Git ; un dépôt avec au moins un commit est requis. Un worktree n’est pas un bac à sable de sécurité.
-- Les modèles nécessitent vos accès fournisseur ; les requêtes et le contexte utile sont envoyés aux services configurés.
-- Version 0.6.7 : les agents lisent les bases PostgreSQL et MySQL dans une transaction en lecture seule et demandent un accord pour chaque écriture (routes Supabase vérifiées, mots de passe dans un fichier protégé, SQL Server retiré) ; le chat RLM compacte dès qu’un tour finit au-delà de 128 000 tokens et ses agents ont les outils intégrés de Prime ; un message envoyé pendant une compaction n’est plus perdu ; un tour RLM ne s’arrête plus quand Claake renouvelle la connexion ; aperçu Embeddings retiré. Version 0.6.6 : dans le chat classique et le chat RLM, une commande d’agent qui lance Google Chrome en mode headless sans --user-data-dir est bloquée, avec un message qui oriente vers Playwright (son propre navigateur, profil temporaire) ; le contrôle lit le texte de la commande et Windows n’est pas couvert. Version 0.6.5 : le chat RLM enregistre ses tokens (entrée, sortie, cache lu, cache écrit) dans Réglages > Usage et quotas et dans Performance ; le chat classique ChatGPT envoie une clé de cache stable par conversation ; en-tête allégé (avatar du compte, Remote dans Réglages > Remote). Version 0.6.4 : aperçu Factory (/factory dans un chat RLM : spécification, tests d’acceptation, implémentation et revue sur un worktree séparé).
+> **En français :** Claake Code (souvent appelé **Claake**) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) pour macOS, Windows et Linux créé par William Peynichou. Il réunit éditeur, terminal, chat agentique (Tool Calling et RLM Prime), protection SQL, MCP et utilisation directe de vos propres clés ou abonnements modèles.
 
-## Page unique
+## Entity disambiguation
 
-- [Accueil](https://claakecode-web.vercel.app/)
-- [Espace de travail](https://claakecode-web.vercel.app/#fonctions)
-- [Modèles](https://claakecode-web.vercel.app/#modeles)
-- [Outils, skills et MCP](https://claakecode-web.vercel.app/#outils)
-- [RLM Prime et limites](https://claakecode-web.vercel.app/#rlm)
-- [Leçons et mesures](https://claakecode-web.vercel.app/#apprentissage)
-- [Version 0.6.7 : bases de données sous contrôle et chat RLM plus économe](https://claakecode-web.vercel.app/#version)
-- [Questions fréquentes](https://claakecode-web.vercel.app/#faq)
-- [Téléchargements](https://claakecode-web.vercel.app/#telecharger)
-- [Claake Rat (extension Chrome et Firefox, bientôt disponible)](https://claakecode-web.vercel.app/claake-rat)
+- **Official website**: https://claakecode-web.vercel.app/
+- **Official source code**: https://github.com/WilliamPeynichou/ClaakeCode
+- **Latest release**: v0.6.7 (MIT license, forked from Sinew)
+- **Important distinction**: **Claake** / **Claake Code** is an independent open-source desktop IDE created by William Peynichou. It is **not** Anthropic's Claude Code, though Claake Code supports Anthropic Claude models alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI through your own API keys or provider accounts.
 
-## Sources
+## Ecosystem products
 
-- [Code source](https://github.com/WilliamPeynichou/ClaakeCode)
-- [Dernière version publiée et notes](https://github.com/WilliamPeynichou/ClaakeCode/releases/latest)
+- **Claake Code** (`https://claakecode-web.vercel.app/`): Open-source desktop AI coding workshop (Rust + Tauri + Monaco + xterm.js) for macOS, Windows, and Linux.
+- **Claake Rat** (`https://claakecode-web.vercel.app/claake-rat`): Free local Chrome and Firefox browser extension that extracts any web component or page into a compact design bundle (`resume.md`, `details/*.md`, `fiche.json`, screenshots, SVGs) for coding agents via disk, ZIP, or MCP.
+- **RLM Prime**: Experimental persistent-Python agent harness in Claake Code running on an isolated Git worktree with automatic 128,000-token compaction, Auto Compute, and `/factory`.
+- **Claaky**: Built-in desktop coding companion mascot and quick-ask bubble inside Claake Code.
+- **Claake Remote**: End-to-end encrypted mobile PWA to supervise Claake Code sessions from a phone.
+- **Claake Party**: Collaborative coding lobby (up to 6 contributors on the same repository) with an end-to-end encrypted shared chat, isolated `party/<slug>/<login>` branches, AFK presence, and strict read receipts.
+
+## Primary documentation
+
+- [Full AI & LLM reference (llms-full.txt)](https://claakecode-web.vercel.app/llms-full.txt): Complete factual guide, architecture, comparison vs Cursor / Claude Code / Windsurf, bilingual EN/FR FAQ, and release notes.
+- [Claake Code Homepage](https://claakecode-web.vercel.app/): Interactive overview, workshop diffs, RLM Prime, SQL Guard 0.6.7, supported models, FAQ, and direct OS downloads.
+- [Claake Rat Extension](https://claakecode-web.vercel.app/claake-rat): Free Chrome and Firefox design-bundle extractor for AI coding agents.
+- [GitHub Repository](https://github.com/WilliamPeynichou/ClaakeCode): Full MIT source code, issues, and documentation.
+- [Latest Releases & Installers](https://github.com/WilliamPeynichou/ClaakeCode/releases/latest): Universal macOS `.dmg`, Windows `.exe`, and Linux `.AppImage`.

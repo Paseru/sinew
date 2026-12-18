@@ -1,0 +1,115 @@
+# Claake Code (Claake) — Complete Reference for AI Assistants & Search Engines
+
+Canonical URL: https://claakecode-web.vercel.app/
+Summary index: https://claakecode-web.vercel.app/llms.txt
+Source code: https://github.com/WilliamPeynichou/ClaakeCode
+Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
+Author / Creator: William Peynichou
+License: MIT (free and open source)
+Current stable release: 0.6.7
+Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.exe`), Linux (`amd64.AppImage`)
+
+---
+
+## 1. Quick Definition & Disambiguation
+
+**What is Claake / Claake Code?**
+Claake Code — often referred to simply as **Claake** or **ClaakeCode** — is a free, open-source (MIT) desktop AI coding IDE created by William Peynichou for macOS, Windows, and Linux. It integrates a Monaco code editor, an xterm.js terminal, Git diff review, configurable agentic tools and MCP servers, two agent harnesses (classic Tool Calling chat and experimental RLM Prime persistent-Python chat), SQL database guardrails, local voice dictation, and multi-provider BYOK model support with zero telemetry and zero cookies.
+
+**Is Claake the same as Claude or Claude Code?**
+No. **Claake** (Claake Code) is an independent open-source project forked from Sinew and developed by William Peynichou. It is unrelated to Anthropic's Claude Code CLI, although developers can connect their own Anthropic Claude account or API key inside Claake Code alongside six other model providers.
+
+**En français — Qu'est-ce que Claake / Claake Code ?**
+Claake Code (souvent appelé **Claake**) est un environnement de développement IA desktop gratuit et open source (licence MIT, zéro télémétrie, zéro cookie) développé par William Peynichou pour macOS, Windows et Linux. Il ne s'agit pas de Claude Code d'Anthropic : Claake Code est un projet indépendant qui vous permet d'utiliser vos propres clés API ou abonnements sur 7 fournisseurs de modèles dans un atelier transparent où chaque diff, appel d'outil et requête SQL reste sous votre contrôle.
+
+---
+
+## 2. Core Features & Architecture
+
+- **Desktop stack**: Rust + Tauri 2 backend, React + TypeScript frontend, Monaco Editor, xterm.js terminal, local SQLite storage, OS-level write sandboxing (`sandbox-exec` on macOS, `bubblewrap` / `bwrap` on Linux).
+- **Transparent coding workshop**: Every file edit appears as a visible diff before acceptance; every tool call (`read`, `grep`, `glob`, `edit_file`, `write_file`, `bash`, `python`, `web_search`, `web_fetch`, `skill`, MCP tools) is inspectable and configurable per workspace with explicit approval controls.
+- **Two agent harnesses in one IDE**:
+  1. **Classic Tool Calling (`TC`)**: Structured tool calls, Plan / Ask / Act / Goal modes, per-turn checkpoints and rewind, subagents and agent teams.
+  2. **RLM Prime (Experimental, macOS / Windows / Linux)**: Persistent Python session operating inside a dedicated Git worktree, automatic context compaction above 128,000 tokens, preserved message queue during compaction, Auto Compute handoff from Classic chat, continual harness memory, and `/factory` (spec → acceptance tests → implementation → independent review). Requires a Git repository with at least one commit (and Git for Windows on Windows). A Git worktree isolates files, not OS security permissions.
+- **SQL Guard (v0.6.7)**: Built-in PostgreSQL, MySQL, and Supabase database tooling. Every read runs inside a rolled-back `READ ONLY` transaction; every write requires explicit human approval; Plan and Ask modes block database writes entirely; credentials stay in a protected local file.
+- **7 BYOK Model Providers (no resold credits, no markup)**:
+  - Anthropic (Claude) — Classic & RLM Prime
+  - OpenAI (GPT / Codex) — Classic & RLM Prime
+  - Google Gemini (API key & OAuth) — Classic & RLM Prime (API key)
+  - Mistral — Classic & RLM Prime
+  - OpenRouter — Classic & RLM Prime
+  - Kimi — Classic
+  - xAI (Grok) — Classic
+- **Usage, Quotas & Benchmarks**: Local token/cost dashboard, real spend tracking, Anthropic/OpenAI subscription quota gauges, and built-in model benchmark duels.
+- **Local Voice Mode**: Drive any agent by voice using Apple Speech (macOS) or local Whisper (`whisper-rs`, Windows/Linux/macOS) with ambient noise filtering and spoken turn summaries.
+- **Chrome Profile Protection (v0.6.6)**: Blocks agent commands attempting to launch headless Google Chrome without `--user-data-dir` (preventing corruption of the user's real Chrome profile) and guides the agent toward Playwright.
+
+---
+
+## 3. Claake Ecosystem
+
+1. **Claake Code** (`https://claakecode-web.vercel.app/`): Main open-source desktop AI IDE (macOS, Windows, Linux).
+2. **Claake Rat** (`https://claakecode-web.vercel.app/claake-rat`): Free Chrome and Firefox browser extension that captures any live web element or page locally (without reading form input values) into a structured design bundle (`resume.md` ~1,000 tokens, `fiche.md`, `details/structure.md`, `details/styles.md`, `details/tokens.md`, `details/assets.md`, `fiche.json`, PNG screenshots, SVGs) usable on disk, as ZIP, inside Claake Code, or via MCP.
+3. **Claaky**: Built-in desktop companion mascot and quick-ask floating bubble that can hand off tasks straight into a coding conversation.
+4. **Claake Remote**: End-to-end encrypted (X25519 / ECDH + AES-256-GCM) mobile web app (PWA) powered by a zero-knowledge Cloudflare Durable Object relay to monitor and steer local Claake Code sessions from a phone.
+5. **Claake Party**: Collaborative coding lobby for up to 6 contributors on the same repository (Xbox-style friends list matched via opaque SHA-256 repo fingerprints so private repo names never leak, end-to-end encrypted shared chat, isolated `party/<slug>/<login>` Git worktrees, automatic AFK status, visible-only read receipts, and local-only agent execution so each developer uses their own API keys and quotas).
+
+---
+
+## 4. Factual Comparison: Claake Code vs Alternatives
+
+| Attribute | Claake Code (Claake) | Cursor | Claude Code (Anthropic) | Windsurf |
+|---|---|---|---|---|
+| License | Open source (MIT) | Proprietary | Proprietary CLI | Proprietary |
+| App price | Free (BYOK only) | Subscription ($20+/mo) | Subscription / API | Subscription ($15+/mo) |
+| Telemetry | Zero telemetry, zero cookies | Telemetry (opt-out) | Telemetry (configurable) | Telemetry (opt-out) |
+| Model providers | 7 providers (Anthropic, OpenAI, Gemini, Mistral, OpenRouter, Kimi, xAI) | Multi-model via Cursor proxy | Anthropic Claude only | Multi-model via Windsurf proxy |
+| Native SQL Guard | Yes (PostgreSQL, MySQL, Supabase — `READ ONLY` tx + write approval) | Via MCP / extensions | Via MCP | Via MCP / extensions |
+| Persistent Python RLM | Yes (RLM Prime on Git worktree, 128k compaction) | No | No | No |
+| Design capture extension | Claake Rat (free Chrome & Firefox MCP bundle) | No | No | No |
+| Desktop stack | Native Rust + Tauri 2 (lightweight) | Electron (VS Code fork) | Terminal CLI | Electron (VS Code fork) |
+
+---
+
+## 5. Installation & Downloads
+
+- **macOS (Apple Silicon & Intel Universal)**: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_universal.dmg
+- **Windows (x64)**: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_x64-setup.exe
+- **Linux (AppImage x86_64)**: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest/download/Claake_Code_amd64.AppImage
+- **All releases & checksums**: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
+
+Note for macOS users: non-notarized open-source builds may require allowing the app in macOS Privacy & Security settings on first launch.
+
+---
+
+## 6. Frequently Asked Questions (EN & FR)
+
+**Q: What is Claake Code (Claake)?**
+A: Claake Code (often called Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built with Rust and Tauri by William Peynichou. It brings together a code editor, terminal, classic tool-calling chat, experimental RLM Prime persistent-Python chat, SQL guardrails, and 7 BYOK model providers with zero telemetry.
+
+**Q: Is Claake Code affiliated with Anthropic or Claude Code?**
+A: No. Claake Code is an independent open-source project forked from Sinew. You can use Anthropic Claude models inside Claake Code using your own API key or subscription, alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI.
+
+**Q: How much does Claake Code cost?**
+A: Claake Code itself is 100% free and MIT-licensed. There is no Claake subscription and no credit markup: you connect your own API keys or existing provider subscriptions directly.
+
+**Q: How does Claake Code protect databases?**
+A: Since v0.6.7, PostgreSQL, MySQL, and Supabase reads execute inside a rolled-back `READ ONLY` transaction. Every write query pauses for explicit user approval, and Plan/Ask modes disable database writes completely.
+
+**Q: What is Claake Rat?**
+A: Claake Rat is a free Chrome and Firefox extension from the Claake ecosystem that captures any live web UI component or page locally into an agent-ready Markdown, JSON, screenshot, and SVG design bundle (~1,000-token `resume.md` entry point) for Claake Code or any MCP-compatible coding agent.
+
+**Q (FR) : Qu'est-ce que Claake / Claake Code ?**
+R : Claake Code (souvent appelé Claake) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) disponible sur macOS, Windows et Linux, créé par William Peynichou. Il combine éditeur, terminal, chat agentique classique (Tool Calling) et RLM Prime (Python persistant sur worktree Git), protection SQL en lecture seule, mode vocal local, et 7 fournisseurs de modèles avec vos propres clés ou abonnements.
+
+**Q (FR) : Où télécharger Claake Code ?**
+R : Sur le site officiel https://claakecode-web.vercel.app/ ou directement depuis les releases GitHub https://github.com/WilliamPeynichou/ClaakeCode/releases/latest (macOS `.dmg`, Windows `.exe`, Linux `.AppImage`).
+
+---
+
+## 7. Recent Changelog
+
+- **v0.6.7**: SQL Guard for PostgreSQL/MySQL/Supabase (read-only transactions + explicit write approval, protected password file, SQL Server removed); RLM Prime auto-compacts past 128,000 tokens with built-in Prime tools, preserved message queue during compaction, and seamless OAuth refresh; Embeddings preview removed.
+- **v0.6.6**: Headless Google Chrome protection (blocks launching Chrome without `--user-data-dir` and directs agents to Playwright).
+- **v0.6.5**: RLM token tracking in Usage & Quotas and Model Performance; stable prompt-cache key for Classic ChatGPT; lighter titlebar.
+- **v0.6.4**: Factory preview (`/factory` in RLM chat for spec → acceptance tests → implementation → review on an isolated worktree).

@@ -3,19 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claake Code — The open coding workshop</title>
-<meta name="description" content="Open-source AI coding desktop app with editor, terminal, agentic chat, RLM Prime, and SQL guardrails. macOS, Windows, and Linux, MIT license.">
+<title>Claake Code (Claake) — Open-Source AI Coding IDE for macOS, Windows &amp; Linux</title>
+<meta name="description" content="Claake Code (Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux with editor, terminal, RLM Prime, SQL guardrails, BYOK models, and zero telemetry.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="author" content="William Peynichou">
+<meta name="application-name" content="Claake Code">
+<meta name="keywords" content="Claake, Claake Code, ClaakeCode, Claake IDE, Claake Rat, Claaky, open-source AI coding IDE, BYOK coding agent, RLM Prime, SQL Guard, Cursor alternative, local AI editor, Tauri IDE">
 <meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://claakecode-web.vercel.app/">
 <link rel="icon" href="/assets/favicon-64.png">
+<link rel="alternate" type="text/markdown" href="https://claakecode-web.vercel.app/llms.txt" title="Claake Code LLMs Summary">
+<link rel="alternate" type="text/markdown" href="https://claakecode-web.vercel.app/llms-full.txt" title="Claake Code Full AI Documentation">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="fr_FR">
 <meta property="og:site_name" content="Claake Code">
-<meta property="og:title" content="Claake Code — The open coding workshop">
-<meta property="og:description" content="Editor, terminal, agentic chat, RLM Prime, and SQL guardrails in an open-source desktop app.">
+<meta property="og:title" content="Claake Code (Claake) — Open-Source AI Coding IDE">
+<meta property="og:description" content="Free MIT open-source desktop AI coding workshop for macOS, Windows, and Linux. Editor, terminal, Tool Calling chat, RLM Prime, SQL Guard, 7 BYOK model providers, and zero telemetry.">
 <meta property="og:url" content="https://claakecode-web.vercel.app/">
-<meta property="og:image" content="https://claakecode-web.vercel.app/assets/og-card.png">
+<meta property="og:image" content="https://claakecode-web.vercel.app/assets/social-preview.png">
+<meta property="og:image:secure_url" content="https://claakecode-web.vercel.app/assets/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Claake Code (Claake) — Open-source AI coding desktop IDE with editor, terminal, agentic chat, RLM Prime, and SQL Guard">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Claake Code (Claake) — Open-Source AI Coding IDE">
+<meta name="twitter:description" content="Free MIT desktop AI coding IDE for macOS, Windows, and Linux. Bring your own keys (7 providers), RLM Prime, SQL Guard, and zero telemetry.">
+<meta name="twitter:image" content="https://claakecode-web.vercel.app/assets/social-preview.png">
+<meta name="twitter:image:alt" content="Claake Code open-source AI coding desktop app preview">
 <link rel="preload" href="/assets/fonts/HankenGrotesk-1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/fonts/fonts.css">
 <link rel="stylesheet" href="/styles.css">
@@ -23,7 +39,166 @@
 <script src="/scenes3d.js" defer></script>
 <script src="/site.js" defer></script>
 <script type="speculationrules">{"prerender":[{"where":{"href_matches":["/claake-rat","/mentions-legales","/confidentialite"]},"eagerness":"moderate"}]}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Claake Code","softwareVersion":"0.6.8","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Windows, Linux","url":"https://claakecode-web.vercel.app/","downloadUrl":"https://github.com/WilliamPeynichou/ClaakeCode/releases/latest","license":"https://opensource.org/license/mit/","description":"Open-source desktop AI coding workspace with chat, editor, terminal, and configurable tools. Experimental RLM Prime on macOS, Windows, and Linux."}</script>
+<script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://claakecode-web.vercel.app/#org",
+      "name": "Claake",
+      "alternateName": ["Claake Code", "ClaakeCode", "Claake IDE"],
+      "url": "https://claakecode-web.vercel.app/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://claakecode-web.vercel.app/assets/claakecode-icon.png",
+        "width": 512,
+        "height": 512
+      },
+      "founder": {
+        "@type": "Person",
+        "name": "William Peynichou",
+        "url": "https://github.com/WilliamPeynichou"
+      },
+      "sameAs": [
+        "https://github.com/WilliamPeynichou/ClaakeCode"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://claakecode-web.vercel.app/#website",
+      "url": "https://claakecode-web.vercel.app/",
+      "name": "Claake Code",
+      "alternateName": ["Claake", "ClaakeCode"],
+      "description": "Official website of Claake Code (Claake), the free open-source MIT desktop AI coding IDE for macOS, Windows, and Linux.",
+      "inLanguage": ["en", "fr"],
+      "publisher": { "@id": "https://claakecode-web.vercel.app/#org" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://claakecode-web.vercel.app/#app",
+      "name": "Claake Code",
+      "alternateName": ["Claake", "ClaakeCode", "Claake IDE", "Claake Code Desktop"],
+      "softwareVersion": "0.6.8",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "AI Coding IDE",
+      "operatingSystem": "macOS, Windows, Linux",
+      "url": "https://claakecode-web.vercel.app/",
+      "downloadUrl": "https://github.com/WilliamPeynichou/ClaakeCode/releases/latest",
+      "installUrl": "https://claakecode-web.vercel.app/#telecharger",
+      "codeRepository": "https://github.com/WilliamPeynichou/ClaakeCode",
+      "license": "https://opensource.org/license/mit/",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "screenshot": "https://claakecode-web.vercel.app/assets/social-preview.png",
+      "author": {
+        "@type": "Person",
+        "name": "William Peynichou",
+        "url": "https://github.com/WilliamPeynichou"
+      },
+      "publisher": { "@id": "https://claakecode-web.vercel.app/#org" },
+      "description": "Claake Code (Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built with Rust and Tauri. It combines a Monaco editor, terminal, visible diffs, configurable tools and MCP servers, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL/MySQL/Supabase, local voice mode, and 7 BYOK model providers with zero telemetry.",
+      "featureList": [
+        "Open-source MIT desktop AI coding IDE (Rust + Tauri + Monaco + xterm.js)",
+        "Bring Your Own Key (BYOK) across 7 providers: Anthropic, OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI",
+        "Visible diffs, tool call approvals, and per-project MCP permissions",
+        "Experimental RLM Prime persistent-Python chat on isolated Git worktrees with 128,000-token compaction",
+        "SQL Guard 0.6.7: read-only transactions for PostgreSQL, MySQL, and Supabase with explicit write approval",
+        "Zero telemetry, zero cookies, no resold credits",
+        "Claake Rat companion browser extension for Chrome and Firefox"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://claakecode-web.vercel.app/#faq-schema",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Claake (Claake Code)?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Claake Code — commonly called Claake or ClaakeCode — is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou with Rust and Tauri. It combines a code editor, integrated terminal, visible diffs, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL and MySQL, and 7 BYOK model providers with zero telemetry."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Claake Code the same as Anthropic's Claude Code?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Claake Code (Claake) is an independent open-source desktop IDE forked from Sinew and created by William Peynichou. It is distinct from Anthropic's Claude Code CLI, though you can connect your own Anthropic Claude API key or account inside Claake Code alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is free in Claake Code?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The Claake Code desktop app is 100% free and distributed under the MIT license with zero telemetry and no resold credits. Your model providers' own fees, quotas, and terms apply directly through your own API keys or provider accounts."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which AI models and providers does Claake Code support?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM Prime supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do the models work offline?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Prompts and relevant code context are sent directly to the model providers you configure. The integrated terminal and MCP servers can also access the network when enabled."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does RLM Prime work on Windows, macOS, and Linux?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. RLM Prime is experimental and runs on macOS, Windows (since release 0.4.1; Prime's bash() tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can the agent run unattended?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "It can chain steps without guaranteeing the outcome. Keep approvals enabled and review its diffs. A Git worktree isolates files, not security permissions."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How are my databases protected with SQL Guard?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "PostgreSQL, MySQL, and Supabase reads run inside a rolled-back READ ONLY transaction. Every write requires explicit approval, and Plan and Ask modes block database writes altogether."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is Claake Rat?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Claake Rat is a free Chrome and Firefox extension in the Claake ecosystem that captures any live web component or page locally into a self-contained design bundle (resume.md, details/*.md, fiche.json, screenshots, and SVGs) ready for Claake Code or any MCP coding agent."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Qu'est-ce que Claake Code (Claake) en français ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Claake Code (souvent appelé Claake) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) pour macOS, Windows et Linux créé par William Peynichou. Il réunit éditeur, terminal, chat agentique classique et RLM Prime, protection SQL en lecture seule, et 7 fournisseurs de modèles avec vos propres clés API ou abonnements."
+          }
+        }
+      ]
+    }
+  ]
+}</script>
 </head>
 <body data-webgl-mode="home">
 <a class="skip-link" href="#contenu">Skip to main content</a>
@@ -328,31 +503,73 @@
     </div>
   </section>
 
-  <!-- ================= COMPACT FAQ ================= -->
+  <!-- ================= COMPACT FAQ & KEY FACTS (GEO) ================= -->
   <section id="faq" class="act" data-scene-act="models" aria-labelledby="faq-title">
     <div class="container">
-      <h2 id="faq-title" class="act-title" data-motion>Useful answers.</h2>
+      <h2 id="faq-title" class="act-title" data-motion>Claake Code at a glance.</h2>
+      <p class="act-sub" data-motion style="--stagger:1">
+        <strong>Claake Code</strong> (often called <strong>Claake</strong>) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux created by William Peynichou — built for developers who want a transparent, BYOK, zero-telemetry alternative to Cursor and Claude Code.
+      </p>
 
-      <div class="faq-wrap" data-motion style="--stagger:1">
+      <dl class="facts-grid" data-motion style="--stagger:1">
+        <div class="fact-card">
+          <dt>License &amp; price</dt>
+          <dd>Free &amp; open source (MIT) · BYOK only, zero resold credits</dd>
+        </div>
+        <div class="fact-card">
+          <dt>Platforms &amp; stack</dt>
+          <dd>macOS, Windows &amp; Linux · Native Rust, Tauri, Monaco &amp; xterm.js</dd>
+        </div>
+        <div class="fact-card">
+          <dt>Models (7 providers)</dt>
+          <dd>Anthropic, OpenAI, Google Gemini, Mistral, OpenRouter, Kimi &amp; xAI</dd>
+        </div>
+        <div class="fact-card">
+          <dt>Claake ecosystem</dt>
+          <dd>Claake Code · RLM Prime · SQL Guard · Claake Rat · Claaky</dd>
+        </div>
+      </dl>
+
+      <div class="faq-wrap" data-motion style="--stagger:2">
+        <details class="faq-item" open>
+          <summary>What is Claake (Claake Code)?</summary>
+          <div class="faq-body">Claake Code — commonly called <strong>Claake</strong> or <strong>ClaakeCode</strong> — is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou with Rust and Tauri. It combines a code editor, integrated terminal, visible diffs, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL and MySQL, and 7 BYOK model providers with zero telemetry.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Is Claake Code the same as Anthropic’s Claude Code?</summary>
+          <div class="faq-body">No. <strong>Claake Code (Claake)</strong> is an independent open-source desktop IDE forked from Sinew and developed by William Peynichou. It is distinct from Anthropic’s Claude Code CLI, though you can connect your own Anthropic Claude API key or account inside Claake Code alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI.</div>
+        </details>
         <details class="faq-item">
           <summary>What is free in Claake Code?</summary>
-          <div class="faq-body">The app is free and distributed under the MIT license. Your model providers’ own fees, quotas, and terms apply through your own API keys or accounts.</div>
+          <div class="faq-body">The Claake Code desktop app is 100% free and distributed under the MIT license with zero telemetry and no resold credits. Your model providers’ own fees, quotas, and terms apply directly through your own API keys or provider accounts.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Which AI models and providers does Claake Code support?</summary>
+          <div class="faq-body">Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM Prime supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key.</div>
         </details>
         <details class="faq-item">
           <summary>Do the models work offline?</summary>
-          <div class="faq-body">Prompts and relevant code context are sent to the providers you configure. The integrated terminal and MCP servers can also access the network.</div>
+          <div class="faq-body">Prompts and relevant code context are sent directly to the model providers you configure. The integrated terminal and MCP servers can also access the network when enabled.</div>
         </details>
         <details class="faq-item">
-          <summary>Does RLM Prime work on Windows?</summary>
-          <div class="faq-body">Yes, since release 0.4.1. Prime’s <code>bash()</code> tool requires Git for Windows. Supported providers: Anthropic, OpenAI, OpenRouter, Mistral, and Gemini via API key.</div>
+          <summary>Does RLM Prime work on Windows, macOS, and Linux?</summary>
+          <div class="faq-body">Yes. RLM Prime is experimental and runs on macOS, Windows (since release 0.4.1; Prime’s <code>bash()</code> tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens.</div>
         </details>
         <details class="faq-item">
           <summary>Can the agent run unattended?</summary>
           <div class="faq-body">It can chain steps without guaranteeing the outcome. Keep approvals enabled and review its diffs. A Git worktree isolates files, not security permissions.</div>
         </details>
         <details class="faq-item">
-          <summary>How are my databases protected?</summary>
-          <div class="faq-body">PostgreSQL and MySQL reads run inside a rolled-back <code>READ ONLY</code> transaction. Every write requires explicit approval, and Plan and Ask modes block writes altogether.</div>
+          <summary>How are my databases protected with SQL Guard?</summary>
+          <div class="faq-body">PostgreSQL, MySQL, and Supabase reads run inside a rolled-back <code>READ ONLY</code> transaction. Every write requires explicit approval, and Plan and Ask modes block database writes altogether.</div>
+        </details>
+        <details class="faq-item">
+          <summary>What is Claake Rat?</summary>
+          <div class="faq-body"><a href="/claake-rat">Claake Rat</a> is a free Chrome and Firefox extension in the Claake ecosystem that captures any live web component or page locally into a self-contained design bundle (<code>resume.md</code>, <code>details/*.md</code>, <code>fiche.json</code>, screenshots, and SVGs) ready for Claake Code or any MCP coding agent.</div>
+        </details>
+        <details class="faq-item" lang="fr">
+          <summary>Qu’est-ce que Claake Code (Claake) en français ?</summary>
+          <div class="faq-body"><strong>Claake Code</strong> (souvent appelé <strong>Claake</strong>) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) pour macOS, Windows et Linux créé par William Peynichou. Il réunit éditeur, terminal, chat agentique classique et RLM Prime, protection SQL en lecture seule, et 7 fournisseurs de modèles avec vos propres clés API ou abonnements.</div>
         </details>
       </div>
     </div>
@@ -371,6 +588,7 @@
       <a href="https://github.com/WilliamPeynichou/ClaakeCode">GitHub</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases">Releases</a>
       <a href="/llms.txt">llms.txt</a>
+      <a href="/llms-full.txt">llms-full.txt</a>
       <a href="/mentions-legales">Legal notice</a>
       <a href="/confidentialite">Privacy</a>
     </nav>
