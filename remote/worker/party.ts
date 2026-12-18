@@ -421,12 +421,20 @@ export class PartyHub extends DurableObject<AskEnv> {
       return new Response("Bad party parameters", { status: 400 });
     }
 
-    // One socket per user: the older one is closed, and its close sends no member_left.
-    for (const { ws, att } of this.open()) if (att.userId === userId) closeSocket(ws, 4000, "replaced");
-
-    const peers = this.open()
-      .filter(({ att }) => att.userId !== userId)
-      .map(({ att }) => ({ login: att.login, pk: att.pk, presence: att.presence, chatVisible: att.chatVisible }));
+    // A user may have several sockets (desktop and phone); peers lists each other member once,
+    // preferring the socket that has a public key.
+    const byLogin = new Map<string, HubAttachment>();
+    for (const { att } of this.open()) {
+      if (att.userId === userId) continue;
+      const known = byLogin.get(att.userId);
+      if (!known || (!known.pk && att.pk)) byLogin.set(att.userId, att);
+    }
+    const peers = [...byLogin.values()].map((att) => ({
+      login: att.login,
+      pk: att.pk,
+      presence: att.presence,
+      chatVisible: att.chatVisible,
+    }));
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({

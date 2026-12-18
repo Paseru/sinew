@@ -403,18 +403,33 @@ test("a reconnecting member replays the cipher frames it missed", async () => {
   carol.ws.close();
 });
 
-test("a second socket of the same user replaces the first one without announcing a departure", async () => {
+test("a second socket of the same user keeps both open and both receive cipher frames; member_left only after both close", async () => {
   const { hubAlice: alice, hubBob: bob } = globalThis;
   alice.frames.length = 0;
-  const second = await partySocket(tokens.bob, { partyId: PARTY, pk: keys.bob });
-  assert.deepEqual(await bob.closed, { code: 4000, reason: "replaced" });
-  await settle();
-  assert.equal(alice.frames.filter((f) => f.type === "party_member_left" && f.login === "bob").length, 0, "bob is still connected");
-  assert.deepEqual(second.frames.find(ofType("party_joined")).members.sort(), ["alice", "bob"]);
+  const second = await partySocket(tokens.bob, { partyId: PARTY });
+  assert.deepEqual(second.frames.find(ofType("party_joined")).members.slice().sort(), ["alice", "bob"]);
+  assert.deepEqual(second.frames.find(ofType("party_joined")).peers.map((p) => [p.login, p.pk]), [["alice", keys.alice]]);
 
+  const cipher = { type: "party_cipher", partyId: PARTY, nonceB64: "AAAAAAAAAAAAAAAA", ciphertextB64: "c4", keyEpoch: 1 };
+  sendJson(alice, cipher);
+  await waitFor(bob, (f) => f.type === "party_cipher" && f.seq === 4);
+  await waitFor(second, (f) => f.type === "party_cipher" && f.seq === 4);
+  sendJson(bob, { ...cipher, ciphertextB64: "c5" });
+  await waitFor(alice, (f) => f.type === "party_cipher" && f.seq === 5);
+  await waitFor(second, (f) => f.type === "party_cipher" && f.seq === 5);
+
+  // A seal for bob reaches both of his sockets.
+  sendJson(alice, { type: "party_key_seal", partyId: PARTY, toLogin: "bob", senderPublicB64: keys.alice, nonceB64: "AAAAAAAAAAAAAAAA", ciphertextB64: "s", keyEpoch: 1 });
+  await waitFor(bob, ofType("party_key_seal"));
+  await waitFor(second, ofType("party_key_seal"));
+
+  const leftBob = (f) => f.type === "party_member_left" && f.login === "bob";
+  bob.ws.close();
+  assert.equal((await bob.closed).code, 1000);
+  await settle();
+  assert.equal(alice.frames.filter(leftBob).length, 0, "bob still has an open socket");
   second.ws.close();
   assert.equal((await second.closed).code, 1000);
-  const left = await waitFor(alice, (f) => f.type === "party_member_left" && f.login === "bob");
-  assert.deepEqual(left, { type: "party_member_left", login: "bob", status: "offline", hostLogin: "alice" });
+  assert.deepEqual(await waitFor(alice, leftBob), { type: "party_member_left", login: "bob", status: "offline", hostLogin: "alice" });
   alice.ws.close();
 });
