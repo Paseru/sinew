@@ -192,7 +192,7 @@ export function HomeScreen({ remote, onOpen, onSettings }: {
             </span>
             <span className="row__text">
               <strong>RLM</strong>
-              <span>Agent Prime avec Python persistant, dans un worktree Git.</span>
+              <span>Agent RLM avec Python persistant, dans un worktree Git.</span>
             </span>
           </button>
         </div>

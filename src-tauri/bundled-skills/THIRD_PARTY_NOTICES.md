@@ -1,4 +1,10 @@
-# Third-party skills bundled with Claake Code
+# Third-party software bundled with Claake Code
+
+## RLM engine
+
+The RLM chat runs on `prime-agent` (pinned commit in `scripts/prepare-prime-sidecar.mjs`), MIT licensed. Copyright (c) 2025-2026 Prime Intellect Ltd.; the project is a port of work Copyright (c) 2025 Mario Zechner, also under MIT. Full notice: `_licenses/prime-agent-MIT.txt`, also installed as `prime/LICENSE` in the app resources.
+
+## Skills
 
 Each skill folder keeps its own license file when the author provided one.
 

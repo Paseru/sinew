@@ -356,7 +356,7 @@ where
         // No daemon or memory from one arm can contaminate another arm or a real chat.
         let cleanup = sidecar.stop().await;
         let result = trial?;
-        cleanup.context("stop isolated Prime benchmark")?;
+        cleanup.context("stop isolated RLM benchmark")?;
         Ok::<_, anyhow::Error>(result)
     }
     .await;
@@ -414,7 +414,7 @@ async fn run_rlm_trial(
         tokio::select! {
             result = &mut run => result,
             _ = cmd_rx.recv() => Err(anyhow::anyhow!("interrupted")),
-            _ = budget_rx.recv() => Err(anyhow::anyhow!("Prime task tool budget exceeded")),
+            _ = budget_rx.recv() => Err(anyhow::anyhow!("RLM task tool budget exceeded")),
         }
     };
     if execution.is_err() || cancel.is_cancelled() {
@@ -428,10 +428,10 @@ async fn run_rlm_trial(
         bail!("{error}");
     }
     if !finished {
-        bail!("Prime task ended without a successful terminal event");
+        bail!("RLM task ended without a successful terminal event");
     }
     if tools > task.max_tool_rounds {
-        bail!("Prime task tool budget exceeded");
+        bail!("RLM task tool budget exceeded");
     }
     outcome.tool_rounds = tools as u64;
     outcome.passed = matches!(judge(&task.guard, root, None).await, GuardVerdict::Pass);
@@ -758,7 +758,7 @@ mod tests {
             )
             .await;
             if failed {
-                assert!(result.unwrap_err().to_string().contains("Prime run failed"));
+                assert!(result.unwrap_err().to_string().contains("RLM run failed"));
             } else {
                 let outcome = result.unwrap();
                 assert_eq!(outcome.passed, write_file);

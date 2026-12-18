@@ -514,7 +514,7 @@ export function PartyCenterView({
                             <span className="xblade-gamertag">@{m.login}</span>
                             <span
                               className="xblade-bubble__kind"
-                              title={m.harness === "rlm" ? "RLM (Prime)" : "Tool Calling"}
+                              title={m.harness === "rlm" ? "RLM" : "Tool Calling"}
                             >
                               {harnessTag(m.harness)}
                             </span>
@@ -682,7 +682,7 @@ export function PartyCenterView({
                               <span className="xblade-bubble__author">@{m.senderLogin}</span>
                               <span
                                 className="xblade-bubble__kind"
-                                title={tag === "RLM" ? "RLM (Prime)" : "Tool Calling"}
+                                title={tag === "RLM" ? "RLM" : "Tool Calling"}
                               >
                                 {tag}
                               </span>

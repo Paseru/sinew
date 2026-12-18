@@ -274,7 +274,7 @@ fn prime_provider(provider: &str, credentials: &[(String, prime::PrimeCredential
         "mistral" => "mistral",
         GEMINI_API_PROVIDER => PRIME_GEMINI_PROVIDER,
         "google" => {
-            return Err("RLM chat cannot use the Google login: Prime has no Gemini Code Assist provider".into())
+            return Err("RLM chat cannot use the Google login: the RLM engine has no Gemini Code Assist provider".into())
         }
         other => return Err(format!("RLM chat does not support provider '{other}' yet")),
     };
@@ -347,7 +347,7 @@ async fn apply_model(
     credentials: &[(String, prime::PrimeCredential)],
 ) -> std::result::Result<(), String> {
     let provider = prime_provider(&model.provider, credentials)?;
-    let refused = |err: anyhow::Error| format!("Prime refused model {}/{}: {}", model.provider, model.name, error_to_string(err));
+    let refused = |err: anyhow::Error| format!("RLM engine refused model {}/{}: {}", model.provider, model.name, error_to_string(err));
     match prime::set_model(socket, session_id, provider, &model.name).await {
         Ok(()) => {}
         // Use only Gemini models with a native catalog entry and validated provider settings.
@@ -379,7 +379,7 @@ fn sidecar_binary() -> std::result::Result<std::path::PathBuf, String> {
         .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
         .filter(|path| path.is_file())
         .ok_or_else(|| {
-            "Prime sidecar is not installed: this build does not bundle prime-agent (set CLAAKECODE_PRIME_BIN to a pinned binary)".to_string()
+            "RLM engine is not installed: this build does not bundle prime-agent (set CLAAKECODE_PRIME_BIN to a pinned binary)".to_string()
         })
 }
 
@@ -706,7 +706,7 @@ async fn ensure_observer(
     });
     runtime.observers.insert(observer_key, task);
     drop(runtime);
-    ready_rx.await.map_err(|_| "Prime observer could not attach".to_string())
+    ready_rx.await.map_err(|_| "RLM observer could not attach".to_string())
 }
 
 async fn clear_rlm_active(app: &AppHandle, state: &DesktopState, conversation_id: &str) {

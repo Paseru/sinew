@@ -32,6 +32,8 @@ const projectRoot = path.resolve(scriptDir, "..");
 const binariesDir = path.join(projectRoot, "src-tauri", "binaries");
 const runtimeDir = path.join(projectRoot, "src-tauri", "prime", "prime-agent-runtime");
 const skillsDir = path.join(projectRoot, "src-tauri", "prime", "skills");
+export const PRIME_LICENSE_SOURCE = path.join(projectRoot, "src-tauri", "bundled-skills", "_licenses", "prime-agent-MIT.txt");
+export const PRIME_LICENSE_DEST = path.join(projectRoot, "src-tauri", "prime", "LICENSE");
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
@@ -51,6 +53,7 @@ export async function preparePrime() {
   }
   await ensureRuntime();
   await ensureSkills();
+  await ensureLicense();
   if (process.platform === "darwin") {
     for (const name of ["uv", "prime-agent"]) {
       await lipo(name, triples);
@@ -171,6 +174,18 @@ async function ensureSkills() {
   });
   await fs.writeFile(stamp, `${PRIME_SHA}\n`);
   console.log(`prepared ${path.relative(projectRoot, skillsDir)}`);
+}
+
+/** Ships prime-agent's MIT notice next to the engine; it must match the LICENSE of the pinned commit. */
+async function ensureLicense() {
+  const committed = await fs.readFile(PRIME_LICENSE_SOURCE, "utf8");
+  const upstream = await fs.readFile(path.join(await primeSource(), "LICENSE"), "utf8");
+  if (upstream !== committed) {
+    throw new Error(`LICENSE of prime-agent ${PRIME_SHA} differs from ${path.relative(projectRoot, PRIME_LICENSE_SOURCE)}: review it, then update that file`);
+  }
+  await fs.mkdir(path.dirname(PRIME_LICENSE_DEST), { recursive: true });
+  await fs.writeFile(PRIME_LICENSE_DEST, committed);
+  console.log(`prepared ${path.relative(projectRoot, PRIME_LICENSE_DEST)}`);
 }
 
 async function lipo(name, triples) {

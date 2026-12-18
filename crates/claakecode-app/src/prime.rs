@@ -9,7 +9,7 @@ pub const PROTOCOL_VERSION: u32 = 7;
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 const SESSION_ALREADY_OPEN: &str =
-    "session already open in another Prime process (quit Claake Code completely, including Claaky in the menu bar and the dev version, then reopen it)";
+    "session already open in another RLM engine process (quit Claake Code completely, including Claaky in the menu bar and the dev version, then reopen it)";
 const PROVIDER_SIGN_IN_EXPIRED: &str =
     "provider sign-in expired or was revoked; send the message again, and reconnect the provider in Settings if it persists";
 
@@ -22,7 +22,7 @@ fn error_category(raw: &str) -> &'static str {
     else if matches!(raw, "Supervisor is shutting down" | "supervisor is shutting down" | "Session is shutting down") { "daemon shutting down" }
     else if raw == "Worker authentication failed" { "worker authentication refused" }
     else if raw.starts_with("Invalid create config:") || raw.starts_with("Invalid thinking level") { "invalid session configuration" }
-    else if raw.starts_with("Agent name \"") && raw.ends_with("\" is unavailable: an agent of that name already exists at depth 0 under this parent") { "another Prime session already uses this name" }
+    else if raw.starts_with("Agent name \"") && raw.ends_with("\" is unavailable: an agent of that name already exists at depth 0 under this parent") { "another RLM session already uses this name" }
     else if raw.starts_with("continueRecent is not supported:") { "explicit sessionPath required" }
     else if raw.contains("is already active in") || raw.starts_with("This session is currently open in another") { SESSION_ALREADY_OPEN }
     else if raw.starts_with("Provider authentication failed") || raw.starts_with("Authentication failed for \"") { PROVIDER_SIGN_IN_EXPIRED }
@@ -47,14 +47,14 @@ fn rejection(kind: &str, frame: &Value) -> String {
         _ => "unknown",
     };
     if frame["errorInfo"]["code"].as_str() == Some("session_already_active") {
-        return format!("Prime daemon rejected command `{kind}`: {SESSION_ALREADY_OPEN}");
+        return format!("RLM engine rejected command `{kind}`: {SESSION_ALREADY_OPEN}");
     }
-    format!("Prime daemon rejected command `{kind}`: {}", error_category(response_error(frame)))
+    format!("RLM engine rejected command `{kind}`: {}", error_category(response_error(frame)))
 }
 
 pub fn command_frame(id: &str, command: Value) -> Result<Value> {
     if command.get("type").and_then(Value::as_str).is_none() {
-        bail!("Prime command requires a type");
+        bail!("RLM command requires a type");
     }
     Ok(json!({"type":"command", "id":id,
         "protocol":{"name":"prime-agent.daemon","version":PROTOCOL_VERSION},
@@ -94,7 +94,7 @@ pub struct Connection {
 
 impl Connection {
     pub async fn connect(socket: &std::path::Path) -> Result<Self> {
-        let stream = open_stream(socket).await.context("connect Prime daemon")?;
+        let stream = open_stream(socket).await.context("connect RLM engine")?;
         let (reader, writer) = tokio::io::split(stream);
         Ok(Self { reader: BufReader::new(reader), writer })
     }
@@ -103,7 +103,7 @@ impl Connection {
     pub async fn send(&mut self, command: Value) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut bytes = serde_json::to_vec(&command_frame(&id, command)?)?;
-        if bytes.len() >= MAX_FRAME_BYTES { bail!("Prime command exceeds frame limit"); }
+        if bytes.len() >= MAX_FRAME_BYTES { bail!("RLM command exceeds frame limit"); }
         bytes.push(b'\n');
         self.writer.write_all(&bytes).await?;
         Ok(id)
@@ -116,16 +116,16 @@ impl Connection {
             let mut frame = Vec::new();
             loop {
                 let chunk = self.reader.fill_buf().await?;
-                if chunk.is_empty() { bail!("Prime daemon disconnected before response"); }
+                if chunk.is_empty() { bail!("RLM engine disconnected before response"); }
                 let n = chunk.iter().position(|b| *b == b'\n').map(|n| n + 1).unwrap_or(chunk.len());
-                if frame.len() + n > MAX_FRAME_BYTES { bail!("Prime daemon frame exceeds limit"); }
+                if frame.len() + n > MAX_FRAME_BYTES { bail!("RLM engine frame exceeds limit"); }
                 let complete = chunk[n - 1] == b'\n';
                 frame.extend_from_slice(&chunk[..n]);
                 self.reader.consume(n);
                 if complete { break; }
             }
             if frame.iter().all(u8::is_ascii_whitespace) { continue; }
-            return serde_json::from_slice(&frame).context("invalid Prime daemon JSON");
+            return serde_json::from_slice(&frame).context("invalid RLM engine JSON");
         }
     }
 }
@@ -153,7 +153,7 @@ pub async fn call(
             }
             on_event(value);
         }
-    }).await.context("Prime command timed out; outcome may be unknown, do not retry automatically")?
+    }).await.context("RLM command timed out; outcome may be unknown, do not retry automatically")?
 }
 
 /// Host-neutral view of a Prime `session_event`. The UI never sees raw Prime JSON.
@@ -389,7 +389,7 @@ pub async fn create_rlm_session_with(
 ) -> Result<(String, Option<String>)> {
     let created = create_session_config(socket, cwd, name, None, session_path, Some(append_system_prompt)).await?;
     if created.1.as_deref().is_none_or(|path| path.trim().is_empty()) {
-        bail!("Prime did not provide persisted RLM session");
+        bail!("RLM engine did not provide persisted RLM session");
     }
     Ok(created)
 }
@@ -405,7 +405,7 @@ async fn create_session_config(
     let mut command = json!({"type":"create","name":name,"config":config});
     if let Some(path) = session_path { command["sessionPath"] = json!(path); }
     let data = call(socket, command, Duration::from_secs(60), |_| {}).await?;
-    let id = data["activeSessionId"].as_str().map(str::to_string).context("Prime create returned no session id")?;
+    let id = data["activeSessionId"].as_str().map(str::to_string).context("RLM engine returned no session id")?;
     Ok((id, data["sessionFile"].as_str().map(str::to_string)))
 }
 
@@ -486,7 +486,7 @@ fn declaration_json(model: &ModelDeclaration) -> Value {
 /// chats and Prime's remembered default model may rely on them). Unreadable content is replaced.
 /// Prime rebuilds its registry on every model resolution, so a running daemon picks it up.
 pub fn declare_model(agent_dir: &std::path::Path, model: &ModelDeclaration) -> Result<()> {
-    std::fs::create_dir_all(agent_dir).context("create Prime agent dir")?;
+    std::fs::create_dir_all(agent_dir).context("create RLM agent dir")?;
     let target = agent_dir.join("models.json");
     let mut document = std::fs::read(&target)
         .ok()
@@ -501,8 +501,8 @@ pub fn declare_model(agent_dir: &std::path::Path, model: &ModelDeclaration) -> R
     list.retain(|entry| entry["id"] != model.id.as_str());
     list.push(declaration_json(model));
     let temp = agent_dir.join(".models.json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write Prime models file")?;
-    std::fs::rename(&temp, &target).context("install Prime models file")?;
+    std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write RLM models file")?;
+    std::fs::rename(&temp, &target).context("install RLM models file")?;
     Ok(())
 }
 
@@ -513,7 +513,7 @@ const COMPACTION_TRIGGER_TOKENS: u64 = 128_000;
 /// stores its own preferences there). A missing file is created; content that is not a JSON
 /// object is left untouched.
 fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
-    std::fs::create_dir_all(agent_dir).context("create Prime agent dir")?;
+    std::fs::create_dir_all(agent_dir).context("create RLM agent dir")?;
     let target = agent_dir.join("settings.json");
     let mut document = match std::fs::read(&target) {
         Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
@@ -524,15 +524,15 @@ fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
             }
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(error) => return Err(error).context("read Prime settings file"),
+        Err(error) => return Err(error).context("read RLM settings file"),
     };
     if !document["compaction"].is_object() {
         document["compaction"] = json!({});
     }
     document["compaction"]["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS);
     let temp = agent_dir.join(".settings.json.tmp");
-    std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write Prime settings file")?;
-    std::fs::rename(&temp, &target).context("install Prime settings file")?;
+    std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write RLM settings file")?;
+    std::fs::rename(&temp, &target).context("install RLM settings file")?;
     Ok(())
 }
 
@@ -541,7 +541,7 @@ fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
 async fn wait_response(connection: &mut Connection, id: &str) -> Result<Value> {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(30), connection.receive())
-            .await.context("Prime attach timed out")??;
+            .await.context("RLM attach timed out")??;
         if frame["type"] == "response" && frame["id"] == id {
             if frame["success"] != true { bail!("{}", rejection("attach", &frame)); }
             return Ok(frame["data"].clone());
@@ -580,7 +580,7 @@ pub fn parse_attach(data: &Value) -> AttachSnapshot {
 fn stop_error(message: &Value) -> Option<String> {
     match message["stopReason"].as_str().unwrap_or_default() {
         "aborted" => Some("aborted".into()),
-        "error" => Some(format!("Prime run failed: {}", error_category(message["errorMessage"].as_str().unwrap_or("")))),
+        "error" => Some(format!("RLM run failed: {}", error_category(message["errorMessage"].as_str().unwrap_or("")))),
         _ => None,
     }
 }
@@ -631,12 +631,12 @@ async fn drive_session(
         let received = if retained && !active { Ok(connection.receive().await) }
             else { tokio::time::timeout(max_idle, connection.receive()).await };
         let frame = match received {
-            Err(_) => bail!("Prime run stalled; outcome unknown"),
+            Err(_) => bail!("RLM run stalled; outcome unknown"),
             Ok(Ok(frame)) => frame,
             Ok(Err(err)) => {
                 reconnects += 1;
                 if reconnects > MAX_RECONNECTS {
-                    return Err(err.context("Prime connection lost; outcome unknown"));
+                    return Err(err.context("RLM engine connection lost; outcome unknown"));
                 }
                 tokio::time::sleep(Duration::from_millis(200 * u64::from(reconnects))).await;
                 let Ok(mut fresh) = Connection::connect(socket).await else { continue };
@@ -647,7 +647,7 @@ async fn drive_session(
                     Ok(data) => parse_attach(&data), Err(_) => continue,
                 };
                 if snapshot.generation.is_some() && generation.is_some() && snapshot.generation != generation {
-                    bail!("Prime daemon restarted during the run; outcome unknown");
+                    bail!("RLM engine restarted during the run; outcome unknown");
                 }
                 generation = snapshot.generation.clone().or(generation);
                 connection = fresh;
@@ -794,7 +794,7 @@ static AUTH_FILE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// effect without a restart.
 pub fn write_auth_file(agent_dir: &std::path::Path, credentials: &[(String, PrimeCredential)]) -> Result<()> {
     let _writing = AUTH_FILE_WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    std::fs::create_dir_all(agent_dir).context("create Prime agent dir")?;
+    std::fs::create_dir_all(agent_dir).context("create RLM agent dir")?;
     let mut document = serde_json::Map::new();
     for (provider, credential) in credentials {
         let value = match credential {
@@ -815,11 +815,11 @@ pub fn write_auth_file(agent_dir: &std::path::Path, credentials: &[(String, Prim
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
-        let mut file = options.open(&temp).context("open Prime auth file")?;
+        let mut file = options.open(&temp).context("open RLM auth file")?;
         file.write_all(serde_json::to_vec_pretty(&Value::Object(document))?.as_slice())?;
         file.sync_all()?;
     }
-    std::fs::rename(&temp, &target).context("install Prime auth file")?;
+    std::fs::rename(&temp, &target).context("install RLM auth file")?;
     Ok(())
 }
 
@@ -1141,7 +1141,7 @@ fn new_endpoint() -> Result<std::path::PathBuf> {
     let socket_dir = std::path::PathBuf::from("/tmp").join(format!("ccp-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
     std::fs::DirBuilder::new().mode(0o700).create(&socket_dir)?;
     let socket = std::fs::canonicalize(socket_dir)?.join("d.sock");
-    if socket.as_os_str().len() > 100 { bail!("Prime socket path too long"); }
+    if socket.as_os_str().len() > 100 { bail!("RLM socket path too long"); }
     Ok(socket)
 }
 
@@ -1194,7 +1194,7 @@ impl Sidecar {
         // A hidden console, inherited by the workers, Python and uv: no window flashes.
         #[cfg(windows)]
         command.creation_flags(CREATE_NO_WINDOW);
-        let mut child = command.spawn().context("spawn Prime sidecar")?;
+        let mut child = command.spawn().context("spawn RLM engine")?;
         let pgid = child.id();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         loop {
@@ -1204,11 +1204,11 @@ impl Sidecar {
                 #[cfg(windows)]
                 return Ok(Self { child, socket, pgid });
             }
-            if child.try_wait()?.is_some() { bail!("Prime sidecar exited during startup"); }
+            if child.try_wait()?.is_some() { bail!("RLM engine exited during startup"); }
             if tokio::time::Instant::now() > deadline {
                 if let Some(id) = pgid { kill_family(id); }
                 let _ = child.kill().await;
-                bail!("Prime sidecar socket unavailable");
+                bail!("RLM engine socket unavailable");
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -1440,22 +1440,22 @@ mod tests {
     fn diagnostics_never_echo_arbitrary_upstream_content() {
         for secret in ["k", "SECRET_API_KEY", "private words", "/private/path", "é秘密"] {
             let error = rejection(secret, &json!({"error":{"message":secret}}));
-            assert_eq!(error, "Prime daemon rejected command `unknown`: unclassified failure (upstream details withheld)");
+            assert_eq!(error, "RLM engine rejected command `unknown`: unclassified failure (upstream details withheld)");
             let message = json!({"stopReason":"error","errorMessage":secret});
-            assert_eq!(stop_error(&message).as_deref(), Some("Prime run failed: unclassified failure (upstream details withheld)"));
+            assert_eq!(stop_error(&message).as_deref(), Some("RLM run failed: unclassified failure (upstream details withheld)"));
             assert_eq!(stop_error(&json!({"stopReason":"aborted","errorMessage":secret})).as_deref(), Some("aborted"));
         }
         assert_eq!(rejection("set_model", &json!({"error":"Model not found: SECRET"})),
-            "Prime daemon rejected command `set_model`: model unavailable");
+            "RLM engine rejected command `set_model`: model unavailable");
         assert_eq!(error_category("No API key found for SECRET"), "provider authentication unavailable");
         assert_eq!(error_category("Unknown active session: SECRET"), "session unavailable");
         let revoked = "Provider authentication failed (authentication_error, 401): OAuth access token has been revoked. [request_id: req_SECRET]";
-        assert_eq!(stop_error(&json!({"stopReason":"error","errorMessage":revoked})), Some(format!("Prime run failed: {PROVIDER_SIGN_IN_EXPIRED}")));
+        assert_eq!(stop_error(&json!({"stopReason":"error","errorMessage":revoked})), Some(format!("RLM run failed: {PROVIDER_SIGN_IN_EXPIRED}")));
         assert_eq!(error_category("Authentication failed for \"anthropic\". Credentials may have expired.\n\nRun /login to update credentials."), PROVIDER_SIGN_IN_EXPIRED);
         assert!(error_category("Session file /SECRET.jsonl is already active in abc — open elsewhere").starts_with("session already open"));
         assert!(!error_category("Session file /SECRET.jsonl is already active in abc").contains("SECRET"));
         let duplicate = rejection("create", &json!({"error": "Agent name \"SECRET\" is unavailable: an agent of that name already exists at depth 0 under this parent"}));
-        assert_eq!(duplicate, "Prime daemon rejected command `create`: another Prime session already uses this name");
+        assert_eq!(duplicate, "RLM engine rejected command `create`: another RLM session already uses this name");
         assert!(!duplicate.contains("SECRET"));
         let refused = rejection("create", &json!({
             "error": "This session is currently open in another process (active in x) SECRET",
@@ -1468,7 +1468,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_failure_without_leaking_error_content() {
         let error = mock_response(b"{\"type\":\"response\",\"id\":\"REQUEST_ID\",\"success\":false,\"error\":\"SECRET_API_KEY\"}\n".to_vec()).await;
-        assert_eq!(error, "Prime daemon rejected command `list`: unclassified failure (upstream details withheld)");
+        assert_eq!(error, "RLM engine rejected command `list`: unclassified failure (upstream details withheld)");
         assert!(!error.contains("SECRET"));
     }
 
@@ -1607,7 +1607,7 @@ mod tests {
             });
             let result = create_rlm_session_with(&path, &std::env::temp_dir(), "memory", Some("reopen.jsonl"), "native memory policy").await;
             assert_eq!(result.is_ok(), persisted);
-            if !persisted { assert_eq!(result.unwrap_err().to_string(), "Prime did not provide persisted RLM session"); }
+            if !persisted { assert_eq!(result.unwrap_err().to_string(), "RLM engine did not provide persisted RLM session"); }
             server.await.unwrap();
             std::fs::remove_file(path).unwrap();
         }
@@ -1799,7 +1799,7 @@ mod tests {
         assert!(!is_model_unavailable(&refused("Unknown active session: s1")));
         assert_eq!(
             rejection("set_thinking_level", &json!({"error": "Invalid thinking level \"x\""})),
-            "Prime daemon rejected command `set_thinking_level`: invalid session configuration"
+            "RLM engine rejected command `set_thinking_level`: invalid session configuration"
         );
     }
 
@@ -1822,7 +1822,7 @@ mod tests {
         }).await.unwrap();
         let sid = create_session(&sidecar.socket, &root, "auth", None).await.unwrap();
         let refused = set_model(&sidecar.socket, &sid, "anthropic", "SECRET-short").await.unwrap_err().to_string();
-        assert_eq!(refused, "Prime daemon rejected command `set_model`: model unavailable");
+        assert_eq!(refused, "RLM engine rejected command `set_model`: model unavailable");
         assert!(!refused.contains("SECRET"));
         set_model(&sidecar.socket, &sid, "google", "gemini-4-neon").await.unwrap();
         let (native, file) = create_rlm_session_with(&sidecar.socket, &root, "native-memory", None,
