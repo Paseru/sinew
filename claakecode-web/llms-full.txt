@@ -6,7 +6,7 @@ Source code: https://github.com/WilliamPeynichou/ClaakeCode
 Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
 Author / Creator: William Peynichou
 License: MIT (free and open source)
-Current stable release: 0.6.7
+Current stable release: 0.6.10
 Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.exe`), Linux (`amd64.AppImage`)
 
 ---
@@ -109,6 +109,9 @@ R : Sur le site officiel https://claakecode-web.vercel.app/ ou directement depui
 
 ## 7. Recent Changelog
 
+- **v0.6.10**: Party works between teammates: an invited friend gets a notification, accepts, and joins the same party and end-to-end encrypted chat (up to six members); members can leave and rejoin through a new invite.
+- **v0.6.9**: Long RLM runs with subagents no longer stop on a `wait_for_headless_completion` timeout; the reply is streamed and saved when the run ends.
+- **v0.6.8**: Party preview: shared chat for up to six teammates, desktop Party view and floating panel, mobile Party tab, Party tools in Classic and RLM chats.
 - **v0.6.7**: SQL Guard for PostgreSQL/MySQL/Supabase (read-only transactions + explicit write approval, protected password file, SQL Server removed); RLM Prime auto-compacts past 128,000 tokens with built-in Prime tools, preserved message queue during compaction, and seamless OAuth refresh; Embeddings preview removed.
 - **v0.6.6**: Headless Google Chrome protection (blocks launching Chrome without `--user-data-dir` and directs agents to Playwright).
 - **v0.6.5**: RLM token tracking in Usage & Quotas and Model Performance; stable prompt-cache key for Classic ChatGPT; lighter titlebar.
