@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inference Learning in Claake Code | Claake Code</title>
+<meta name="description" content="In Claake Code, inference learning means the RLM agent can save lessons from corrections and reuse them in later sessions without retraining the underlying model.">
+<link rel="canonical" href="https://claake.com/learning">
+<link rel="icon" href="/assets/favicon-64.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Claake Code">
+<meta property="og:title" content="Inference Learning in Claake Code | Claake Code">
+<meta property="og:description" content="In Claake Code, inference learning means the RLM agent can save lessons from corrections and reuse them in later sessions without retraining the underlying model.">
+<meta property="og:url" content="https://claake.com/learning">
+<link rel="stylesheet" href="/assets/fonts/fonts.css">
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://claake.com/learning#article",
+      "headline": "Inference Learning in Claake Code",
+      "description": "In Claake Code, inference learning means the RLM agent can save lessons from corrections and reuse them in later sessions without retraining the underlying model.",
+      "inLanguage": "en",
+      "mainEntityOfPage": "https://claake.com/learning",
+      "publisher": {
+        "@id": "https://claake.com/#org"
+      },
+      "about": {
+        "@id": "https://claake.com/#app"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Claake Code",
+          "item": "https://claake.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Inference Learning in Claake Code",
+          "item": "https://claake.com/learning"
+        }
+      ]
+    }
+  ]
+}</script>
+</head>
+<body>
+<main class="container guide-page">
+<nav aria-label="Breadcrumb"><a href="/">Claake Code</a> <span aria-hidden="true">/</span> Inference Learning in Claake Code</nav>
+<article>
+<h1>Inference Learning in Claake Code</h1>
+<p class="guide-lead">In Claake Code, inference learning means the RLM agent can save lessons from corrections and reuse them in later sessions without retraining the underlying model.</p>
+<section><h2>What changes when the agent learns?</h2><p>The harness can update what the agent uses on future tasks, such as saved lessons and instructions. The language model’s weights stay the same. This is not model fine-tuning, and it applies to the experimental RLM mode, not Classic chat.</p></section>
+<section><h2>Example: keeping a date fix from regressing</h2><p>Suppose the agent fixes a date bug and you correct it: this project expects UTC at the storage boundary. The agent can verify the fix with a regression test and save a lesson to check that boundary next time it touches date handling. A later session can use that lesson instead of rediscovering the requirement. This example illustrates the workflow; it is not a benchmark.</p></section>
+<section><h2>Where inference learning fits</h2><p>Learning affects how the agent works, not which model you choose. <a href="/harness">See how the coding agent harness connects the model to its tools</a>.</p></section>
+</article>
+<p><a href="https://github.com/WilliamPeynichou/ClaakeCode">Claake Code on GitHub</a> · <a href="/#telecharger">Download Claake Code</a></p>
+</main>
+</body>
+</html>

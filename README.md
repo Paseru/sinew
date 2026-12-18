@@ -11,8 +11,12 @@
 
 <p align="center">
   <b>Claake Code</b> is a desktop AI coding harness you can reshape.<br/>
-  Every tool is toggleable, every description is editable, every provider is pluggable.
+  The Dynamic Harness IDE
 </p>
+
+Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model. RLM (Recursive Language Model) is experimental.
+
+[Official website](https://claake.com/) · [Coding agent harness](https://claake.com/harness) · [Inference learning](https://claake.com/learning)
 
 <p align="center">
   <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest"><b>⬇ Download</b></a> ·

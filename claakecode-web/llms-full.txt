@@ -1,5 +1,10 @@
 # Claake Code (Claake) — Complete Reference for AI Assistants & Search Engines
 
+Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.
+
+- [Coding agent harness](https://claake.com/harness)
+- [Inference learning](https://claake.com/learning)
+
 Canonical URL: https://claake.com/
 Summary index: https://claake.com/llms.txt
 Source code: https://github.com/WilliamPeynichou/ClaakeCode

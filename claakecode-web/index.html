@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claake Code (Claake) — Open-Source AI Coding IDE for macOS, Windows &amp; Linux</title>
-<meta name="description" content="Claake Code (Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux with editor, terminal, RLM Prime, SQL guardrails, BYOK models, and zero telemetry.">
+<title>Claake Code — The Dynamic Harness IDE</title>
+<meta name="description" content="Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="author" content="William Peynichou">
 <meta name="application-name" content="Claake Code">
-<meta name="keywords" content="Claake, Claake Code, ClaakeCode, Claake IDE, Claake Rat, Claaky, open-source AI coding IDE, BYOK coding agent, RLM Prime, SQL Guard, Cursor alternative, local AI editor, Tauri IDE">
+<meta name="keywords" content="Claake, Claake Code, ClaakeCode, Claake IDE, Claake Rat, Claaky, open-source AI coding IDE, BYOK coding agent, RLM, SQL Guard, Cursor alternative, local AI editor, Tauri IDE">
 <meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://claake.com/">
 <link rel="icon" href="/assets/favicon-64.png">
@@ -16,20 +16,19 @@
 <link rel="alternate" type="text/markdown" href="https://claake.com/llms-full.txt" title="Claake Code Full AI Documentation">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_US">
-<meta property="og:locale:alternate" content="fr_FR">
 <meta property="og:site_name" content="Claake Code">
-<meta property="og:title" content="Claake Code (Claake) — Open-Source AI Coding IDE">
-<meta property="og:description" content="Free MIT open-source desktop AI coding workshop for macOS, Windows, and Linux. Editor, terminal, Tool Calling chat, RLM Prime, SQL Guard, 7 BYOK model providers, and zero telemetry.">
+<meta property="og:title" content="Claake Code — The Dynamic Harness IDE">
+<meta property="og:description" content="Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.">
 <meta property="og:url" content="https://claake.com/">
 <meta property="og:image" content="https://claake.com/assets/social-preview.png">
 <meta property="og:image:secure_url" content="https://claake.com/assets/social-preview.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Claake Code (Claake) — Open-source AI coding desktop IDE with editor, terminal, agentic chat, RLM Prime, and SQL Guard">
+<meta property="og:image:alt" content="Claake Code (Claake) — Open-source AI coding desktop IDE with editor, terminal, agentic chat, RLM, and SQL Guard">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Claake Code (Claake) — Open-Source AI Coding IDE">
-<meta name="twitter:description" content="Free MIT desktop AI coding IDE for macOS, Windows, and Linux. Bring your own keys (7 providers), RLM Prime, SQL Guard, and zero telemetry.">
+<meta name="twitter:title" content="Claake Code — The Dynamic Harness IDE">
+<meta name="twitter:description" content="Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.">
 <meta name="twitter:image" content="https://claake.com/assets/social-preview.png">
 <meta name="twitter:image:alt" content="Claake Code open-source AI coding desktop app preview">
 <link rel="preload" href="/assets/fonts/HankenGrotesk-1.woff2" as="font" type="font/woff2" crossorigin>
@@ -46,7 +45,11 @@
       "@type": "Organization",
       "@id": "https://claake.com/#org",
       "name": "Claake",
-      "alternateName": ["Claake Code", "ClaakeCode", "Claake IDE"],
+      "alternateName": [
+        "Claake Code",
+        "ClaakeCode",
+        "Claake IDE"
+      ],
       "url": "https://claake.com/",
       "logo": {
         "@type": "ImageObject",
@@ -68,16 +71,29 @@
       "@id": "https://claake.com/#website",
       "url": "https://claake.com/",
       "name": "Claake Code",
-      "alternateName": ["Claake", "ClaakeCode"],
-      "description": "Official website of Claake Code (Claake), the free open-source MIT desktop AI coding IDE for macOS, Windows, and Linux.",
-      "inLanguage": ["en", "fr"],
-      "publisher": { "@id": "https://claake.com/#org" }
+      "alternateName": [
+        "Claake",
+        "ClaakeCode"
+      ],
+      "description": "Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.",
+      "inLanguage": [
+        "en",
+        "fr"
+      ],
+      "publisher": {
+        "@id": "https://claake.com/#org"
+      }
     },
     {
       "@type": "SoftwareApplication",
       "@id": "https://claake.com/#app",
       "name": "Claake Code",
-      "alternateName": ["Claake", "ClaakeCode", "Claake IDE", "Claake Code Desktop"],
+      "alternateName": [
+        "Claake",
+        "ClaakeCode",
+        "Claake IDE",
+        "Claake Code Desktop"
+      ],
       "softwareVersion": "0.6.10",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "AI Coding IDE",
@@ -99,13 +115,15 @@
         "name": "William Peynichou",
         "url": "https://github.com/WilliamPeynichou"
       },
-      "publisher": { "@id": "https://claake.com/#org" },
-      "description": "Claake Code (Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built with Rust and Tauri. It combines a Monaco editor, terminal, visible diffs, configurable tools and MCP servers, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL/MySQL/Supabase, local voice mode, and 7 BYOK model providers with zero telemetry.",
+      "publisher": {
+        "@id": "https://claake.com/#org"
+      },
+      "description": "Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.",
       "featureList": [
         "Open-source MIT desktop AI coding IDE (Rust + Tauri + Monaco + xterm.js)",
         "Bring Your Own Key (BYOK) across 7 providers: Anthropic, OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI",
         "Visible diffs, tool call approvals, and per-project MCP permissions",
-        "Experimental RLM Prime persistent-Python chat on isolated Git worktrees with 128,000-token compaction",
+        "Experimental RLM persistent-Python chat on isolated Git worktrees with 128,000-token compaction",
         "SQL Guard 0.6.7: read-only transactions for PostgreSQL, MySQL, and Supabase with explicit write approval",
         "Zero telemetry, zero cookies, no resold credits",
         "Claake Rat companion browser extension for Chrome and Firefox"
@@ -120,7 +138,7 @@
           "name": "What is Claake (Claake Code)?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Claake Code — commonly called Claake or ClaakeCode — is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou with Rust and Tauri. It combines a code editor, integrated terminal, visible diffs, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL and MySQL, and 7 BYOK model providers with zero telemetry."
+            "text": "Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model. The desktop app runs on macOS, Windows, and Linux and is licensed under MIT."
           }
         },
         {
@@ -144,7 +162,7 @@
           "name": "Which AI models and providers does Claake Code support?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM Prime supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key."
+            "text": "Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key."
           }
         },
         {
@@ -157,10 +175,10 @@
         },
         {
           "@type": "Question",
-          "name": "Does RLM Prime work on Windows, macOS, and Linux?",
+          "name": "Does RLM work on Windows, macOS, and Linux?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. RLM Prime is experimental and runs on macOS, Windows (since release 0.4.1; Prime's bash() tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens."
+            "text": "Yes. RLM is experimental and runs on macOS, Windows (since release 0.4.1; Prime's bash() tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens."
           }
         },
         {
@@ -203,7 +221,7 @@
 <nav class="chapter-rail" aria-label="Sections">
   <a class="chapter-dot is-active" href="#fonctions" data-chapter-dot="fonctions" aria-label="Overview"></a>
   <a class="chapter-dot" href="#atelier" data-chapter-dot="atelier" aria-label="Workshop"></a>
-  <a class="chapter-dot" href="#rlm" data-chapter-dot="rlm" aria-label="RLM Prime"></a>
+  <a class="chapter-dot" href="#rlm" data-chapter-dot="rlm" aria-label="RLM"></a>
   <a class="chapter-dot" href="#version" data-chapter-dot="version" aria-label="SQL Guard"></a>
   <a class="chapter-dot" href="#modeles" data-chapter-dot="modeles" aria-label="Models"></a>
   <a class="chapter-dot" href="#telecharger" data-chapter-dot="telecharger" aria-label="Download"></a>
@@ -218,7 +236,7 @@
 
     <nav class="header-nav" data-header-nav aria-label="Main navigation">
       <a href="#atelier">Workshop</a>
-      <a href="#rlm">RLM Prime</a>
+      <a href="#rlm">RLM</a>
       <a href="#version">SQL Guard</a>
       <a href="#modeles">Models</a>
       <a href="/claake-rat">Claake Rat</a>
@@ -243,7 +261,7 @@
 
   <nav id="mobile-nav" class="mobile-drawer" data-mobile-drawer aria-label="Mobile menu">
     <a href="#atelier">Workshop</a>
-    <a href="#rlm">RLM Prime</a>
+    <a href="#rlm">RLM</a>
     <a href="#version">SQL Guard 0.6.7</a>
     <a href="#modeles">Models</a>
     <a href="/claake-rat">Claake Rat</a>
@@ -257,10 +275,10 @@
     <div class="container">
       <div class="act-head">
         <h1 id="hero-title" class="hero-title">
-          <span class="line-mask"><span class="line-inner" style="--d:0">The open coding</span></span>
-          <span class="line-mask"><span class="line-inner" style="--d:1">workshop in view.</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:0">Claake Code</span></span>
+          <span class="line-mask"><span class="line-inner" style="--d:1">The Dynamic Harness IDE</span></span>
         </h1>
-        <p class="act-sub hero-stagger" style="--d:2">Editor, terminal, agentic chat, and RLM Prime in one open-source desktop app.</p>
+        <p class="act-sub hero-stagger" style="--d:2">Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.</p>
       </div>
 
       <div class="webgl-window is-hero" aria-hidden="true"></div>
@@ -383,8 +401,9 @@
   <section id="rlm" class="act act-stage" data-scene-act="rlm" aria-labelledby="rlm-title">
     <div class="container">
       <div class="act-head">
-        <h2 id="rlm-title" class="act-title" data-motion>RLM Prime keeps its memory.</h2>
-        <p class="act-sub" data-motion style="--stagger:1">A persistent Python session in a separate Git worktree, compacted at 128,000 tokens.</p>
+        <h2 id="rlm-title" class="act-title" data-motion>An agent harness that learns.</h2>
+        <p class="act-sub" data-motion style="--stagger:1">RLM stands for Recursive Language Model. In this experimental mode, the agent works in a persistent Python session and can turn corrections into lessons it can reuse. Classic mode uses direct tool calls.</p>
+      <p class="act-sub"><a href="/harness">What is a coding agent harness?</a> · <a href="/learning">How inference learning works</a></p>
       </div>
 
       <div class="webgl-window" aria-hidden="true"></div>
@@ -446,7 +465,7 @@
 
       <div class="filter-bar" role="group" aria-label="Filter by mode" data-motion style="--stagger:1">
         <button type="button" class="filter-btn" data-provider-filter="all" aria-pressed="true">All models</button>
-        <button type="button" class="filter-btn" data-provider-filter="rlm" aria-pressed="false">RLM Prime</button>
+        <button type="button" class="filter-btn" data-provider-filter="rlm" aria-pressed="false">RLM</button>
       </div>
 
       <div class="provider-ribbon" data-motion style="--stagger:2">
@@ -518,14 +537,14 @@
         </div>
         <div class="fact-card">
           <dt>Claake ecosystem</dt>
-          <dd>Claake Code · RLM Prime · SQL Guard · Claake Rat · Claaky</dd>
+          <dd>Claake Code · RLM · SQL Guard · Claake Rat · Claaky</dd>
         </div>
       </dl>
 
       <div class="faq-wrap" data-motion style="--stagger:2">
         <details class="faq-item" open>
           <summary>What is Claake (Claake Code)?</summary>
-          <div class="faq-body">Claake Code — commonly called <strong>Claake</strong> or <strong>ClaakeCode</strong> — is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou with Rust and Tauri. It combines a code editor, integrated terminal, visible diffs, classic Tool Calling chat, experimental RLM Prime persistent-Python chat, SQL Guard for PostgreSQL and MySQL, and 7 BYOK model providers with zero telemetry.</div>
+          <div class="faq-body">Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model. The desktop app runs on macOS, Windows, and Linux and is licensed under MIT.</div>
         </details>
         <details class="faq-item">
           <summary>Is Claake Code the same as Anthropic’s Claude Code?</summary>
@@ -537,15 +556,15 @@
         </details>
         <details class="faq-item">
           <summary>Which AI models and providers does Claake Code support?</summary>
-          <div class="faq-body">Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM Prime supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key.</div>
+          <div class="faq-body">Claake Code supports 7 BYOK model providers: Anthropic (Claude), OpenAI (GPT/Codex), Google Gemini, Mistral, OpenRouter, Kimi, and xAI (Grok). RLM supports Anthropic, OpenAI, OpenRouter, Mistral, and Google Gemini via API key.</div>
         </details>
         <details class="faq-item">
           <summary>Do the models work offline?</summary>
           <div class="faq-body">Prompts and relevant code context are sent directly to the model providers you configure. The integrated terminal and MCP servers can also access the network when enabled.</div>
         </details>
         <details class="faq-item">
-          <summary>Does RLM Prime work on Windows, macOS, and Linux?</summary>
-          <div class="faq-body">Yes. RLM Prime is experimental and runs on macOS, Windows (since release 0.4.1; Prime’s <code>bash()</code> tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens.</div>
+          <summary>Does RLM work on Windows, macOS, and Linux?</summary>
+          <div class="faq-body">Yes. RLM is experimental and runs on macOS, Windows (since release 0.4.1; Prime’s <code>bash()</code> tool requires Git for Windows), and Linux, inside a dedicated Git worktree with automatic compaction at 128,000 tokens.</div>
         </details>
         <details class="faq-item">
           <summary>Can the agent run unattended?</summary>

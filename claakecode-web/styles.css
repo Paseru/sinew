@@ -1255,3 +1255,12 @@ main,
   .js-motion .line-inner, .js-motion .hero-stagger, .js-motion [data-motion] { opacity: 1 !important; transform: none !important; }
   ::view-transition-new(root) { animation: none !important; }
 }
+
+/* Lightweight editorial pages share the site's typography and colors. */
+.guide-page { max-width: 760px; padding-block: clamp(2rem, 7vw, 6rem); overflow-wrap: anywhere; }
+.guide-page article { margin-block: 2rem; }
+.guide-page h1 { font-size: clamp(2.15rem, 6vw, 4rem); line-height: 1.08; letter-spacing: -0.035em; }
+.guide-page h2 { margin-top: 2rem; }
+.guide-page p { line-height: 1.65; }
+.guide-page .guide-lead { font-size: clamp(1.13rem, 2.5vw, 1.4rem); }
+.guide-page a, #rlm .act-sub a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: .16em; }
