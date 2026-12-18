@@ -29,6 +29,18 @@ export type MockOptions = {
   databaseSources?: SeedDatabaseSource[];
   /** When true, test_database_connection reports a failed connection. */
   databaseTestFails?: boolean;
+  /** Party state at start; inactive on "github.com/acme/app" with no invites or friends by default. */
+  party?: SeedParty;
+};
+
+export type SeedParty = {
+  /** Starts inside a Party named "feature" hosted by the local user. */
+  active?: boolean;
+  /** Fingerprint of the open repository (the workspace). */
+  repoFingerprint?: string;
+  localLogin?: string;
+  invites?: Array<{ id: string; slug: string; fromLogin: string; repoFingerprint?: string }>;
+  friends?: Array<{ id: string; login: string; status: "pending_in" | "pending_out" | "accepted"; online?: boolean }>;
 };
 
 export type SeedDatabaseSource = { id: string; name: string; connectionString: string };
@@ -172,6 +184,26 @@ export function installTauriMock(options: MockOptions) {
     warnings: r.warnings ?? [],
   });
   const findRepo = (id: string) => repos.find((r) => r.id === id);
+
+  // Party: in-memory hub state mirroring the PartyStateView / PartyInvite / PartyFriend contract.
+  const seedParty = options.party ?? {};
+  const partyLocal = seedParty.localLogin ?? "octocat";
+  const partyFingerprint = seedParty.repoFingerprint ?? "github.com/acme/app";
+  const partyMember = (login: string, isHost: boolean) => ({
+    login, branch: `party/feature/${login}`, harness: "classic", isHost, presence: "online", lastActivityMs: now,
+  });
+  let partyView: any = {
+    active: !!seedParty.active, partyId: seedParty.active ? "p-1" : null, slug: seedParty.active ? "feature" : null,
+    baseBranch: seedParty.active ? "main" : null, repoFingerprint: partyFingerprint, publishMode: "manual",
+    maxAutoReplies: 3, autoRepliesUsed: 0, shareContextWithAgent: false,
+    members: seedParty.active ? [partyMember(partyLocal, true)] : [], messages: [],
+    connection: seedParty.active ? "connected" : "offline", keyReady: !!seedParty.active, localLogin: partyLocal,
+    pendingInvites: [] as Array<{ login: string; expiresAtMs: number }>,
+  };
+  let partyInvites: any[] = (seedParty.invites ?? []).map((i) => ({
+    partyId: `p-${i.id}`, repoFingerprint: partyFingerprint, expiresAtMs: now + 600_000, ...i,
+  }));
+  let partyFriends: any[] = (seedParty.friends ?? []).map((f) => ({ online: true, sameRepo: false, ...f }));
 
   const callbacks = new Map<number, (payload: unknown) => void>();
   const listeners = new Map<string, number[]>();
@@ -464,6 +496,46 @@ export function installTauriMock(options: MockOptions) {
       branchMerged = true;
       return branchStatus(input.branch);
     },
+    // Party: invitations, friends and the shared state (deterministic, no network).
+    party_get_state: () => partyView,
+    party_list_invites: () => partyInvites.map((i) => ({ ...i })),
+    party_list_friends: () => partyFriends.map((f) => ({ ...f })),
+    party_respond_invite: ({ inviteId, accept }) => {
+      const invite = partyInvites.find((i) => i.id === inviteId);
+      partyInvites = partyInvites.filter((i) => i.id !== inviteId);
+      if (accept && invite) {
+        if (invite.repoFingerprint !== partyFingerprint) throw "Cette invitation concerne un autre dépôt : ouvre le même dépôt (même remote origin) puis accepte.";
+        partyView = { ...partyView, active: true, partyId: invite.partyId, slug: invite.slug, baseBranch: "main",
+          members: [partyMember(invite.fromLogin, true), partyMember(partyLocal, false)], connection: "connected", keyReady: true };
+      }
+      return partyView;
+    },
+    party_invite: ({ login }) => {
+      partyView = { ...partyView, pendingInvites: [...partyView.pendingInvites, { login, expiresAtMs: now + 600_000 }] };
+      return partyView;
+    },
+    party_add_friend: ({ login }) => {
+      partyFriends.push({ id: `f-${partyFriends.length + 1}`, login, status: "pending_out", online: false, sameRepo: false });
+      return partyFriends.map((f) => ({ ...f }));
+    },
+    party_accept_friend: ({ friendId }) => {
+      const friend = partyFriends.find((f) => f.id === friendId);
+      if (friend) friend.status = "accepted";
+      return partyFriends.map((f) => ({ ...f }));
+    },
+    party_update_presence: () => partyView,
+    party_mark_seen: () => partyView,
+    party_post_message: ({ kind, body, claimedFiles, origin }) => {
+      partyView = { ...partyView, messages: [...partyView.messages, {
+        id: `pm-${partyView.messages.length + 1}`, senderLogin: partyLocal, kind, body, claimedFiles, origin, createdAtMs: Date.now(),
+      }] };
+      return partyView;
+    },
+    create_conversation: () => {
+      const id = `c-classic-${conversations.length}`;
+      conversations.unshift(conv(id, "New chat", "classic"));
+      return bootstrap(id);
+    },
     "plugin:event|listen": ({ event, handler }) => {
       listeners.set(event, [...(listeners.get(event) ?? []), handler]);
       return handler;
@@ -472,7 +544,11 @@ export function installTauriMock(options: MockOptions) {
   };
 
   // Tests change server-side tickets, then push the desktop `tickets-changed` hint.
-  (window as any).__mock = { calls, tickets, ticketMessages, emit };
+  (window as any).__mock = {
+    calls, tickets, ticketMessages, emit,
+    // Party hub data: tests change it, then push the matching event.
+    party: { get invites() { return partyInvites; }, set invites(v) { partyInvites = v; }, get friends() { return partyFriends; }, set friends(v) { partyFriends = v; } },
+  };
   (window as any).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   (window as any).__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
