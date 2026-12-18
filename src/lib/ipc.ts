@@ -182,7 +182,7 @@ export type SubscriptionQuota = { provider: string; plan: string | null; windows
 export type QuotaResult = { provider: "anthropic" | "openai"; quota: SubscriptionQuota | null; error: string | null };
 
 export type BenchHarness = "classic" | "rlm";
-export type BenchTaskOutcome = { taskId: string; passed: boolean; toolRounds: number; inputTokens: number; outputTokens: number; durationMs: number; error: string | null };
+export type BenchTaskOutcome = { taskId: string; passed: boolean; toolRounds: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; promptTokens: number; usage: "unknown" | "partial" | "complete"; durationMs: number; error: string | null };
 export type BenchRunReport = {
   provider: string; model: string; harness: BenchHarness; tags: string[]; startedAtMs: number;
   outcomes: BenchTaskOutcome[]; stopped: boolean;

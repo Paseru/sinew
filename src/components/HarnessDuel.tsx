@@ -43,14 +43,17 @@ function useLive() {
 }
 
 // ---- metrics ----
-type Side = { passRate: number; runs: number; failedToRun: number; duration: number; tokens: number; rounds: number; cost: number | null };
+type Side = { passRate: number; runs: number; failedToRun: number; duration: number; tokens: number | null; rounds: number; cost: number | null };
 const median = (v: number[]) => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/** Whole prompt plus output, comparable across engines. Null unless every model call was measured. */
+const tokensOf = (o: BenchTaskOutcome) => (o.usage === "complete" ? o.promptTokens + o.outputTokens : null);
 function side(r: BenchRunReport): Side {
   const ok = r.outcomes.filter((o) => !o.error);
+  const measured = ok.map(tokensOf).filter((n): n is number => n != null);
   const avg = (f: (o: BenchTaskOutcome) => number) => (ok.length ? ok.reduce((s, o) => s + f(o), 0) / ok.length : 0);
   return {
     passRate: ok.length ? (ok.filter((o) => o.passed).length * 100) / ok.length : 0, runs: ok.length, failedToRun: r.outcomes.length - ok.length,
-    duration: median(ok.map((o) => o.durationMs)), tokens: avg((o) => o.inputTokens + o.outputTokens), rounds: avg((o) => o.toolRounds),
+    duration: median(ok.map((o) => o.durationMs)), tokens: measured.length ? measured.reduce((s, n) => s + n, 0) / measured.length : null, rounds: avg((o) => o.toolRounds),
     cost: r.apiCostUsd != null && r.outcomes.length ? r.apiCostUsd / r.outcomes.length : null,
   };
 }
@@ -96,7 +99,7 @@ function ScoreRing({ value, harness, label, sub }: { value: number; harness: Ben
 /** Five "higher is better" axes, each normalised against the better of the two engines. */
 function Radar({ a, b, axes }: { a: Side; b: Side; axes: string[] }) {
   const lowBetter = (x: number, y: number) => (x > 0 ? Math.min(x, y || x) / x : 1);
-  const score = (s: Side, o: Side) => [s.passRate / 100, lowBetter(s.duration, o.duration), lowBetter(s.tokens, o.tokens), lowBetter(s.rounds, o.rounds), s.cost != null && o.cost != null ? lowBetter(s.cost, o.cost) : 1];
+  const score = (s: Side, o: Side) => [s.passRate / 100, lowBetter(s.duration, o.duration), s.tokens != null && o.tokens != null ? lowBetter(s.tokens, o.tokens) : 1, lowBetter(s.rounds, o.rounds), s.cost != null && o.cost != null ? lowBetter(s.cost, o.cost) : 1];
   const R = 92, C = 120, n = axes.length;
   const pt = (i: number, v: number) => { const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [C + Math.cos(ang) * R * v, C + Math.sin(ang) * R * v]; };
   const poly = (vals: number[]) => vals.map((v, i) => pt(i, Math.max(0.04, v)).map((x) => x.toFixed(1)).join(",")).join(" ");
@@ -130,7 +133,7 @@ function TaskMatrix({ duel }: { duel: Duel }) {
   const by = (r: BenchRunReport, id: string) => r.outcomes.filter((o) => o.taskId === id);
   const maxMs = Math.max(1, ...[...duel.classic.outcomes, ...duel.rlm.outcomes].map((o) => o.durationMs));
   const cell = (os: BenchTaskOutcome[], h: BenchHarness) => <span className="duel-task__cell" data-h={h}>
-    {os.map((o, i) => <i key={i} data-state={o.error ? "error" : o.passed ? "pass" : "fail"} title={o.error ?? `${o.passed ? t.pass : t.fail} · ${(o.durationMs / 1000).toFixed(0)} s · ${compact(o.inputTokens + o.outputTokens)} tok`} />)}
+    {os.map((o, i) => <i key={i} data-state={o.error ? "error" : o.passed ? "pass" : "fail"} title={o.error ?? `${o.passed ? t.pass : t.fail} · ${(o.durationMs / 1000).toFixed(0)} s${tokensOf(o) != null ? ` · ${compact(tokensOf(o)!)} tok` : ""}`} />)}
     <b style={{ width: `${(median(os.map((o) => o.durationMs)) / maxMs) * 100}%` }} />
   </span>;
   return <div className="duel-tasks">{ids.map((id, i) => <div key={id} className="duel-task" style={{ animationDelay: `${i * 40}ms` }}>

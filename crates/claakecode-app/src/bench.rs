@@ -14,6 +14,7 @@ use claakecode_core::{ChatMessage, ModelRef, Part, Provider};
 
 use crate::agent::{run_turn, AgentEvent, AgentMode, EngineCommand, TurnCancel, TurnContext};
 use crate::prime::{self, Sidecar};
+use crate::token_tally::{family_usage, UsageCoverage, UsageTally};
 
 use crate::run_engine::{judge, Guard, GuardVerdict};
 use crate::{
@@ -46,8 +47,20 @@ pub struct TaskOutcome {
     pub task_id: String,
     pub passed: bool,
     pub tool_rounds: u64,
+    /// Raw provider counts. `input_tokens` excludes cached tokens on Anthropic and Prime but
+    /// includes them on OpenAI: compare engines with `prompt_tokens`.
     pub input_tokens: u64,
     pub output_tokens: u64,
+    #[serde(default)]
+    pub cache_read_tokens: u64,
+    #[serde(default)]
+    pub cache_creation_tokens: u64,
+    /// Whole prompt including cache; for RLM, the main session plus every subagent.
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    /// `Unknown` means no usage was measured (the counts above are then not zero but missing).
+    #[serde(default)]
+    pub usage: UsageCoverage,
     pub duration_ms: u64,
     pub error: Option<String>,
 }
@@ -188,6 +201,15 @@ fn system_prompt(base: &str, lesson: Option<&str>) -> String {
     }
 }
 
+fn record_usage(outcome: &mut TaskOutcome, tally: &UsageTally) {
+    outcome.input_tokens = tally.input;
+    outcome.output_tokens = tally.output;
+    outcome.cache_read_tokens = tally.cache_read;
+    outcome.cache_creation_tokens = tally.cache_write;
+    outcome.prompt_tokens = tally.prompt;
+    outcome.usage = tally.coverage();
+}
+
 fn empty_outcome(task: &BenchTask) -> TaskOutcome {
     TaskOutcome {
         task_id: task.id.clone(),
@@ -195,6 +217,10 @@ fn empty_outcome(task: &BenchTask) -> TaskOutcome {
         tool_rounds: 0,
         input_tokens: 0,
         output_tokens: 0,
+        cache_read_tokens: 0,
+        cache_creation_tokens: 0,
+        prompt_tokens: 0,
+        usage: UsageCoverage::Unknown,
         duration_ms: 0,
         error: None,
     }
@@ -280,25 +306,11 @@ pub async fn run_task(
         {
             outcome.tool_rounds += 1;
         }
-        for part in &message.parts {
-            let meta = match part {
-                Part::Text { meta, .. }
-                | Part::Thinking { meta, .. }
-                | Part::ToolCall { meta, .. } => meta,
-                _ => continue,
-            };
-            if let Some(usage) = meta.as_ref().and_then(|meta| meta.get("token_usage")) {
-                outcome.input_tokens += usage
-                    .get("input_tokens")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
-                outcome.output_tokens += usage
-                    .get("output_tokens")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
-            }
-        }
     }
+    record_usage(
+        &mut outcome,
+        &UsageTally::from_history(&output.history, output.compacted),
+    );
     if output.interrupted {
         outcome.error = Some("interrupted".into());
     } else {
@@ -329,6 +341,7 @@ where
 {
     let started = Instant::now();
     let mut outcome = empty_outcome(task);
+    let mut tally = UsageTally::default();
     let result = async {
         let workspace = prepare_workspace(task_dir)?;
         let policy = system_prompt(base_system_prompt, Some(RLM_BENCH_POLICY));
@@ -351,6 +364,7 @@ where
             &workspace.root,
             &cancel,
             &mut cmd_rx,
+            &mut tally,
         )
         .await;
         // No daemon or memory from one arm can contaminate another arm or a real chat.
@@ -362,7 +376,12 @@ where
     .await;
     match result {
         Ok(result) => outcome = result,
-        Err(error) => outcome.error = Some(format!("{error:#}")),
+        Err(error) => {
+            outcome.error = Some(format!("{error:#}"));
+            // Tokens spent before the failure stay visible, but the family was not read.
+            tally.unmeasured += 1;
+            record_usage(&mut outcome, &tally);
+        }
     }
     outcome.duration_ms = started.elapsed().as_millis() as u64;
     outcome
@@ -377,6 +396,7 @@ async fn run_rlm_trial(
     root: &Path,
     cancel: &TurnCancel,
     cmd_rx: &mut mpsc::UnboundedReceiver<EngineCommand>,
+    tally: &mut UsageTally,
 ) -> Result<TaskOutcome> {
     let mut outcome = empty_outcome(task);
     if cancel.is_cancelled() {
@@ -403,10 +423,7 @@ async fn run_rlm_trial(
                 AgentEvent::TurnFinished { .. } => finished = true,
                 AgentEvent::Error { message } => engine_error = Some(message),
                 AgentEvent::Interrupted => engine_error = Some("interrupted".into()),
-                AgentEvent::TokenUsage { usage, .. } => {
-                    outcome.input_tokens += u64::from(usage.input_tokens);
-                    outcome.output_tokens += u64::from(usage.output_tokens);
-                }
+                AgentEvent::TokenUsage { usage, .. } => tally.add(&usage),
                 _ => {}
             },
         );
@@ -434,6 +451,8 @@ async fn run_rlm_trial(
         bail!("RLM task tool budget exceeded");
     }
     outcome.tool_rounds = tools as u64;
+    *tally = family_usage(socket, session_id, *tally).await;
+    record_usage(&mut outcome, tally);
     outcome.passed = matches!(judge(&task.guard, root, None).await, GuardVerdict::Pass);
     Ok(outcome)
 }
@@ -755,6 +774,7 @@ mod tests {
                 &workspace.root,
                 &TurnCancel::new(tx),
                 &mut rx,
+                &mut UsageTally::default(),
             )
             .await;
             if failed {
@@ -812,7 +832,7 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let error = run_rlm_trial(&socket, "trial", &task, &workspace.root, &cancel, &mut rx)
+        let error = run_rlm_trial(&socket, "trial", &task, &workspace.root, &cancel, &mut rx, &mut UsageTally::default())
             .await
             .unwrap_err();
         assert_eq!(error.to_string(), "interrupted");

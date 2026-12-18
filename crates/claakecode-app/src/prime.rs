@@ -183,7 +183,7 @@ pub struct PrimeEnvelope {
 
 /// Prime normalises every provider like Anthropic: `input` excludes cache reads and writes,
 /// `totalTokens` covers the whole prompt plus output.
-fn prime_usage(usage: &Value) -> Option<claakecode_core::Usage> {
+pub(crate) fn prime_usage(usage: &Value) -> Option<claakecode_core::Usage> {
     let n = |key: &str| usage[key].as_u64().map(|v| u32::try_from(v).unwrap_or(u32::MAX));
     let (input, output) = (n("input")?, n("output")?);
     let (cache_read, cache_write) = (n("cacheRead").unwrap_or(0), n("cacheWrite").unwrap_or(0));
