@@ -1263,4 +1263,5 @@ main,
 .guide-page h2 { margin-top: 2rem; }
 .guide-page p { line-height: 1.65; }
 .guide-page .guide-lead { font-size: clamp(1.13rem, 2.5vw, 1.4rem); }
+.guide-page .guide-meta { color: var(--muted); font-size: .95rem; }
 .guide-page a, #rlm .act-sub a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: .16em; }
