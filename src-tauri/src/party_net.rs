@@ -1519,8 +1519,10 @@ mod tests {
 
         // Bob disconnects, alice writes, bob reconnects and replays without duplicates.
         bob.lock().unwrap().detach_connection(KEY);
-        wait_until("bob is offline", 5, || {
-            view(&bob).connection != Connection::Connected
+        wait_until("alice sees bob offline", 15, || {
+            view(&alice).members.iter().any(|m| {
+                m.login.eq_ignore_ascii_case(&bob_id) && m.presence == PresenceStatus::Offline
+            })
         })
         .await;
         post(&alice, "while bob was away");

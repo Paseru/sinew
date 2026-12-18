@@ -192,4 +192,7 @@ test("friendInviteAction covers no party, member, pending invite, full party and
   const pending = { ...activeParty(), pendingInvites: [{ login: "bob", expiresAtMs: 1 }] };
   assert.equal(friendInviteAction(friend, pending), "pending");
   assert.equal(friendInviteAction(friend, activeParty(6)), "full");
+  const full = activeParty(6);
+  full.members[5].presence = "offline";
+  assert.equal(friendInviteAction({ ...friend, login: "dev6" }, full), "invite", "an offline member can rejoin");
 });

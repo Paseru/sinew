@@ -192,9 +192,12 @@ export type FriendInviteAction = "invite" | "member" | "pending" | "full" | "no_
 /** What the "Inviter" button of an accepted friend should do or say. */
 export function friendInviteAction(friend: PartyFriend, state: PartyStateView | null): FriendInviteAction {
   if (!state?.active) return "no_party";
-  if (state.members.some((m) => m.login.toLowerCase() === friend.login.toLowerCase())) return "member";
-  if (state.pendingInvites.some((p) => p.login.toLowerCase() === friend.login.toLowerCase())) return "pending";
-  if (remainingPartySlots(state) <= 0) return "full";
+  const login = friend.login.toLowerCase();
+  const member = state.members.find((m) => m.login.toLowerCase() === login);
+  // An offline member can be invited again: it is how they rejoin after restarting the app.
+  if (member && member.presence !== "offline") return "member";
+  if (state.pendingInvites.some((p) => p.login.toLowerCase() === login)) return "pending";
+  if (!member && remainingPartySlots(state) <= 0) return "full";
   return "invite";
 }
 

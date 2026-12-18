@@ -296,10 +296,8 @@ export async function handleParty(
       if (!friendship || friendship.status !== "accepted") {
         throw new ApiError(403, "not_friends", "Vous devez être amis pour inviter dans une Party.");
       }
-      if (await isMember(env, party.id, target.id)) {
-        throw new ApiError(409, "already_member", "Cet ami est déjà dans la Party.");
-      }
-      if ((await memberCount(env, party.id)) >= MAX_PARTY_MEMBERS) {
+      // Inviting a member again is how one rejoins after leaving or restarting the app: no new seat.
+      if (!(await isMember(env, party.id, target.id)) && (await memberCount(env, party.id)) >= MAX_PARTY_MEMBERS) {
         throw new ApiError(409, "party_full", "La Party est complète.");
       }
       const ts = now();
@@ -338,9 +336,9 @@ export async function handleParty(
         ? await env.DB.prepare(
             `UPDATE party_invites SET status = 'accepted'
              WHERE id = ? AND to_user_id = ? AND status = 'pending' AND expires_at > ?
-               AND (SELECT COUNT(*) FROM (${MEMBER_IDS_SQL})) < ?`,
+               AND (? IN (${MEMBER_IDS_SQL}) OR (SELECT COUNT(*) FROM (${MEMBER_IDS_SQL})) < ?)`,
           )
-            .bind(sub, user.id, now(), invite.party_id, invite.party_id, MAX_PARTY_MEMBERS)
+            .bind(sub, user.id, now(), user.id, invite.party_id, invite.party_id, invite.party_id, invite.party_id, MAX_PARTY_MEMBERS)
             .run()
         : await env.DB.prepare(
             "UPDATE party_invites SET status = 'declined' WHERE id = ? AND to_user_id = ? AND status = 'pending' AND expires_at > ?",
@@ -355,6 +353,15 @@ export async function handleParty(
       }
       await notifyUser(env, invite.from_user_id, "party_invites_changed");
       return ok({ id: sub, status: accept ? "accepted" : "declined" });
+    }
+
+    if (id && sub === "leave" && request.method === "POST") {
+      if (!isValidPartyId(id)) throw new ApiError(400, "invalid_field", "Party invalide.");
+      // The owner stays a member; an invitee who left needs a new invite to come back.
+      await env.DB.prepare("DELETE FROM party_invites WHERE party_id = ? AND to_user_id = ? AND status = 'accepted'")
+        .bind(id, user.id)
+        .run();
+      return ok({ left: id });
     }
   }
 

@@ -139,7 +139,12 @@ impl WorkspaceParty {
                 .pending_invites
                 .iter()
                 .filter(|i| {
-                    i.expires_at_ms > now && !session.members.iter().any(|m| m.login == i.login)
+                    // An offline member may be invited again to rejoin, so only present members hide it.
+                    i.expires_at_ms > now
+                        && !session
+                            .members
+                            .iter()
+                            .any(|m| m.login == i.login && m.presence != PresenceStatus::Offline)
                 })
                 .cloned()
                 .collect(),
@@ -1205,7 +1210,16 @@ pub(super) fn party_leave(
         };
         if should_remove {
             // Dropping the entry stops its hub connection.
-            rt.workspaces.remove(&key);
+            let party_id = rt.workspaces.remove(&key).map(|entry| entry.session.id);
+            if let Some(party_id) = party_id {
+                let app = app.clone();
+                // Best effort: if it fails the server keeps the membership, and a new invite still works.
+                tauri::async_runtime::spawn(async move {
+                    let store = &app.state::<DesktopState>().store;
+                    let path = format!("/v1/party/{party_id}/leave");
+                    let _ = rest(store, reqwest::Method::POST, &path, None).await;
+                });
+            }
             inactive()
         } else {
             rt.workspaces[&key].view()

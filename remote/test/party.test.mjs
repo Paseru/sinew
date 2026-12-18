@@ -255,10 +255,15 @@ test("invites need a friend and a member inviter, refresh instead of duplicating
   await waitFor(aliceEvents, ofType("party_invites_changed"));
   assert.equal((await pending("bob")).length, 0);
   assert.equal((await respond("bob", sent.body.data.inviteId, true)).status, 404);
-  assert.equal((await invite("alice", "bob")).body.error.code, "already_member");
+  // Inviting a member again is how one rejoins after an app restart.
+  const rejoin = await invite("alice", "bob");
+  assert.equal(rejoin.status, 201);
+  assert.equal((await respond("bob", rejoin.body.data.inviteId, true)).body.data.status, "accepted");
 
   // A member can invite too.
-  assert.equal((await invite("bob", "alice")).body.error.code, "already_member");
+  const back = await invite("bob", "alice");
+  assert.equal(back.status, 201);
+  assert.equal((await respond("alice", back.body.data.inviteId, false)).body.data.status, "declined");
   bobEvents.ws.close();
   aliceEvents.ws.close();
 });
@@ -279,6 +284,16 @@ test("a Party holds at most 6 members: invites and accepts both refuse the 7th",
   assert.equal((await invite("alice", "gina")).body.error.code, "party_full");
   // Declining stays possible.
   assert.equal((await respond("gina", forGina.body.data.inviteId, false)).body.data.status, "declined");
+
+  // A full party still lets a member rejoin; leaving ends the membership and frees the seat.
+  const rejoin = await invite("alice", "erin");
+  assert.equal((await respond("erin", rejoin.body.data.inviteId, true)).status, 200);
+  const left = await api("POST", `/v1/party/${PARTY}/leave`, { token: tokens.erin });
+  assert.deepEqual(left.body.data, { left: PARTY });
+  assert.equal((await partySocket(tokens.erin, { partyId: PARTY, pk: newPk() })).status, 403);
+  const back = await invite("alice", "erin");
+  assert.equal(back.status, 201, "the seat is free again");
+  assert.equal((await respond("erin", back.body.data.inviteId, true)).status, 200);
 });
 
 test("the party socket refuses non-members, a wrong repo and a bad key, and accepts members", async () => {
