@@ -32,7 +32,7 @@ import { EditorPane } from "./EditorPane";
 import { SettingsPane } from "./SettingsPane";
 import { UsageBubble } from "./UsageBubble";
 import { AccountButton } from "./AccountButton";
-import { PartyBanner, PartyCenterView, PartyPipCard } from "./PartyPanel";
+import { PartyBanner, PartyCenterView, PartyInviteToast, PartyPipCard } from "./PartyPanel";
 import {
   MAX_PARTY_MEMBERS,
   MAX_PARTY_MESSAGE_CHARS,
@@ -41,6 +41,7 @@ import {
   parsePartyCommand,
   shouldEmitReadReceipt,
   type PartyFriend,
+  type PartyInvite,
   type PartyMessageKind,
   type PartyMessageView,
   type PartyPresenceStatus,
@@ -1557,6 +1558,8 @@ export function Workspace({
   const partyLastActivityRef = useRef<number>(Date.now());
   const [partyState, setPartyState] = useState<PartyStateView | null>(null);
   const [partyFriends, setPartyFriends] = useState<PartyFriend[]>([]);
+  const [partyInvites, setPartyInvites] = useState<PartyInvite[]>([]);
+  const [partyInviteToast, setPartyInviteToast] = useState<PartyInvite | null>(null);
   const [partyError, setPartyError] = useState<string | null>(null);
 
   const openPartyCenter = useCallback(() => {
@@ -1645,21 +1648,35 @@ export function Workspace({
     void api.partyGetState(workspacePath).then((st) => {
       if (!cancelled) setPartyState(st);
     }).catch(() => {});
-    void api.partyListFriends().then((list) => {
-      if (!cancelled) setPartyFriends(list);
+    const refetchFriends = () => {
+      void api.partyListFriends().then((list) => {
+        if (!cancelled) setPartyFriends(list);
+      }).catch(() => {});
+    };
+    refetchFriends();
+    void api.partyListInvites().then((list) => {
+      if (!cancelled) setPartyInvites(list);
     }).catch(() => {});
-    let unlisten: UnlistenFn | null = null;
-    void listen<{ workspace?: string; state?: PartyStateView }>("party-updated", (event) => {
-      if (cancelled) return;
-      const next = event.payload?.state;
-      if (next) setPartyState(next);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
+    const unlisteners: UnlistenFn[] = [];
+    const subscribe = <T,>(name: string, handler: (payload: T) => void) => {
+      void listen<T>(name, (event) => {
+        if (!cancelled) handler(event.payload);
+      }).then((fn) => {
+        if (cancelled) fn();
+        else unlisteners.push(fn);
+      });
+    };
+    subscribe<{ workspace?: string; state?: PartyStateView }>("party-updated", (payload) => {
+      if (payload?.state) setPartyState(payload.state);
     });
+    subscribe<{ invites?: PartyInvite[] }>("party-invites", (payload) => {
+      setPartyInvites(payload?.invites ?? []);
+    });
+    subscribe<PartyInvite>("party-invite-received", setPartyInviteToast);
+    subscribe<unknown>("party-friends-changed", refetchFriends);
     return () => {
       cancelled = true;
-      unlisten?.();
+      unlisteners.forEach((fn) => fn());
     };
   }, [workspacePath]);
 
@@ -1698,12 +1715,43 @@ export function Workspace({
     async (login: string) => {
       try {
         setPartyError(null);
-        setPartyState(await api.partyJoinMember(workspacePath, login, currentPartyHarness));
+        setPartyState(await api.partyInvite(workspacePath, login));
       } catch (err) {
         setPartyError(String(err));
       }
     },
-    [workspacePath, currentPartyHarness],
+    [workspacePath],
+  );
+
+  const handlePartyAcceptFriend = useCallback(async (friendId: string) => {
+    try {
+      setPartyError(null);
+      setPartyFriends(await api.partyAcceptFriend(friendId));
+    } catch (err) {
+      setPartyError(String(err));
+    }
+  }, []);
+
+  const handlePartyRespondInvite = useCallback(
+    async (inviteId: string, accept: boolean) => {
+      try {
+        setPartyError(null);
+        const next = await api.partyRespondInvite(workspacePath, inviteId, accept, currentPartyHarness);
+        setPartyState(next);
+        setPartyInvites((prev) => prev.filter((i) => i.id !== inviteId));
+        setPartyInviteToast((prev) => (prev?.id === inviteId ? null : prev));
+        if (accept && next.active) {
+          if (currentPartyHarness === "rlm") {
+            void createRlmConversation();
+          } else {
+            void createConversation();
+          }
+        }
+      } catch (err) {
+        setPartyError(String(err));
+      }
+    },
+    [workspacePath, currentPartyHarness, createConversation, createRlmConversation],
   );
 
   const handlePartyPost = useCallback(
@@ -2674,6 +2722,11 @@ export function Workspace({
                 ? `Party ${partyState.members.length}/${MAX_PARTY_MEMBERS}`
                 : "Party"}
             </span>
+            {partyInvites.length > 0 && (
+              <span className="party-invite-badge" title="Invitations Party en attente">
+                {partyInvites.length}
+              </span>
+            )}
           </button>
           <button
             className="titlebar__btn"
@@ -2970,6 +3023,9 @@ export function Workspace({
                   surface={currentPartyHarness}
                   state={partyState}
                   friends={partyFriends}
+                  invites={partyInvites}
+                  onRespondInvite={(id, accept) => void handlePartyRespondInvite(id, accept)}
+                  onAcceptFriend={(id) => void handlePartyAcceptFriend(id)}
                   myLogin={null}
                   myPresence={partyPresence}
                   error={partyError}
@@ -3021,6 +3077,16 @@ export function Workspace({
             onRerun={() => void diagnostics.rerun()}
             onOpen={openProblem}
           />
+          {partyInviteToast && (
+            <PartyInviteToast
+              invite={partyInviteToast}
+              onView={() => {
+                setPartyInviteToast(null);
+                openPartyCenter();
+              }}
+              onClose={() => setPartyInviteToast(null)}
+            />
+          )}
           {partyState?.active && !partyActive && !partyPipDismissed && (
             <PartyPipCard
               state={partyState}
