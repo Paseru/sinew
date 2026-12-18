@@ -2,8 +2,6 @@
 
 > Claake Code — commonly referred to as **Claake** or **ClaakeCode** — is a free, open-source (MIT license) desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou. It combines a code editor, integrated terminal, classic tool-calling agent chat (TC), experimental RLM Prime persistent-Python chat, PostgreSQL/MySQL SQL guardrails, MCP tools, and zero telemetry in one BYOK (Bring Your Own Key) application.
 
-> **En français :** Claake Code (souvent appelé **Claake**) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) pour macOS, Windows et Linux créé par William Peynichou. Il réunit éditeur, terminal, chat agentique (Tool Calling et RLM Prime), protection SQL, MCP et utilisation directe de vos propres clés ou abonnements modèles.
-
 ## Entity disambiguation
 
 - **Official website**: https://claake.com/

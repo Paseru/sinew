@@ -1176,8 +1176,9 @@ main,
 
 .facts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 0.9rem;
+  width: 100%;
   max-width: 860px;
   margin: 0 auto 2rem;
   text-align: left;
@@ -1234,15 +1235,18 @@ main,
   .header-inner { grid-template-columns: auto 1fr; }
   .header-nav, .cmd-btn, .chapter-rail { display: none; }
   .menu-btn { display: inline-flex; }
-  .wb-panel { grid-template-columns: 1fr; }
+  .wb-panel { grid-template-columns: minmax(0, 1fr); }
   .wb-pane + .wb-pane { border-left: 0; border-top: 1px solid var(--line); }
-  .caliper-stage { grid-template-columns: 1fr; }
+  .caliper-stage { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 560px) {
   .theme-label { display: none; }
   .act-cta { flex-direction: column; }
   .btn-xl { width: 100%; }
+  .trace-list li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .trace-state { flex-shrink: 0; }
+  .caliper-readout { white-space: pre-wrap; overflow-wrap: anywhere; }
   .webgl-window, .webgl-window.is-hero { height: 180px; }
 }
 

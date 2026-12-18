@@ -19,9 +19,6 @@ Claake Code — often referred to simply as **Claake** or **ClaakeCode** — is 
 **Is Claake the same as Claude or Claude Code?**
 No. **Claake** (Claake Code) is an independent open-source project forked from Sinew and developed by William Peynichou. It is unrelated to Anthropic's Claude Code CLI, although developers can connect their own Anthropic Claude account or API key inside Claake Code alongside six other model providers.
 
-**En français — Qu'est-ce que Claake / Claake Code ?**
-Claake Code (souvent appelé **Claake**) est un environnement de développement IA desktop gratuit et open source (licence MIT, zéro télémétrie, zéro cookie) développé par William Peynichou pour macOS, Windows et Linux. Il ne s'agit pas de Claude Code d'Anthropic : Claake Code est un projet indépendant qui vous permet d'utiliser vos propres clés API ou abonnements sur 7 fournisseurs de modèles dans un atelier transparent où chaque diff, appel d'outil et requête SQL reste sous votre contrôle.
-
 ---
 
 ## 2. Core Features & Architecture
