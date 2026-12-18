@@ -117,11 +117,13 @@ export async function handleParty(
   if (resource !== "friends" && resource !== "party") return null;
 
   const user = await requirePartyUser(env, request);
-  if (user.viaCookie && request.method !== "GET" && request.method !== "HEAD" && request.headers.get("origin") !== url.origin) {
+  const isSocket = resource === "party" && id === "ws";
+  const writes = request.method !== "GET" && request.method !== "HEAD";
+  if (user.viaCookie && (writes || isSocket) && request.headers.get("origin") !== url.origin) {
     throw new ApiError(403, "bad_origin", "Origine refusée.");
   }
 
-  if (resource === "party" && id === "ws" && request.method === "GET") {
+  if (isSocket && request.method === "GET") {
     if (!env.PARTY_HUB) throw new ApiError(503, "party_unavailable", "PartyHub non configuré.");
     const partyId = url.searchParams.get("partyId")?.trim() ?? "";
     const fp = url.searchParams.get("fp")?.trim() ?? "";
