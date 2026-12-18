@@ -23,6 +23,8 @@ struct Changed {
 enum Frame {
     Ready,
     Changed(Changed),
+    PartyInvitesChanged,
+    FriendsChanged,
     Ping,
     Pong,
 }
@@ -33,6 +35,8 @@ fn parse_frame(text: &str) -> Option<Frame> {
         "ready" => Some(Frame::Ready),
         "ping" => Some(Frame::Ping),
         "pong" => Some(Frame::Pong),
+        "party_invites_changed" => Some(Frame::PartyInvitesChanged),
+        "friends_changed" => Some(Frame::FriendsChanged),
         "ticket_changed" => {
             let id = value["ticketId"].as_str()?;
             if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -96,6 +100,20 @@ async fn changed(app: &AppHandle, payload: Changed) {
     let _ = account::check_resolved(app).await;
 }
 
+/// Party hints carry no data: the REST routes stay the source of truth. Spawned so the socket loop
+/// keeps answering pings while the requests run.
+fn refresh_party(app: &AppHandle, invites: bool, friends: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if invites {
+            crate::party::refresh_invites(&app).await;
+        }
+        if friends {
+            crate::party::refresh_friends(&app).await;
+        }
+    });
+}
+
 /// `attempt` restarts at zero once the server accepted the socket, so long sessions keep short reconnect delays.
 async fn connected(app: &AppHandle, client: &reqwest::Client, bearer: &str, attempt: &mut u32) -> Result<(), Failure> {
     let url = upgrade_url(client, &account::base_url(), bearer).await?;
@@ -117,9 +135,12 @@ async fn connected(app: &AppHandle, client: &reqwest::Client, bearer: &str, atte
                     Some(Ok(Message::Text(text))) => match parse_frame(&text) {
                         Some(Frame::Ready) => {
                             *attempt = 0;
+                            refresh_party(app, true, true);
                             changed(app, Changed { ticket_id: None, updated_at_ms: None }).await;
                         }
                         Some(Frame::Changed(payload)) => changed(app, payload).await,
+                        Some(Frame::PartyInvitesChanged) => refresh_party(app, true, false),
+                        Some(Frame::FriendsChanged) => refresh_party(app, false, true),
                         Some(Frame::Ping) => socket.send(Message::Text(r#"{"type":"pong"}"#.into())).await.map_err(|_| Failure::Retry)?,
                         Some(Frame::Pong) => awaiting_pong = false,
                         None => {},
@@ -186,6 +207,8 @@ mod tests {
         assert_eq!(parse_frame(r#"{"type":"ready"}"#), Some(Frame::Ready));
         assert_eq!(parse_frame(r#"{"type":"ping"}"#), Some(Frame::Ping));
         assert_eq!(parse_frame(r#"{"type":"pong"}"#), Some(Frame::Pong));
+        assert_eq!(parse_frame(r#"{"type":"party_invites_changed"}"#), Some(Frame::PartyInvitesChanged));
+        assert_eq!(parse_frame(r#"{"type":"friends_changed","login":"ignored"}"#), Some(Frame::FriendsChanged));
         assert_eq!(parse_frame(r#"{"type":"ticket_changed","ticketId":"t-1","updatedAtMs":12,"description":"never forwarded"}"#),
             Some(Frame::Changed(Changed { ticket_id: Some("t-1".into()), updated_at_ms: Some(12) })));
         for invalid in ["no json", r#"{"type":"ticket_changed","ticketId":"bad/id","updatedAtMs":12}"#,

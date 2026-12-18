@@ -1,24 +1,42 @@
-//! Host integration for Claake Party (up to 4 members, shared chat, bounded context digest
+//! Host integration for Claake Party (up to 6 members, shared chat, bounded context digest
 //! shared by BOTH Classic chat (`turns.rs`) and RLM chat (`rlm.rs`), and isolated worktrees).
+//! Invites and friends go through the Worker REST API; the shared chat travels end-to-end
+//! encrypted over the party hub socket (`party_net.rs`).
 
+use crate::party_net::{self, Connection, ConnHandle, Link, PendingInvite, SIGN_IN_REQUIRED};
 use crate::*;
 use claakecode_party::{
     build_conflict_packet, integration_branch_name, member_branch_name, repo_fingerprint,
-    ConflictPacket, GroupCipher, HarnessKind, IdentityKeyPair, MessageKind, MessageOrigin,
-    OutboundDraft, PartyMember, PartyMessage, PartySession, PresenceStatus, PublishMode,
-    MAX_AUTO_REPLIES,
+    ConflictPacket, GroupCipher, HarnessKind, MessageKind, MessageOrigin, OutboundDraft,
+    PartyMember, PartyMessage, PartySession, PresenceStatus, PublishMode, MAX_AUTO_REPLIES,
 };
 
 pub(super) const PARTY_UPDATED_EVENT: &str = "party-updated";
+const PARTY_INVITES_EVENT: &str = "party-invites";
+const PARTY_INVITE_RECEIVED_EVENT: &str = "party-invite-received";
+const PARTY_FRIENDS_EVENT: &str = "party-friends-changed";
+const NOTIFICATION_TITLE: &str = "Claake Party";
 pub(super) type SharedParty = Arc<StdMutex<PartyRuntime>>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct PartyFriendView {
+    pub id: String,
     pub login: String,
     pub online: bool,
     pub same_repo: bool,
     pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PartyInvite {
+    pub id: String,
+    pub party_id: String,
+    pub slug: String,
+    pub from_login: String,
+    pub repo_fingerprint: String,
+    pub expires_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,10 +55,17 @@ pub(super) struct PartyStateView {
     pub members: Vec<PartyMember>,
     pub messages: Vec<PartyMessage>,
     pub worktree_path: Option<String>,
+    pub connection: Connection,
+    pub key_ready: bool,
+    pub local_login: Option<String>,
+    /// Invites this desktop sent for the active party, until the login joins or the invite expires.
+    pub pending_invites: Vec<PendingInvite>,
+    /// Why the hub connection is closed or refused, in French, when it is.
+    pub connection_error: Option<String>,
 }
 
 impl PartyStateView {
-    fn inactive(repo_fp: Option<String>) -> Self {
+    fn inactive(repo_fp: Option<String>, local_login: Option<String>) -> Self {
         Self {
             active: false,
             party_id: None,
@@ -55,17 +80,34 @@ impl PartyStateView {
             members: Vec::new(),
             messages: Vec::new(),
             worktree_path: None,
+            connection: Connection::Offline,
+            key_ready: false,
+            local_login,
+            pending_invites: Vec::new(),
+            connection_error: None,
         }
     }
+}
 
-    fn from_session(session: &PartySession, worktree_path: Option<String>) -> Self {
+struct WorkspaceParty {
+    session: PartySession,
+    local_login: String,
+    worktree_path: Option<String>,
+    link: Link,
+    conn: Option<ConnHandle>,
+}
+
+impl WorkspaceParty {
+    fn view(&self) -> PartyStateView {
+        let now = now_ms();
+        let session = &self.session;
         let (publish_mode, max_auto_replies) = match session.publish_mode {
             PublishMode::Manual => ("manual".to_string(), MAX_AUTO_REPLIES),
             PublishMode::BoundedAuto { max_replies } => {
                 ("bounded_auto".to_string(), max_replies.min(MAX_AUTO_REPLIES))
             }
         };
-        Self {
+        PartyStateView {
             active: true,
             party_id: Some(session.id.clone()),
             slug: Some(session.slug.clone()),
@@ -81,24 +123,35 @@ impl PartyStateView {
                 .iter()
                 .map(|m| {
                     let mut copy = m.clone();
-                    if let Some(eff) = session.effective_presence(&m.login, now_ms()) {
+                    if let Some(eff) = session.effective_presence(&m.login, now) {
                         copy.presence = eff;
                     }
                     copy
                 })
                 .collect(),
             messages: session.messages.clone(),
-            worktree_path,
+            worktree_path: self.worktree_path.clone(),
+            connection: self.link.connection,
+            key_ready: self.link.key_ready(),
+            local_login: Some(self.local_login.clone()),
+            pending_invites: self
+                .link
+                .pending_invites
+                .iter()
+                .filter(|i| {
+                    i.expires_at_ms > now && !session.members.iter().any(|m| m.login == i.login)
+                })
+                .cloned()
+                .collect(),
+            connection_error: self.link.error.clone(),
         }
     }
-}
 
-struct WorkspaceParty {
-    session: PartySession,
-    local_login: String,
-    worktree_path: Option<String>,
-    _identity: IdentityKeyPair,
-    _cipher: GroupCipher,
+    fn wake(&self) {
+        if let Some(conn) = &self.conn {
+            conn.wake();
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -107,11 +160,20 @@ pub(super) struct PartyLoopbackInfo {
     pub token: String,
 }
 
+/// What the connection task needs after one hub frame.
+pub(super) struct NetUpdate {
+    pub send: Vec<serde_json::Value>,
+    pub view: Option<PartyStateView>,
+    pub connected: bool,
+}
+
 #[derive(Default)]
 pub(super) struct PartyRuntime {
     workspaces: HashMap<String, WorkspaceParty>,
-    local_friends: Vec<PartyFriendView>,
     loopback: Option<PartyLoopbackInfo>,
+    /// Invite and friend-request ids already announced, so each one notifies once.
+    known_invites: HashSet<String>,
+    known_friend_requests: HashSet<String>,
 }
 
 impl PartyRuntime {
@@ -122,56 +184,33 @@ impl PartyRuntime {
             .build_context_digest(&active.local_login, now_ms)
     }
 
-    pub(super) fn create_for_workspace(
+    /// Registers the party of a workspace. The creator also holds the group key.
+    pub(super) fn install(
         &mut self,
         workspace_key: &str,
-        slug: &str,
-        base_branch: &str,
-        repo_fp: &str,
-        login: &str,
+        session: PartySession,
+        local_login: &str,
         harness: HarnessKind,
-        now_ms: i64,
+        creator: bool,
     ) -> std::result::Result<PartyStateView, String> {
-        let id = format!("party_{}", uuid_short());
-        let session = PartySession::create(&id, slug, base_branch, repo_fp, login, harness, now_ms)
-            .map_err(|e| e.to_string())?;
-        let identity = IdentityKeyPair::generate().map_err(|e| e.to_string())?;
-        let cipher = GroupCipher::generate(1).map_err(|e| e.to_string())?;
-        let view = PartyStateView::from_session(&session, None);
-        self.workspaces.insert(
-            workspace_key.to_string(),
-            WorkspaceParty {
-                session,
-                local_login: login.trim().trim_start_matches('@').to_ascii_lowercase(),
-                worktree_path: None,
-                _identity: identity,
-                _cipher: cipher,
-            },
-        );
+        let cipher = if creator {
+            Some(GroupCipher::generate(1).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
+        let entry = WorkspaceParty {
+            session,
+            local_login: party_net::clean_login(local_login),
+            worktree_path: None,
+            link: Link::new(harness, cipher)?,
+            conn: None,
+        };
+        let view = entry.view();
+        self.workspaces.insert(workspace_key.to_string(), entry);
         Ok(view)
     }
 
-    pub(super) fn join_member(
-        &mut self,
-        workspace_key: &str,
-        login: &str,
-        harness: HarnessKind,
-        now_ms: i64,
-    ) -> std::result::Result<PartyStateView, String> {
-        let entry = self
-            .workspaces
-            .get_mut(workspace_key)
-            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
-        entry
-            .session
-            .join(login, harness, now_ms)
-            .map_err(|e| e.to_string())?;
-        Ok(PartyStateView::from_session(
-            &entry.session,
-            entry.worktree_path.clone(),
-        ))
-    }
-
+    /// Every posting path (UI, Classic tool, RLM loopback) ends here, so the hub send hook is here.
     pub(super) fn post_message(
         &mut self,
         workspace_key: &str,
@@ -198,10 +237,9 @@ impl PartyRuntime {
                 now_ms,
             )
             .map_err(|e| e.to_string())?;
-        Ok((
-            PartyStateView::from_session(&entry.session, entry.worktree_path.clone()),
-            msg,
-        ))
+        entry.link.queue_message(msg.clone());
+        entry.wake();
+        Ok((entry.view(), msg))
     }
 
     pub(super) fn set_policy(
@@ -216,10 +254,102 @@ impl PartyRuntime {
             .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
         entry.session.share_context_with_agent = share_context_with_agent;
         entry.session.publish_mode = publish_mode;
-        Ok(PartyStateView::from_session(
-            &entry.session,
-            entry.worktree_path.clone(),
+        Ok(entry.view())
+    }
+
+    /// Party id, repository fingerprint and public key the hub connection is opened with.
+    pub(super) fn connection_params(&self, workspace_key: &str) -> Option<(String, String, String)> {
+        let entry = self.workspaces.get(workspace_key)?;
+        Some((
+            entry.session.id.clone(),
+            entry.session.repo_fingerprint.clone(),
+            entry.link.public_key_b64(),
         ))
+    }
+
+    pub(super) fn attach_connection(&mut self, workspace_key: &str, party_id: &str, conn: ConnHandle) {
+        if let Some(entry) = self.party_mut(workspace_key, party_id) {
+            entry.conn = Some(conn);
+        }
+    }
+
+    /// The entry of `party_id`, so a stale connection task never touches a newer party.
+    fn party_mut(&mut self, workspace_key: &str, party_id: &str) -> Option<&mut WorkspaceParty> {
+        self.workspaces
+            .get_mut(workspace_key)
+            .filter(|entry| entry.session.id == party_id)
+    }
+
+    pub(super) fn net_status(
+        &mut self,
+        workspace_key: &str,
+        party_id: &str,
+        connection: Connection,
+        error: Option<String>,
+    ) -> Option<PartyStateView> {
+        let entry = self.party_mut(workspace_key, party_id)?;
+        if entry.link.connection == connection && entry.link.error == error {
+            return None;
+        }
+        if matches!(connection, Connection::Offline | Connection::Denied) {
+            entry
+                .link
+                .on_disconnected(&mut entry.session, &entry.local_login, now_ms());
+        }
+        entry.link.connection = connection;
+        entry.link.error = error;
+        Some(entry.view())
+    }
+
+    pub(super) fn net_frame(
+        &mut self,
+        workspace_key: &str,
+        party_id: &str,
+        frame: &serde_json::Value,
+        now_ms: i64,
+    ) -> Option<NetUpdate> {
+        let entry = self.party_mut(workspace_key, party_id)?;
+        let outcome = entry
+            .link
+            .handle_frame(&mut entry.session, &entry.local_login, frame, now_ms);
+        let mut send = outcome.send;
+        send.extend(entry.link.take_outgoing(party_id));
+        Some(NetUpdate {
+            send,
+            view: outcome.changed.then(|| entry.view()),
+            connected: entry.link.connection == Connection::Connected,
+        })
+    }
+
+    pub(super) fn net_outgoing(
+        &mut self,
+        workspace_key: &str,
+        party_id: &str,
+    ) -> Option<Vec<serde_json::Value>> {
+        Some(self.party_mut(workspace_key, party_id)?.link.take_outgoing(party_id))
+    }
+
+    pub(super) fn net_ping_sent(&mut self, workspace_key: &str, party_id: &str) -> Option<()> {
+        self.party_mut(workspace_key, party_id)?.link.on_ping_sent();
+        Some(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn view_for(&self, workspace_key: &str) -> Option<PartyStateView> {
+        self.workspaces.get(workspace_key).map(WorkspaceParty::view)
+    }
+
+    /// Drops the connection handle, which stops the connection task.
+    #[cfg(test)]
+    pub(super) fn detach_connection(&mut self, workspace_key: &str) {
+        if let Some(entry) = self.workspaces.get_mut(workspace_key) {
+            entry.conn = None;
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn remove_party(&mut self, workspace_key: &str) {
+        self.workspaces.remove(workspace_key);
     }
 
     pub(super) fn read_messages_xml(
@@ -649,14 +779,15 @@ pub(super) fn rlm_party_tool_note(
     )
 }
 
-fn uuid_short() -> String {
+/// `party_` followed by 32 lowercase hex characters, the id format the Worker accepts.
+pub(super) fn new_party_id() -> String {
     use ring::rand::{SecureRandom, SystemRandom};
-    let mut b = [0u8; 6];
+    let mut b = [0u8; 16];
     SystemRandom::new().fill(&mut b).expect("random");
-    b.iter().map(|x| format!("{x:02x}")).collect()
+    format!("party_{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -679,25 +810,6 @@ fn workspace_repo_fingerprint(root: &Path) -> Option<String> {
 
 fn workspace_branch(root: &Path) -> String {
     git_output(root, &["branch", "--show-current"]).unwrap_or_else(|| "main".to_string())
-}
-
-fn resolve_local_login(store: &AppStore, root: &Path, override_login: Option<String>) -> String {
-    if let Some(l) = override_login.filter(|s| !s.trim().is_empty()) {
-        return l;
-    }
-    if let Some(l) = account::signed_in_login(store).filter(|s| !s.trim().is_empty()) {
-        return l;
-    }
-    if let Some(name) = git_output(root, &["config", "--get", "user.name"]) {
-        let slug: String = name
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !slug.is_empty() {
-            return slug.to_ascii_lowercase();
-        }
-    }
-    "local".to_string()
 }
 
 /// Shared helper called by BOTH Classic chat (`turns.rs`) and RLM chat (`rlm.rs`).
@@ -725,6 +837,181 @@ fn emit_party(app: &AppHandle, workspace_key: &str, view: &PartyStateView) {
     );
 }
 
+// ---------------------------------------------------------------- REST helpers
+
+/// The signed-in account's login (lowercase). Every Party user is a signed-in Claake account.
+fn require_account(store: &AppStore) -> std::result::Result<String, String> {
+    match (account::signed_in_login(store), account::event_token(store)) {
+        (Some(login), Some(_)) if !login.trim().is_empty() => Ok(party_net::clean_login(&login)),
+        _ => Err(SIGN_IN_REQUIRED.to_string()),
+    }
+}
+
+async fn rest(
+    store: &AppStore,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> std::result::Result<Value, String> {
+    let token = account::event_token(store).ok_or_else(|| SIGN_IN_REQUIRED.to_string())?;
+    account::api_json(&account::base_url(), &token, method, path, body)
+        .await
+        .map_err(|error| {
+            if account::is_unauthorized(&error) {
+                SIGN_IN_REQUIRED.to_string()
+            } else {
+                error_to_string(error)
+            }
+        })
+}
+
+/// Ids come from the UI and end up in a URL path.
+fn path_segment(id: &str) -> std::result::Result<&str, String> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(id)
+    } else {
+        Err("identifiant invalide".to_string())
+    }
+}
+
+pub(super) fn parse_invite(row: &Value) -> Option<PartyInvite> {
+    Some(PartyInvite {
+        id: row["id"].as_str()?.to_string(),
+        party_id: row["party_id"].as_str()?.to_string(),
+        slug: row["slug"].as_str()?.to_string(),
+        from_login: row["from_login"].as_str()?.to_string(),
+        repo_fingerprint: row["repo_fingerprint"].as_str()?.to_string(),
+        expires_at_ms: row["expires_at"].as_i64()?,
+    })
+}
+
+fn parse_friend(row: &Value) -> Option<PartyFriendView> {
+    Some(PartyFriendView {
+        id: row["id"].as_str()?.to_string(),
+        login: row["login"].as_str()?.to_string(),
+        online: row["online"].as_bool().unwrap_or(false),
+        same_repo: false,
+        status: row["status"].as_str()?.to_string(),
+    })
+}
+
+async fn fetch_invites(store: &AppStore) -> std::result::Result<Vec<PartyInvite>, String> {
+    let data = rest(store, reqwest::Method::GET, "/v1/party/invites", None).await?;
+    Ok(data["invites"].as_array().into_iter().flatten().filter_map(parse_invite).collect())
+}
+
+async fn fetch_friends(store: &AppStore) -> std::result::Result<Vec<PartyFriendView>, String> {
+    let data = rest(store, reqwest::Method::GET, "/v1/friends", None).await?;
+    Ok(data["friends"].as_array().into_iter().flatten().filter_map(parse_friend).collect())
+}
+
+/// Best effort system notification; the in-app toast covers every platform.
+fn notify(app: &AppHandle, body: String) {
+    let app_id = app.config().identifier.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        account::notify_system(&app_id, NOTIFICATION_TITLE, &body)
+    }));
+}
+
+/// Refetches the pending invites, tells the UI, and announces each new invite once.
+pub(super) async fn refresh_invites(app: &AppHandle) {
+    let state = app.state::<DesktopState>();
+    if account::event_token(&state.store).is_none() {
+        return;
+    }
+    let Ok(invites) = fetch_invites(&state.store).await else {
+        return;
+    };
+    let fresh: Vec<PartyInvite> = match state.party.lock() {
+        Ok(mut rt) => {
+            let fresh = invites.iter().filter(|i| !rt.known_invites.contains(&i.id)).cloned().collect();
+            rt.known_invites = invites.iter().map(|i| i.id.clone()).collect();
+            fresh
+        }
+        Err(_) => Vec::new(),
+    };
+    let _ = app.emit(PARTY_INVITES_EVENT, json!({ "invites": invites }));
+    for invite in fresh {
+        let _ = app.emit(PARTY_INVITE_RECEIVED_EVENT, &invite);
+        notify(app, format!("@{} t'invite dans la Party « {} »", invite.from_login, invite.slug));
+    }
+}
+
+/// Tells the UI to refetch friends, and announces each new incoming request once.
+pub(super) async fn refresh_friends(app: &AppHandle) {
+    let state = app.state::<DesktopState>();
+    if account::event_token(&state.store).is_none() {
+        return;
+    }
+    let Ok(friends) = fetch_friends(&state.store).await else {
+        return;
+    };
+    let incoming: Vec<&PartyFriendView> = friends.iter().filter(|f| f.status == "pending_in").collect();
+    let fresh: Vec<String> = match state.party.lock() {
+        Ok(mut rt) => {
+            let fresh = incoming
+                .iter()
+                .filter(|f| !rt.known_friend_requests.contains(&f.id))
+                .map(|f| f.login.clone())
+                .collect();
+            rt.known_friend_requests = incoming.iter().map(|f| f.id.clone()).collect();
+            fresh
+        }
+        Err(_) => Vec::new(),
+    };
+    let _ = app.emit(PARTY_FRIENDS_EVENT, json!({}));
+    for login in fresh {
+        notify(app, format!("@{login} veut t'ajouter en ami"));
+    }
+}
+
+// ---------------------------------------------------------------- connection
+
+/// Opens the hub connection of the party of `workspace_key`. Call it from an async command.
+fn start_connection(app: &AppHandle, state: &DesktopState, workspace_key: &str) {
+    let params = state.party.lock().ok().and_then(|rt| rt.connection_params(workspace_key));
+    let Some((party_id, fingerprint, public_key_b64)) = params else {
+        return;
+    };
+    let store = state.store.clone();
+    let cfg = party_net::ConnectConfig {
+        base: account::base_url(),
+        party_id: party_id.clone(),
+        fingerprint,
+        public_key_b64,
+        token: Arc::new(move || account::event_token(&store)),
+    };
+    let emit_app = app.clone();
+    let emit_key = workspace_key.to_string();
+    let emit: party_net::Emit = Arc::new(move |view| emit_party(&emit_app, &emit_key, &view));
+    let handle = party_net::spawn(state.party.clone(), workspace_key.to_string(), cfg, emit);
+    if let Ok(mut rt) = state.party.lock() {
+        rt.attach_connection(workspace_key, &party_id, handle);
+    }
+}
+
+fn ensure_no_party(state: &DesktopState, workspace_key: &str) -> std::result::Result<(), String> {
+    let rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+    if rt.workspaces.contains_key(workspace_key) {
+        return Err("une Party est déjà active sur ce dépôt : quitte-la d'abord".to_string());
+    }
+    Ok(())
+}
+
+/// Fingerprint of the workspace's `origin`, or of its folder name when it has none.
+fn workspace_fingerprint(root: &Path) -> String {
+    workspace_repo_fingerprint(root).unwrap_or_else(|| {
+        let name = root.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
+        repo_fingerprint(&format!("https://local.claake/{name}"))
+            .unwrap_or_else(|_| "0".repeat(64))
+    })
+}
+
+// ---------------------------------------------------------------- commands
+
 #[tauri::command]
 pub(super) fn party_get_state(
     state: State<'_, DesktopState>,
@@ -734,16 +1021,16 @@ pub(super) fn party_get_state(
     let key = root.display().to_string();
     let rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
     if let Some(entry) = rt.workspaces.get(&key) {
-        return Ok(PartyStateView::from_session(
-            &entry.session,
-            entry.worktree_path.clone(),
-        ));
+        return Ok(entry.view());
     }
-    Ok(PartyStateView::inactive(workspace_repo_fingerprint(&root)))
+    Ok(PartyStateView::inactive(
+        workspace_repo_fingerprint(&root),
+        account::signed_in_login(&state.store),
+    ))
 }
 
 #[tauri::command]
-pub(super) fn party_create(
+pub(super) async fn party_create(
     app: AppHandle,
     state: State<'_, DesktopState>,
     workspace_path: String,
@@ -751,36 +1038,142 @@ pub(super) fn party_create(
     harness: HarnessKind,
     login_override: Option<String>,
 ) -> std::result::Result<PartyStateView, String> {
+    // The network identity is always the signed-in account.
+    let _ = login_override;
     let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
     let key = root.display().to_string();
-    let base_branch = workspace_branch(&root);
-    let fp = workspace_repo_fingerprint(&root).unwrap_or_else(|| {
-        repo_fingerprint(&format!("https://local.claake/{}", root.file_name().and_then(|n| n.to_str()).unwrap_or("repo")))
-            .unwrap_or_else(|_| "0".repeat(64))
+    let login = require_account(&state.store)?;
+    ensure_no_party(&state, &key)?;
+    let session = PartySession::create(
+        &new_party_id(),
+        &slug,
+        &workspace_branch(&root),
+        &workspace_fingerprint(&root),
+        &login,
+        harness,
+        now_ms(),
+    )
+    .map_err(|e| e.to_string())?;
+    let body = json!({
+        "partyId": session.id,
+        "slug": session.slug,
+        "repoFingerprint": session.repo_fingerprint,
     });
-    let login = resolve_local_login(&state.store, &root, login_override);
+    rest(&state.store, reqwest::Method::POST, "/v1/party", Some(body)).await?;
     let view = {
         let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
-        rt.create_for_workspace(&key, &slug, &base_branch, &fp, &login, harness, now_ms())?
+        rt.install(&key, session, &login, harness, true)?
+    };
+    start_connection(&app, &state, &key);
+    emit_party(&app, &key, &view);
+    Ok(view)
+}
+
+#[tauri::command]
+pub(super) async fn party_invite(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+    workspace_path: String,
+    login: String,
+) -> std::result::Result<PartyStateView, String> {
+    let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
+    let key = root.display().to_string();
+    require_account(&state.store)?;
+    let target = party_net::clean_login(&login);
+    if target.is_empty() {
+        return Err("pseudo GitHub requis".into());
+    }
+    let party_id = {
+        let rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+        rt.workspaces
+            .get(&key)
+            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?
+            .session
+            .id
+            .clone()
+    };
+    let body = json!({ "partyId": party_id, "toLogin": target });
+    let data = rest(&state.store, reqwest::Method::POST, "/v1/party/invites", Some(body)).await?;
+    let expires_at_ms = data["expiresAtMs"].as_i64().unwrap_or_else(|| now_ms() + 5 * 60 * 1_000);
+    let view = {
+        let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+        let entry = rt
+            .party_mut(&key, &party_id)
+            .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
+        entry.link.add_pending_invite(&target, expires_at_ms);
+        entry.view()
     };
     emit_party(&app, &key, &view);
     Ok(view)
 }
 
 #[tauri::command]
-pub(super) fn party_join_member(
+pub(super) async fn party_list_invites(
+    state: State<'_, DesktopState>,
+) -> std::result::Result<Vec<PartyInvite>, String> {
+    require_account(&state.store)?;
+    fetch_invites(&state.store).await
+}
+
+#[tauri::command]
+pub(super) async fn party_respond_invite(
     app: AppHandle,
     state: State<'_, DesktopState>,
     workspace_path: String,
-    login: String,
+    invite_id: String,
+    accept: bool,
     harness: HarnessKind,
 ) -> std::result::Result<PartyStateView, String> {
     let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
     let key = root.display().to_string();
+    let login = require_account(&state.store)?;
+    let invite_id = path_segment(&invite_id)?.to_string();
+    let invite = fetch_invites(&state.store)
+        .await?
+        .into_iter()
+        .find(|i| i.id == invite_id)
+        .ok_or_else(|| "Invitation introuvable ou expirée.".to_string())?;
+
+    let session = if accept {
+        ensure_no_party(&state, &key)?;
+        let fingerprint = workspace_fingerprint(&root);
+        if fingerprint != invite.repo_fingerprint {
+            return Err("Cette invitation concerne un autre dépôt : ouvre le même dépôt (même remote origin) puis accepte.".to_string());
+        }
+        let now = now_ms();
+        // The inviter is the host; the roster fills in from the hub once connected.
+        let mut session = PartySession::create(
+            &invite.party_id,
+            &invite.slug,
+            &workspace_branch(&root),
+            &fingerprint,
+            &invite.from_login,
+            HarnessKind::Classic,
+            now,
+        )
+        .map_err(|e| e.to_string())?;
+        session.join(&login, harness, now).map_err(|e| e.to_string())?;
+        Some(session)
+    } else {
+        None
+    };
+
+    let path = format!("/v1/party/invites/{}", path_segment(&invite.id)?);
+    rest(&state.store, reqwest::Method::POST, &path, Some(json!({ "accept": accept }))).await?;
+    refresh_invites(&app).await;
+
+    let Some(session) = session else {
+        let rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
+        return Ok(match rt.workspaces.get(&key) {
+            Some(entry) => entry.view(),
+            None => PartyStateView::inactive(workspace_repo_fingerprint(&root), Some(login)),
+        });
+    };
     let view = {
         let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
-        rt.join_member(&key, &login, harness, now_ms())?
+        rt.install(&key, session, &login, harness, false)?
     };
+    start_connection(&app, &state, &key);
     emit_party(&app, &key, &view);
     Ok(view)
 }
@@ -794,6 +1187,12 @@ pub(super) fn party_leave(
 ) -> std::result::Result<PartyStateView, String> {
     let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
     let key = root.display().to_string();
+    let inactive = || {
+        PartyStateView::inactive(
+            workspace_repo_fingerprint(&root),
+            account::signed_in_login(&state.store),
+        )
+    };
     let view = {
         let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
         let should_remove = if let Some(entry) = rt.workspaces.get_mut(&key) {
@@ -802,14 +1201,14 @@ pub(super) fn party_leave(
             entry.session.leave(&target).map_err(|e| e.to_string())?;
             leaving_self || entry.session.members.is_empty()
         } else {
-            return Ok(PartyStateView::inactive(workspace_repo_fingerprint(&root)));
+            return Ok(inactive());
         };
         if should_remove {
+            // Dropping the entry stops its hub connection.
             rt.workspaces.remove(&key);
-            PartyStateView::inactive(workspace_repo_fingerprint(&root))
+            inactive()
         } else {
-            let entry = &rt.workspaces[&key];
-            PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+            rt.workspaces[&key].view()
         }
     };
     emit_party(&app, &key, &view);
@@ -877,7 +1276,7 @@ pub(super) fn party_reset_auto_budget(
             .get_mut(&key)
             .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
         entry.session.reset_auto_reply_budget();
-        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+        entry.view()
     };
     emit_party(&app, &key, &view);
     Ok(view)
@@ -925,7 +1324,7 @@ pub(super) fn party_create_worktree(
             .get_mut(&key)
             .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
         entry.worktree_path = Some(wt_arg);
-        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+        entry.view()
     };
     emit_party(&app, &key, &view);
     Ok(view)
@@ -984,7 +1383,11 @@ pub(super) fn party_update_presence(
             .session
             .update_presence(&target, status, chat_visible, now_ms())
             .map_err(|e| e.to_string())?;
-        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+        if party_net::clean_login(&target) == entry.local_login {
+            entry.link.queue_frame(party_net::presence_frame(status, chat_visible));
+            entry.wake();
+        }
+        entry.view()
     };
     emit_party(&app, &key, &view);
     Ok(view)
@@ -1008,56 +1411,91 @@ pub(super) fn party_mark_seen(
             .get_mut(&key)
             .ok_or_else(|| "aucune Party active sur ce dépôt".to_string())?;
         let reader = reader_login.unwrap_or_else(|| entry.local_login.clone());
-        entry
+        let recorded = entry
             .session
             .mark_seen(&reader, &message_id, chat_visible, now_ms())
             .map_err(|e| e.to_string())?;
-        PartyStateView::from_session(&entry.session, entry.worktree_path.clone())
+        if recorded && party_net::clean_login(&reader) == entry.local_login {
+            entry.link.queue_frame(party_net::seen_frame(&message_id));
+            entry.wake();
+        }
+        entry.view()
     };
     emit_party(&app, &key, &view);
     Ok(view)
 }
 
 #[tauri::command]
-pub(super) fn party_list_friends(
+pub(super) async fn party_list_friends(
     state: State<'_, DesktopState>,
 ) -> std::result::Result<Vec<PartyFriendView>, String> {
-    let rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
-    Ok(rt.local_friends.clone())
+    require_account(&state.store)?;
+    fetch_friends(&state.store).await
 }
 
 #[tauri::command]
-pub(super) fn party_add_friend(
+pub(super) async fn party_add_friend(
     state: State<'_, DesktopState>,
     login: String,
 ) -> std::result::Result<Vec<PartyFriendView>, String> {
-    let clean = login.trim().trim_start_matches('@').to_ascii_lowercase();
+    require_account(&state.store)?;
+    let clean = party_net::clean_login(&login);
     if clean.is_empty() {
         return Err("pseudo GitHub requis".into());
     }
-    let mut rt = state.party.lock().map_err(|_| "party lock poisoned".to_string())?;
-    if !rt.local_friends.iter().any(|f| f.login == clean) {
-        rt.local_friends.push(PartyFriendView {
-            login: clean,
-            online: true,
-            same_repo: true,
-            status: "accepted".into(),
-        });
-    }
-    Ok(rt.local_friends.clone())
+    rest(&state.store, reqwest::Method::POST, "/v1/friends/request", Some(json!({ "login": clean }))).await?;
+    fetch_friends(&state.store).await
+}
+
+#[tauri::command]
+pub(super) async fn party_accept_friend(
+    state: State<'_, DesktopState>,
+    friend_id: String,
+) -> std::result::Result<Vec<PartyFriendView>, String> {
+    require_account(&state.store)?;
+    let path = format!("/v1/friends/{}/accept", path_segment(&friend_id)?);
+    rest(&state.store, reqwest::Method::POST, &path, None).await?;
+    fetch_friends(&state.store).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const PARTY_ID: &str = "party_00000000000000000000000000000001";
+
+    fn new_party(
+        rt: &mut PartyRuntime,
+        key: &str,
+        slug: &str,
+        fp: &str,
+        login: &str,
+        harness: HarnessKind,
+        now_ms: i64,
+    ) -> std::result::Result<PartyStateView, String> {
+        let session = PartySession::create(PARTY_ID, slug, "main", fp, login, harness, now_ms)
+            .map_err(|e| e.to_string())?;
+        rt.install(key, session, login, harness, true)
+    }
+
+    fn join_party(
+        rt: &mut PartyRuntime,
+        key: &str,
+        login: &str,
+        harness: HarnessKind,
+        now_ms: i64,
+    ) -> std::result::Result<(), String> {
+        let entry = rt.workspaces.get_mut(key).ok_or("no party")?;
+        entry.session.join(login, harness, now_ms).map(|_| ()).map_err(|e| e.to_string())
+    }
+
     #[test]
     fn runtime_injects_party_context_for_classic_and_rlm_and_respects_toggle() {
         let mut rt = PartyRuntime::default();
         let fp = "a".repeat(64);
-        rt.create_for_workspace("/w", "auth", "main", &fp, "alice", HarnessKind::Classic, 1_000)
+        new_party(&mut rt, "/w", "auth", &fp, "alice", HarnessKind::Classic, 1_000)
             .unwrap();
-        rt.join_member("/w", "bob", HarnessKind::Rlm, 1_100).unwrap();
+        join_party(&mut rt, "/w", "bob", HarnessKind::Rlm, 1_100).unwrap();
         rt.post_message(
             "/w",
             MessageKind::Contract,
@@ -1084,15 +1522,15 @@ mod tests {
     fn runtime_enforces_six_member_cap_and_manual_publish_gate() {
         let mut rt = PartyRuntime::default();
         let fp = "b".repeat(64);
-        rt.create_for_workspace("/w", "squad", "main", &fp, "p1", HarnessKind::Classic, 100)
+        new_party(&mut rt, "/w", "squad", &fp, "p1", HarnessKind::Classic, 100)
             .unwrap();
-        rt.join_member("/w", "p2", HarnessKind::Rlm, 200).unwrap();
-        rt.join_member("/w", "p3", HarnessKind::Classic, 300).unwrap();
-        rt.join_member("/w", "p4", HarnessKind::Rlm, 400).unwrap();
-        rt.join_member("/w", "p5", HarnessKind::Classic, 450).unwrap();
-        rt.join_member("/w", "p6", HarnessKind::Rlm, 480).unwrap();
+        join_party(&mut rt, "/w", "p2", HarnessKind::Rlm, 200).unwrap();
+        join_party(&mut rt, "/w", "p3", HarnessKind::Classic, 300).unwrap();
+        join_party(&mut rt, "/w", "p4", HarnessKind::Rlm, 400).unwrap();
+        join_party(&mut rt, "/w", "p5", HarnessKind::Classic, 450).unwrap();
+        join_party(&mut rt, "/w", "p6", HarnessKind::Rlm, 480).unwrap();
 
-        let seventh = rt.join_member("/w", "p7", HarnessKind::Classic, 500);
+        let seventh = join_party(&mut rt, "/w", "p7", HarnessKind::Classic, 500);
         assert!(seventh.is_err());
 
         // Autonomous agent message rejected under default Manual mode
@@ -1123,11 +1561,75 @@ mod tests {
     }
 
     #[test]
+    fn posting_queues_the_message_for_the_hub_and_the_view_exposes_the_link_state() {
+        let mut rt = PartyRuntime::default();
+        let fp = "c".repeat(64);
+        let view = new_party(&mut rt, "/w", "net", &fp, "Alice", HarnessKind::Classic, 1_000).unwrap();
+        assert_eq!(view.connection, Connection::Offline);
+        assert!(view.key_ready, "the creator holds the group key");
+        assert_eq!(view.local_login.as_deref(), Some("alice"));
+
+        let (view, msg) = rt
+            .post_message("/w", MessageKind::Chat, "hello".into(), vec![], MessageOrigin::Human, 2_000)
+            .unwrap();
+        assert_eq!(view.messages.len(), 1);
+        assert_eq!(msg.sender_login, "alice");
+        // Not connected: nothing leaves yet, the message waits in the outbox.
+        assert!(rt.net_outgoing("/w", PARTY_ID).unwrap().is_empty());
+        let joined = json!({"type": "party_joined", "partyId": PARTY_ID, "latestSeq": 0, "members": ["alice"], "peers": []});
+        let update = rt.net_frame("/w", PARTY_ID, &joined, 3_000).unwrap();
+        assert!(update.connected);
+        let sent: Vec<&str> = update.send.iter().filter_map(|f| f["type"].as_str()).collect();
+        assert_eq!(sent, ["party_presence", "party_sync", "party_cipher"]);
+        assert!(rt.net_outgoing("/w", "party_other").is_none(), "another party id is ignored");
+    }
+
+    #[test]
+    fn pending_invites_drop_when_the_login_joins_or_the_invite_expires() {
+        let mut rt = PartyRuntime::default();
+        let fp = "d".repeat(64);
+        new_party(&mut rt, "/w", "inv", &fp, "alice", HarnessKind::Classic, 1_000).unwrap();
+        let far = now_ms() + 60_000;
+        {
+            let entry = rt.party_mut("/w", PARTY_ID).unwrap();
+            entry.link.add_pending_invite("bob", far);
+            entry.link.add_pending_invite("carol", far);
+            entry.link.add_pending_invite("dave", 1);
+        }
+        let logins = |rt: &PartyRuntime| -> Vec<String> {
+            rt.view_for("/w").unwrap().pending_invites.into_iter().map(|i| i.login).collect()
+        };
+        assert_eq!(logins(&rt), ["bob", "carol"]);
+        join_party(&mut rt, "/w", "bob", HarnessKind::Classic, 2_000).unwrap();
+        assert_eq!(logins(&rt), ["carol"]);
+    }
+
+    #[test]
+    fn server_rows_become_invites_and_friends() {
+        let invite = parse_invite(&json!({
+            "id": "i1", "party_id": PARTY_ID, "slug": "feature", "repo_fingerprint": "ab",
+            "from_login": "alice", "status": "pending", "expires_at": 1_700_000_000_000_i64
+        }))
+        .unwrap();
+        assert_eq!(invite.from_login, "alice");
+        assert_eq!(invite.expires_at_ms, 1_700_000_000_000);
+        assert!(parse_invite(&json!({"id": "i1"})).is_none());
+        let friend = parse_friend(&json!({"id": "f1", "login": "bob", "status": "pending_in", "online": true})).unwrap();
+        assert!(friend.online && !friend.same_repo);
+        assert_eq!(friend.status, "pending_in");
+        assert!(path_segment("a/../b").is_err());
+        assert!(path_segment("inv_1-x").is_ok());
+        assert!(new_party_id().strip_prefix("party_").is_some_and(|hex| {
+            hex.len() == 32 && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+        }));
+    }
+
+    #[test]
     fn loopback_bridge_requires_token_and_posts_and_reads_party() {
         let shared: SharedParty = Arc::new(StdMutex::new(PartyRuntime::default()));
         {
             let mut rt = shared.lock().unwrap();
-            rt.create_for_workspace("/w", "demo", "main", &"a".repeat(64), "alice", HarnessKind::Rlm, 100)
+            new_party(&mut rt, "/w", "demo", &"a".repeat(64), "alice", HarnessKind::Rlm, 100)
                 .unwrap();
         }
         let tok = "secret_bridge_tok_123";
