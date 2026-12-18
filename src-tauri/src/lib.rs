@@ -155,6 +155,7 @@ mod remote;
 mod factory;
 mod factory_git;
 mod party;
+mod party_net;
 mod rlm;
 mod state;
 mod stats;
@@ -559,7 +560,9 @@ pub fn run() {
             factory::factory_revoke_policy,
             party::party_get_state,
             party::party_create,
-            party::party_join_member,
+            party::party_invite,
+            party::party_list_invites,
+            party::party_respond_invite,
             party::party_leave,
             party::party_post_message,
             party::party_set_policy,
@@ -570,6 +573,7 @@ pub fn run() {
             party::party_mark_seen,
             party::party_list_friends,
             party::party_add_friend,
+            party::party_accept_friend,
             rlm::create_rlm_conversation,
             rlm::send_rlm_message,
             rlm::stop_rlm_turn,

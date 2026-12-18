@@ -121,12 +121,21 @@ struct Request<'a> {
 
 /// Sends the request and returns the `data` of the Worker's `{ data }` envelope.
 async fn call(request: Request<'_>) -> Result<Value> {
+    call_at(&base_url(), request).await
+}
+
+/// Authenticated JSON call used by the Party (friends, invites, rooms) against `base`.
+pub(super) async fn api_json(base: &str, token: &str, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
+    call_at(base, Request { method, path: path.into(), token: Some(token), device_id: None, body }).await
+}
+
+async fn call_at(base: &str, request: Request<'_>) -> Result<Value> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("ClaakeCode/", env!("CARGO_PKG_VERSION")))
         .timeout(REQUEST_TIMEOUT)
         .build()
         .context("unable to build the HTTP client")?;
-    let mut builder = client.request(request.method, format!("{}{}", base_url(), request.path));
+    let mut builder = client.request(request.method, format!("{base}{}", request.path));
     if let Some(token) = request.token {
         builder = builder.bearer_auth(token);
     }
@@ -158,7 +167,7 @@ async fn call(request: Request<'_>) -> Result<Value> {
     Ok(value.get("data").cloned().unwrap_or(value))
 }
 
-fn is_unauthorized(error: &anyhow::Error) -> bool {
+pub(super) fn is_unauthorized(error: &anyhow::Error) -> bool {
     error.downcast_ref::<ApiError>().is_some_and(|e| e.status == 401)
 }
 
@@ -622,7 +631,7 @@ fn powershell_encoded(script: &str) -> String {
 
 /// Best effort system notification; the in-app toast covers every platform. Text is passed as
 /// process arguments or environment, never spliced into a script.
-fn notify_system(app_id: &str, title: &str, body: &str) {
+pub(super) fn notify_system(app_id: &str, title: &str, body: &str) {
     #[cfg(not(target_os = "windows"))]
     let _ = app_id;
     #[cfg(target_os = "macos")]
