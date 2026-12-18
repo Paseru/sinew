@@ -116,12 +116,10 @@
 
 /* Subscriptions in the settings: one row per provider, the sign-in steps open under it. */
 .ask-sub + .ask-sub { border-top: 0.5px solid var(--separator); }
-.ask-sub__logo {
+.ask-sub__mono {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px;
-  background: #fff; color: #000; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+  background: var(--fill); color: var(--label-2); font-size: 15px; font-weight: 600;
 }
-.ask-sub__logo svg { width: 20px; height: 20px; }
-@media (prefers-color-scheme: dark) { .ask-sub__logo { background: #2c2c2e; color: #fff; box-shadow: none; } }
 .ask-sub__action {
   flex: none; height: 30px; padding: 0 14px; border-radius: 15px;
   background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600;

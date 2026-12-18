@@ -9,7 +9,6 @@ import { Spinner } from "../../ui/common";
 import { Icon } from "../../ui/Icon";
 import { Sheet } from "../../ui/Sheet";
 import { Avatar } from "./AskHome";
-import { PROVIDER_LOGOS } from "../../ask/logos";
 
 export function AskSettings({ open, user, onClose, onSignOut, onError }: {
   open: boolean;
@@ -270,7 +269,7 @@ function Subscriptions({ open, onError }: { open: boolean; onError(err: unknown)
           return (
             <div key={s.id} className="ask-sub" data-open={active}>
               <div className="row row--compact row--static">
-                <span className="ask-sub__logo" data-provider={s.id} dangerouslySetInnerHTML={{ __html: PROVIDER_LOGOS[s.id] }} />
+                <span className="ask-sub__mono" aria-hidden="true">{s.label.charAt(0)}</span>
                 <span className="row__text">
                   <strong>{s.label}</strong>
                   <span>{account ? account.label ?? "Connecté" : s.plan}</span>
