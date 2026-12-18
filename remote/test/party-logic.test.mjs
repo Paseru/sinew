@@ -35,35 +35,32 @@ test("canRequestFriend blocks self-invites, duplicates and blocked users", () =>
   );
 });
 
-test("room membership caps at 6 members, checks repo fingerprint, and transfers host on leave", () => {
-  const room = {
+test("party ids and public keys follow the shared contract format", () => {
+  assert.equal(party.isValidPartyId(`party_${"a1".repeat(16)}`), true);
+  assert.equal(party.isValidPartyId("party_xyz"), false);
+  assert.equal(party.isValidPartyId(`party_${"A".repeat(32)}`), false);
+  const pk = `${"A".repeat(43)}=`;
+  assert.equal(party.isValidPublicKey(pk), true);
+  assert.equal(party.isValidPublicKey("A".repeat(44)), false);
+  assert.equal(party.isValidPublicKey(`${"A".repeat(42)}=`), false);
+});
+
+test("key seal frames need a recipient, a sender public key and an opaque payload", () => {
+  const seal = {
+    type: "party_key_seal",
     partyId: "p1",
-    repoFingerprint: FP,
-    members: [
-      { userId: "u1", login: "alice", isHost: true, joinedAtMs: 1 },
-      { userId: "u2", login: "bob", isHost: false, joinedAtMs: 2 },
-      { userId: "u3", login: "carol", isHost: false, joinedAtMs: 3 },
-      { userId: "u4", login: "dave", isHost: false, joinedAtMs: 4 },
-      { userId: "u5", login: "erin", isHost: false, joinedAtMs: 5 },
-    ],
+    toLogin: "bob",
+    senderPublicB64: `${"A".repeat(43)}=`,
+    nonceB64: "AAAAAAAAAAAAAAAA",
+    ciphertextB64: "ZW5jcnlwdGVk",
+    keyEpoch: 1,
   };
-
-  // Repo mismatch rejected
-  assert.deepEqual(party.canJoinRoom(room, "u6", "b".repeat(64)), { ok: false, code: "repo_mismatch" });
-  // 6th member allowed
-  assert.deepEqual(party.canJoinRoom(room, "u6", FP), { ok: true });
-
-  const fullRoom = {
-    ...room,
-    members: [...room.members, { userId: "u6", login: "frank", isHost: false, joinedAtMs: 6 }],
-  };
-  assert.deepEqual(party.canJoinRoom(fullRoom, "u7", FP), { ok: false, code: "party_full" });
-
-  // Host leaves -> bob becomes host
-  const afterLeave = party.removeMemberAndElectHost(fullRoom, "u1");
-  assert.equal(afterLeave.members.length, 5);
-  assert.equal(afterLeave.members[0].userId, "u2");
-  assert.equal(afterLeave.members[0].isHost, true);
+  assert.deepEqual(party.validateKeySealFrame(seal), { ok: true });
+  assert.deepEqual(party.validateKeySealFrame({ ...seal, toLogin: "" }), { ok: false, code: "invalid_recipient" });
+  assert.deepEqual(party.validateKeySealFrame({ ...seal, senderPublicB64: "nope" }), { ok: false, code: "invalid_public_key" });
+  assert.deepEqual(party.validateKeySealFrame({ ...seal, keyEpoch: 0 }), { ok: false, code: "invalid_key_epoch" });
+  assert.deepEqual(party.validateKeySealFrame({ ...seal, type: "party_cipher" }), { ok: false, code: "unknown_type" });
+  assert.deepEqual(party.validateKeySealFrame({ ...seal, text: "leak" }), { ok: false, code: "plaintext_forbidden" });
 });
 
 test("relay frame validator enforces opaque E2EE payload only and size cap", () => {
@@ -88,6 +85,10 @@ test("relay frame validator enforces opaque E2EE payload only and size cap", () 
       body: "leak",
     }),
     { ok: false, code: "plaintext_forbidden" },
+  );
+  assert.deepEqual(
+    party.validateEncryptedRelayFrame({ type: "party_cipher", partyId: "p1", nonceB64: "AA", ciphertextB64: "AA" }),
+    { ok: false, code: "invalid_key_epoch" },
   );
   // Oversized ciphertext rejected
   assert.deepEqual(

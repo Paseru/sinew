@@ -34,6 +34,27 @@ export async function broadcastTicket(env: AskEnv, id: string): Promise<void> {
   }
 }
 
+export type PartyHint = "party_invites_changed" | "friends_changed";
+
+/** Best-effort Party hint: the desktop refetches over REST, so a lost hint is only a delay. */
+export async function notifyUser(env: AskEnv, userId: string, type: PartyHint): Promise<void> {
+  try {
+    await ticketEvents(env).notifyUser(userId, type);
+  } catch {
+    console.warn("party hint delivery failed");
+  }
+}
+
+/** The subset of `userIds` with an open desktop event socket; empty when the lookup fails. */
+export async function onlineUsers(env: AskEnv, userIds: string[]): Promise<Set<string>> {
+  if (!userIds.length) return new Set();
+  try {
+    return new Set(await ticketEvents(env).onlineUserIds(userIds));
+  } catch {
+    return new Set();
+  }
+}
+
 /** Closes the sockets opened with a desktop token that was just signed out. */
 export async function revokeTicketEvents(env: AskEnv, bearerHash: string): Promise<void> {
   try {
@@ -84,6 +105,18 @@ export class TicketEvents extends DurableObject<AskEnv> {
     for (const { ws, att } of this.open()) {
       if (att.isAdmin || (row.user_id !== null && att.userId === row.user_id)) send(ws, frame);
     }
+  }
+
+  /** RPC only: a content-free hint on every open socket of one user. */
+  async notifyUser(userId: string, type: PartyHint): Promise<void> {
+    const frame = JSON.stringify({ type });
+    for (const { ws, att } of this.open()) if (att.userId === userId) send(ws, frame);
+  }
+
+  /** RPC only. */
+  async onlineUserIds(userIds: string[]): Promise<string[]> {
+    const wanted = new Set(userIds);
+    return [...new Set(this.open().map((s) => s.att.userId))].filter((id) => wanted.has(id));
   }
 
   /** RPC only. */
