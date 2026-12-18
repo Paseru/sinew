@@ -1,5 +1,9 @@
 export const MAX_PARTY_MEMBERS = 6;
 export const MAX_RELAY_FRAME_BYTES = 64 * 1024;
+/** Upper bound for a whole inbound hub frame (a 64 KiB ciphertext plus its envelope). */
+export const MAX_HUB_MESSAGE_CHARS = MAX_RELAY_FRAME_BYTES + 4096;
+const MAX_NONCE_CHARS = 128;
+const MAX_LOGIN_CHARS = 64;
 
 export type FriendshipStatus = "pending" | "accepted" | "blocked";
 
@@ -9,20 +13,9 @@ export interface FriendRecord {
   status: FriendshipStatus;
 }
 
-export interface RoomMember {
-  userId: string;
-  login: string;
-  isHost: boolean;
-  joinedAtMs: number;
-}
-
-export interface PartyRoomState {
-  partyId: string;
-  repoFingerprint: string;
-  members: RoomMember[];
-}
-
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const PARTY_ID_RE = /^party_[0-9a-f]{32}$/;
+const PUBLIC_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 const FORBIDDEN_PLAINTEXT_KEYS = new Set([
   "body",
   "text",
@@ -38,6 +31,15 @@ export function isValidRepoFingerprint(value: unknown): value is string {
   return typeof value === "string" && SHA256_HEX_RE.test(value);
 }
 
+export function isValidPartyId(value: unknown): value is string {
+  return typeof value === "string" && PARTY_ID_RE.test(value);
+}
+
+/** Standard padded base64 of a 32-byte X25519 public key. */
+export function isValidPublicKey(value: unknown): value is string {
+  return typeof value === "string" && PUBLIC_KEY_RE.test(value);
+}
+
 export function canRequestFriend(
   requesterId: string,
   addresseeId: string,
@@ -49,28 +51,6 @@ export function canRequestFriend(
   if (existing.status === "blocked") return { ok: false, code: "blocked" };
   if (existing.status === "accepted") return { ok: false, code: "already_friends" };
   return { ok: false, code: "already_pending" };
-}
-
-export function canJoinRoom(
-  room: PartyRoomState,
-  userId: string,
-  repoFingerprint: string,
-): { ok: true } | { ok: false; code: string } {
-  if (!isValidRepoFingerprint(repoFingerprint)) return { ok: false, code: "invalid_fingerprint" };
-  if (room.repoFingerprint !== repoFingerprint) return { ok: false, code: "repo_mismatch" };
-  if (room.members.some((m) => m.userId === userId)) return { ok: false, code: "already_member" };
-  if (room.members.length >= MAX_PARTY_MEMBERS) return { ok: false, code: "party_full" };
-  return { ok: true };
-}
-
-export function removeMemberAndElectHost(room: PartyRoomState, userId: string): PartyRoomState {
-  const remaining = room.members
-    .filter((m) => m.userId !== userId)
-    .map((m) => ({ ...m }));
-  if (remaining.length > 0 && !remaining.some((m) => m.isHost)) {
-    remaining[0].isHost = true;
-  }
-  return { ...room, members: remaining };
 }
 
 /** Ensures the PartyHub relay only forwards opaque E2EE frames within the 64 KiB cap. */
@@ -95,9 +75,25 @@ export function validateEncryptedRelayFrame(
   if (typeof obj.nonceB64 !== "string" || typeof obj.ciphertextB64 !== "string") {
     return { ok: false, code: "missing_ciphertext" };
   }
-  if (obj.ciphertextB64.length > MAX_RELAY_FRAME_BYTES) {
+  if (obj.ciphertextB64.length > MAX_RELAY_FRAME_BYTES || obj.nonceB64.length > MAX_NONCE_CHARS) {
     return { ok: false, code: "frame_too_large" };
   }
+  if (!Number.isSafeInteger(obj.keyEpoch) || (obj.keyEpoch as number) < 1) {
+    return { ok: false, code: "invalid_key_epoch" };
+  }
+  return { ok: true };
+}
+
+/** A sealed group key addressed to one member: the hub only checks the envelope, never the content. */
+export function validateKeySealFrame(frame: unknown): { ok: true } | { ok: false; code: string } {
+  const relay = validateEncryptedRelayFrame(frame);
+  if (!relay.ok) return relay;
+  const obj = frame as Record<string, unknown>;
+  if (obj.type !== "party_key_seal") return { ok: false, code: "unknown_type" };
+  if (typeof obj.toLogin !== "string" || !obj.toLogin || obj.toLogin.length > MAX_LOGIN_CHARS) {
+    return { ok: false, code: "invalid_recipient" };
+  }
+  if (!isValidPublicKey(obj.senderPublicB64)) return { ok: false, code: "invalid_public_key" };
   return { ok: true };
 }
 

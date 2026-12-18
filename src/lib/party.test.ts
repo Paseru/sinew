@@ -9,12 +9,16 @@ import {
   canPublishToParty,
   computePresenceStatus,
   formatPartyBannerSummary,
+  friendInviteAction,
+  inviteMinutesLeft,
+  isSameRepoInvite,
   parsePartyCommand,
   remainingPartySlots,
   seenByOthers,
   shouldEmitReadReceipt,
   sortFriendsForLobby,
   type PartyFriend,
+  type PartyInvite,
   type PartyMessageView,
   type PartyStateView,
 } from "./party";
@@ -25,6 +29,10 @@ const activeParty = (membersCount = 2): PartyStateView => ({
   slug: "auth",
   baseBranch: "main",
   repoFingerprint: "a".repeat(64),
+  connection: "connected",
+  keyReady: true,
+  localLogin: "dev1",
+  pendingInvites: [],
   publishMode: "manual",
   maxAutoReplies: 3,
   autoRepliesUsed: 0,
@@ -82,10 +90,10 @@ test("canPublishToParty enforces active party, non-empty text, and per-kind char
 
 test("sortFriendsForLobby prioritizes accepted friends online on the same repo", () => {
   const list: PartyFriend[] = [
-    { login: "zoe", online: false, sameRepo: false, status: "accepted" },
-    { login: "bob", online: true, sameRepo: false, status: "accepted" },
-    { login: "alice", online: true, sameRepo: true, status: "accepted" },
-    { login: "carol", online: true, sameRepo: true, status: "pending_in" },
+    { id: "f0", login: "zoe", online: false, sameRepo: false, status: "accepted" },
+    { id: "f1", login: "bob", online: true, sameRepo: false, status: "accepted" },
+    { id: "f2", login: "alice", online: true, sameRepo: true, status: "accepted" },
+    { id: "f3", login: "carol", online: true, sameRepo: true, status: "pending_in" },
   ];
   const sorted = sortFriendsForLobby(list);
   assert.deepEqual(
@@ -152,4 +160,39 @@ test("buildAgentActionPrompt produces a bounded untrusted prompt for acting on l
   assert.ok(prompt.includes("fullName"));
   assert.ok(prompt.includes("src/api/users.ts"));
   assert.equal(prompt.split("</peer_party_message>").length - 1, 1);
+});
+
+const invite: PartyInvite = {
+  id: "i1",
+  partyId: "p_1",
+  slug: "auth",
+  fromLogin: "alice",
+  repoFingerprint: "a".repeat(64),
+  expiresAtMs: 10 * 60_000,
+};
+
+test("inviteMinutesLeft rounds up and never goes negative", () => {
+  assert.equal(inviteMinutesLeft(invite, 0), 10);
+  assert.equal(inviteMinutesLeft(invite, 9 * 60_000 + 1), 1);
+  assert.equal(inviteMinutesLeft(invite, 11 * 60_000), 0);
+});
+
+test("isSameRepoInvite compares the repo fingerprint with the workspace party state", () => {
+  assert.equal(isSameRepoInvite(invite, activeParty()), true);
+  assert.equal(isSameRepoInvite({ ...invite, repoFingerprint: "b".repeat(64) }, activeParty()), false);
+  assert.equal(isSameRepoInvite(invite, { ...activeParty(), repoFingerprint: null }), false);
+  assert.equal(isSameRepoInvite(invite, null), false);
+});
+
+test("friendInviteAction covers no party, member, pending invite, full party and invitable", () => {
+  const friend: PartyFriend = { id: "f", login: "Bob", online: true, sameRepo: false, status: "accepted" };
+  assert.equal(friendInviteAction(friend, { ...activeParty(), active: false }), "no_party");
+  assert.equal(friendInviteAction(friend, activeParty()), "invite");
+  assert.equal(friendInviteAction({ ...friend, login: "dev2" }, activeParty()), "member");
+  const pending = { ...activeParty(), pendingInvites: [{ login: "bob", expiresAtMs: 1 }] };
+  assert.equal(friendInviteAction(friend, pending), "pending");
+  assert.equal(friendInviteAction(friend, activeParty(6)), "full");
+  const full = activeParty(6);
+  full.members[5].presence = "offline";
+  assert.equal(friendInviteAction({ ...friend, login: "dev6" }, full), "invite", "an offline member can rejoin");
 });

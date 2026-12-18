@@ -5,7 +5,8 @@ use crate::{
     digest::{build_action_prompt, build_digest},
     gate::gate_and_post,
     repo::{member_branch_name, sanitize_slug},
-    AFK_IDLE_MS, MAX_PARTY_MEMBERS,
+    AFK_IDLE_MS, FILE_CLAIM_TTL_MS, MAX_CLAIMED_FILES, MAX_CONFLICT_CHARS, MAX_MESSAGE_CHARS,
+    MAX_PARTY_MEMBERS,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub enum PartyError {
     TooManyClaims { count: usize, max: usize },
     #[error("duplicate message suppressed")]
     DuplicateMessage,
+    #[error("invalid message id")]
+    InvalidMessageId,
     #[error("manual approval required before posting agent draft to party chat")]
     ExplicitApprovalRequired,
     #[error("auto-reply budget exhausted ({used}/{limit})")]
@@ -263,6 +266,115 @@ impl PartySession {
         };
         self.members.push(member.clone());
         Ok(member)
+    }
+
+    /// Adds `login` to the roster when it is not there yet. Returns whether it was added.
+    pub fn ensure_member(
+        &mut self,
+        login: &str,
+        harness: HarnessKind,
+        now_ms: i64,
+    ) -> Result<bool, PartyError> {
+        match self.join(login, harness, now_ms) {
+            Ok(_) => Ok(true),
+            Err(PartyError::AlreadyMember(_)) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Merges a message authored by another member. The sender must already be on the roster.
+    /// Returns `false` for a message that is already known. Size limits are checked again here
+    /// because the sender's gate cannot be trusted. Unexpired claims are applied and the
+    /// messages stay ordered by creation time.
+    pub fn receive_remote(
+        &mut self,
+        mut msg: PartyMessage,
+        now_ms: i64,
+    ) -> Result<bool, PartyError> {
+        let sender = normalize_login(&msg.sender_login)?;
+        if !self.members.iter().any(|m| m.login == sender) {
+            return Err(PartyError::MemberNotFound(sender));
+        }
+        if msg.id.is_empty() || msg.id.len() > 128 {
+            return Err(PartyError::InvalidMessageId);
+        }
+        if self.messages.iter().any(|m| m.id == msg.id) {
+            return Ok(false);
+        }
+        let body = msg.body.trim();
+        if body.is_empty() {
+            return Err(PartyError::EmptyMessage);
+        }
+        let max_len = match msg.kind {
+            MessageKind::Conflict => MAX_CONFLICT_CHARS,
+            _ => MAX_MESSAGE_CHARS,
+        };
+        let char_len = body.chars().count();
+        if char_len > max_len {
+            return Err(PartyError::MessageTooLong {
+                len: char_len,
+                max: max_len,
+            });
+        }
+        if msg.claimed_files.len() > MAX_CLAIMED_FILES {
+            return Err(PartyError::TooManyClaims {
+                count: msg.claimed_files.len(),
+                max: MAX_CLAIMED_FILES,
+            });
+        }
+        msg.body = body.to_string();
+        msg.sender_login = sender.clone();
+        // Receipts are only ever recorded locally from `party_seen` frames.
+        msg.seen_by.clear();
+
+        self.claims.retain(|c| c.expires_at_ms > now_ms);
+        // A claim never outlives the TTL counted from now, even when the sender's clock runs ahead.
+        let expires_at_ms = msg
+            .created_at_ms
+            .min(now_ms)
+            .saturating_add(FILE_CLAIM_TTL_MS);
+        if expires_at_ms > now_ms {
+            for path in msg.claimed_files.iter().filter(|p| !p.trim().is_empty()) {
+                self.claims
+                    .retain(|c| !(c.owner_login == sender && c.path == *path));
+                self.claims.push(FileClaim {
+                    owner_login: sender.clone(),
+                    path: path.clone(),
+                    expires_at_ms,
+                });
+            }
+        }
+
+        let at = self
+            .messages
+            .partition_point(|m| m.created_at_ms <= msg.created_at_ms);
+        self.messages.insert(at, msg);
+        Ok(true)
+    }
+
+    /// Records a read receipt received from another member. Presence rules were applied by the
+    /// reader before sending it. Returns whether a new receipt was stored.
+    pub fn record_remote_seen(
+        &mut self,
+        message_id: &str,
+        login: &str,
+        seen_at_ms: i64,
+    ) -> Result<bool, PartyError> {
+        let clean = normalize_login(login)?;
+        if !self.members.iter().any(|m| m.login == clean) {
+            return Err(PartyError::MemberNotFound(clean));
+        }
+        let Some(msg) = self.messages.iter_mut().find(|m| m.id == message_id) else {
+            return Ok(false);
+        };
+        if msg.sender_login == clean || msg.seen_by.iter().any(|r| r.login == clean) {
+            return Ok(false);
+        }
+        msg.seen_by.push(ReadReceipt {
+            login: clean,
+            seen_at_ms,
+        });
+        Ok(true)
     }
 
     pub fn leave(&mut self, login: &str) -> Result<(), PartyError> {

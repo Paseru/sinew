@@ -159,7 +159,8 @@ pub(crate) fn gate_and_post(
     let seq = session.next_msg_seq;
     session.next_msg_seq += 1;
     let msg = PartyMessage {
-        id: format!("pm_{}_{seq}", session.id),
+        // Unique across members and restarts: the sender, the creation time and a per-session counter.
+        id: format!("pm_{sender}_{now_ms}_{seq}"),
         sender_login: sender,
         kind: draft.kind,
         body: redacted_body,
