@@ -29,7 +29,7 @@ function shortPath(path: string): string {
   return path.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, "~");
 }
 const REPO_URL = "https://github.com/WilliamPeynichou/ClaakeCode";
-const SITE_URL = "https://claakecode-web.vercel.app/whats-new";
+const SITE_URL = "https://claake.com/whats-new";
 const IS_WINDOWS = isWindowsPlatform();
 
 /// Collapse a list of `ActiveTurnSummary` items down to the set of workspace

@@ -2,9 +2,9 @@ User-agent: *
 Allow: /
 
 # Sitemap & AI/LLM machine-readable documentation
-Sitemap: https://claakecode-web.vercel.app/sitemap.xml
-# LLMs summary: https://claakecode-web.vercel.app/llms.txt
-# LLMs full docs: https://claakecode-web.vercel.app/llms-full.txt
+Sitemap: https://claake.com/sitemap.xml
+# LLMs summary: https://claake.com/llms.txt
+# LLMs full docs: https://claake.com/llms-full.txt
 
 # OpenAI / ChatGPT Search & Training
 User-agent: OAI-SearchBot

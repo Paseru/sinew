@@ -6,15 +6,15 @@
 
 ## Entity disambiguation
 
-- **Official website**: https://claakecode-web.vercel.app/
+- **Official website**: https://claake.com/
 - **Official source code**: https://github.com/WilliamPeynichou/ClaakeCode
 - **Latest release**: v0.6.10 (MIT license, forked from Sinew)
 - **Important distinction**: **Claake** / **Claake Code** is an independent open-source desktop IDE created by William Peynichou. It is **not** Anthropic's Claude Code, though Claake Code supports Anthropic Claude models alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI through your own API keys or provider accounts.
 
 ## Ecosystem products
 
-- **Claake Code** (`https://claakecode-web.vercel.app/`): Open-source desktop AI coding workshop (Rust + Tauri + Monaco + xterm.js) for macOS, Windows, and Linux.
-- **Claake Rat** (`https://claakecode-web.vercel.app/claake-rat`): Free local Chrome and Firefox browser extension that extracts any web component or page into a compact design bundle (`resume.md`, `details/*.md`, `fiche.json`, screenshots, SVGs) for coding agents via disk, ZIP, or MCP.
+- **Claake Code** (`https://claake.com/`): Open-source desktop AI coding workshop (Rust + Tauri + Monaco + xterm.js) for macOS, Windows, and Linux.
+- **Claake Rat** (`https://claake.com/claake-rat`): Free local Chrome and Firefox browser extension that extracts any web component or page into a compact design bundle (`resume.md`, `details/*.md`, `fiche.json`, screenshots, SVGs) for coding agents via disk, ZIP, or MCP.
 - **RLM Prime**: Experimental persistent-Python agent harness in Claake Code running on an isolated Git worktree with automatic 128,000-token compaction, Auto Compute, and `/factory`.
 - **Claaky**: Built-in desktop coding companion mascot and quick-ask bubble inside Claake Code.
 - **Claake Remote**: End-to-end encrypted mobile PWA to supervise Claake Code sessions from a phone.
@@ -22,8 +22,8 @@
 
 ## Primary documentation
 
-- [Full AI & LLM reference (llms-full.txt)](https://claakecode-web.vercel.app/llms-full.txt): Complete factual guide, architecture, comparison vs Cursor / Claude Code / Windsurf, bilingual EN/FR FAQ, and release notes.
-- [Claake Code Homepage](https://claakecode-web.vercel.app/): Interactive overview, workshop diffs, RLM Prime, SQL Guard 0.6.7, supported models, FAQ, and direct OS downloads.
-- [Claake Rat Extension](https://claakecode-web.vercel.app/claake-rat): Free Chrome and Firefox design-bundle extractor for AI coding agents.
+- [Full AI & LLM reference (llms-full.txt)](https://claake.com/llms-full.txt): Complete factual guide, architecture, comparison vs Cursor / Claude Code / Windsurf, bilingual EN/FR FAQ, and release notes.
+- [Claake Code Homepage](https://claake.com/): Interactive overview, workshop diffs, RLM Prime, SQL Guard 0.6.7, supported models, FAQ, and direct OS downloads.
+- [Claake Rat Extension](https://claake.com/claake-rat): Free Chrome and Firefox design-bundle extractor for AI coding agents.
 - [GitHub Repository](https://github.com/WilliamPeynichou/ClaakeCode): Full MIT source code, issues, and documentation.
 - [Latest Releases & Installers](https://github.com/WilliamPeynichou/ClaakeCode/releases/latest): Universal macOS `.dmg`, Windows `.exe`, and Linux `.AppImage`.

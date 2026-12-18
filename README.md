@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases/latest"><b>⬇ Download</b></a> ·
   <a href="#tools"><b>📖 Docs</b></a> ·
-  <a href="https://claakecode-web.vercel.app/"><b>🌐 Site</b></a>
+  <a href="https://claake.com/"><b>🌐 Site</b></a>
 </p>
 
 <p align="center">
@@ -125,7 +125,7 @@ Claake Code started as a fork of [Sinew](https://github.com/Paseru/sinew) (0.1.5
 <a id="quick-start"></a>
 ## 🚀 Quick start
 
-**1. Install.** Download the latest build from **[claakecode-web.vercel.app](https://claakecode-web.vercel.app/)** or directly:
+**1. Install.** Download the latest build from **[claake.com](https://claake.com/)** or directly:
 
 | Platform | Download |
 |---|---|
@@ -709,7 +709,7 @@ The repo is a Cargo workspace (`crates/*` + `src-tauri/`) plus a Vite + React fr
 
 - [Issues](https://github.com/WilliamPeynichou/ClaakeCode/issues): bugs and feature requests
 - [Discussions](https://github.com/WilliamPeynichou/ClaakeCode/discussions): design, providers, MCP
-- [Website](https://claakecode-web.vercel.app/): features, FAQ and downloads
+- [Website](https://claake.com/): features, FAQ and downloads
 
 <a id="license"></a>
 ## 📄 License

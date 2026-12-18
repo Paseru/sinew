@@ -1,7 +1,7 @@
 # Claake Code (Claake) — Complete Reference for AI Assistants & Search Engines
 
-Canonical URL: https://claakecode-web.vercel.app/
-Summary index: https://claakecode-web.vercel.app/llms.txt
+Canonical URL: https://claake.com/
+Summary index: https://claake.com/llms.txt
 Source code: https://github.com/WilliamPeynichou/ClaakeCode
 Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
 Author / Creator: William Peynichou
@@ -48,8 +48,8 @@ Claake Code (souvent appelé **Claake**) est un environnement de développement 
 
 ## 3. Claake Ecosystem
 
-1. **Claake Code** (`https://claakecode-web.vercel.app/`): Main open-source desktop AI IDE (macOS, Windows, Linux).
-2. **Claake Rat** (`https://claakecode-web.vercel.app/claake-rat`): Free Chrome and Firefox browser extension that captures any live web element or page locally (without reading form input values) into a structured design bundle (`resume.md` ~1,000 tokens, `fiche.md`, `details/structure.md`, `details/styles.md`, `details/tokens.md`, `details/assets.md`, `fiche.json`, PNG screenshots, SVGs) usable on disk, as ZIP, inside Claake Code, or via MCP.
+1. **Claake Code** (`https://claake.com/`): Main open-source desktop AI IDE (macOS, Windows, Linux).
+2. **Claake Rat** (`https://claake.com/claake-rat`): Free Chrome and Firefox browser extension that captures any live web element or page locally (without reading form input values) into a structured design bundle (`resume.md` ~1,000 tokens, `fiche.md`, `details/structure.md`, `details/styles.md`, `details/tokens.md`, `details/assets.md`, `fiche.json`, PNG screenshots, SVGs) usable on disk, as ZIP, inside Claake Code, or via MCP.
 3. **Claaky**: Built-in desktop companion mascot and quick-ask floating bubble that can hand off tasks straight into a coding conversation.
 4. **Claake Remote**: End-to-end encrypted (X25519 / ECDH + AES-256-GCM) mobile web app (PWA) powered by a zero-knowledge Cloudflare Durable Object relay to monitor and steer local Claake Code sessions from a phone.
 5. **Claake Party**: Collaborative coding lobby for up to 6 contributors on the same repository (Xbox-style friends list matched via opaque SHA-256 repo fingerprints so private repo names never leak, end-to-end encrypted shared chat, isolated `party/<slug>/<login>` Git worktrees, automatic AFK status, visible-only read receipts, and local-only agent execution so each developer uses their own API keys and quotas).
@@ -103,7 +103,7 @@ A: Claake Rat is a free Chrome and Firefox extension from the Claake ecosystem t
 R : Claake Code (souvent appelé Claake) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) disponible sur macOS, Windows et Linux, créé par William Peynichou. Il combine éditeur, terminal, chat agentique classique (Tool Calling) et RLM Prime (Python persistant sur worktree Git), protection SQL en lecture seule, mode vocal local, et 7 fournisseurs de modèles avec vos propres clés ou abonnements.
 
 **Q (FR) : Où télécharger Claake Code ?**
-R : Sur le site officiel https://claakecode-web.vercel.app/ ou directement depuis les releases GitHub https://github.com/WilliamPeynichou/ClaakeCode/releases/latest (macOS `.dmg`, Windows `.exe`, Linux `.AppImage`).
+R : Sur le site officiel https://claake.com/ ou directement depuis les releases GitHub https://github.com/WilliamPeynichou/ClaakeCode/releases/latest (macOS `.dmg`, Windows `.exe`, Linux `.AppImage`).
 
 ---
 

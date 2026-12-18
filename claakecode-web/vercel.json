@@ -212,7 +212,7 @@
       "headers": [
         {
           "key": "Link",
-          "value": "<https://claakecode-web.vercel.app/llms.txt>; rel=\"alternate\"; type=\"text/markdown\", <https://claakecode-web.vercel.app/llms-full.txt>; rel=\"alternate\"; type=\"text/markdown\""
+          "value": "<https://claake.com/llms.txt>; rel=\"alternate\"; type=\"text/markdown\", <https://claake.com/llms-full.txt>; rel=\"alternate\"; type=\"text/markdown\""
         }
       ]
     }
