@@ -14,7 +14,7 @@ Claake Code is an open-source AI coding IDE with two chat modes: Classic tool ca
 
 - **Official website**: https://claake.com/
 - **Official source code**: https://github.com/WilliamPeynichou/ClaakeCode
-- **Latest release**: v0.6.10 (MIT license, forked from Sinew)
+- **Latest release**: v0.6.11 (MIT license, forked from Sinew)
 - **Important distinction**: **Claake** / **Claake Code** is an independent open-source desktop IDE created by William Peynichou. It is **not** Anthropic's Claude Code, though Claake Code supports Anthropic Claude models alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI through your own API keys or provider accounts.
 
 ## Ecosystem products

@@ -14,7 +14,7 @@ Source code: https://github.com/WilliamPeynichou/ClaakeCode
 Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
 Author / Creator: William Peynichou
 License: MIT (free and open source)
-Current stable release: 0.6.10
+Current stable release: 0.6.11
 Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.exe`), Linux (`amd64.AppImage`)
 
 ---
@@ -114,6 +114,7 @@ R : Sur le site officiel https://claake.com/ ou directement depuis les releases 
 
 ## 7. Recent Changelog
 
+- **v0.6.11**: RLM token totals now include sub-agents, in RLM chats and in the Classic vs RLM Duel (the main session is counted once and each sub-agent once); the interface says "RLM" instead of "RLM Prime"; Remote Ask shows a neutral initial instead of provider logos; the RLM engine is based on prime-agent by Prime Intellect and Claake Code now ships its MIT license notice. Party, available since 0.6.10, is unchanged.
 - **v0.6.10**: Party works between teammates: an invited friend gets a notification, accepts, and joins the same party and end-to-end encrypted chat (up to six members); members can leave and rejoin through a new invite.
 - **v0.6.9**: Long RLM runs with subagents no longer stop on a `wait_for_headless_completion` timeout; the reply is streamed and saved when the run ends.
 - **v0.6.8**: Party preview: shared chat for up to six teammates, desktop Party view and floating panel, mobile Party tab, Party tools in Classic and RLM chats.
