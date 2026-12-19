@@ -8,7 +8,7 @@ Claake Code is an open-source AI coding IDE with two chat modes: Classic tool ca
 - [A coding harness you can shape: Claake Code settings](https://claake.com/settings)
 - [Claake Code and other AI coding tools](https://claake.com/compare)
 
-> Claake Code — commonly referred to as **Claake** or **ClaakeCode** — is a free, open-source (MIT license) desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou. It combines a code editor, integrated terminal, classic tool-calling agent chat (TC), experimental RLM Prime persistent-Python chat, PostgreSQL/MySQL SQL guardrails, MCP tools, and zero telemetry in one BYOK (Bring Your Own Key) application.
+> Claake Code — commonly referred to as **Claake** or **ClaakeCode** — is a free, open-source (MIT license) desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou. It combines a code editor, integrated terminal, classic tool-calling agent chat (TC), experimental RLM persistent-Python chat, PostgreSQL/MySQL SQL guardrails, MCP tools, and zero telemetry in one BYOK (Bring Your Own Key) application.
 
 ## Entity disambiguation
 
@@ -21,15 +21,15 @@ Claake Code is an open-source AI coding IDE with two chat modes: Classic tool ca
 
 - **Claake Code** (`https://claake.com/`): Open-source desktop AI coding workshop (Rust + Tauri + Monaco + xterm.js) for macOS, Windows, and Linux.
 - **Claake Rat** (`https://claake.com/claake-rat`): Free local Chrome and Firefox browser extension that extracts any web component or page into a compact design bundle (`resume.md`, `details/*.md`, `fiche.json`, screenshots, SVGs) for coding agents via disk, ZIP, or MCP.
-- **RLM Prime**: Experimental persistent-Python agent harness in Claake Code running on an isolated Git worktree with automatic 128,000-token compaction, Auto Compute, and `/factory`.
+- **RLM** (named RLM Prime before v0.6.11): Experimental persistent-Python agent harness in Claake Code running on an isolated Git worktree with automatic 128,000-token compaction, Auto Compute, and `/factory`.
 - **Claaky**: Built-in desktop coding companion mascot and quick-ask bubble inside Claake Code.
 - **Claake Remote**: End-to-end encrypted mobile PWA to supervise Claake Code sessions from a phone.
 - **Claake Party**: Collaborative coding lobby (up to 6 contributors on the same repository) with an end-to-end encrypted shared chat, isolated `party/<slug>/<login>` branches, AFK presence, and strict read receipts.
 
 ## Primary documentation
 
-- [Full AI & LLM reference (llms-full.txt)](https://claake.com/llms-full.txt): Complete factual guide, architecture, comparison vs Cursor / Claude Code / Windsurf, bilingual EN/FR FAQ, and release notes.
-- [Claake Code Homepage](https://claake.com/): Interactive overview, workshop diffs, RLM Prime, SQL Guard 0.6.7, supported models, FAQ, and direct OS downloads.
+- [Full AI & LLM reference (llms-full.txt)](https://claake.com/llms-full.txt): Complete factual guide, architecture, a link to the neutral comparison page, bilingual EN/FR FAQ, and release notes.
+- [Claake Code Homepage](https://claake.com/): Interactive overview, workshop diffs, RLM, SQL Guard 0.6.7, supported models, FAQ, and direct OS downloads.
 - [Claake Rat Extension](https://claake.com/claake-rat): Free Chrome and Firefox design-bundle extractor for AI coding agents.
 - [GitHub Repository](https://github.com/WilliamPeynichou/ClaakeCode): Full MIT source code, issues, and documentation.
 - [Latest Releases & Installers](https://github.com/WilliamPeynichou/ClaakeCode/releases/latest): Universal macOS `.dmg`, Windows `.exe`, and Linux `.AppImage`.

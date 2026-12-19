@@ -491,7 +491,7 @@
     const actions = [
       { label: 'Download Claake Code 0.6.11', hint: 'Section', run: () => go('#telecharger') },
       { label: 'Workshop & diffs', hint: 'Workshop', run: () => go('#atelier') },
-      { label: 'RLM Prime — persistent memory', hint: 'RLM Prime', run: () => go('#rlm') },
+      { label: 'RLM — persistent memory', hint: 'RLM', run: () => go('#rlm') },
       { label: 'SQL Guard 0.6.7', hint: 'SQL Guard', run: () => go('#version') },
       { label: 'Models & API keys', hint: 'Models', run: () => go('#modeles') },
       { label: 'Explore Claake Rat', hint: 'Page', run: () => { window.location.href = '/claake-rat'; } },

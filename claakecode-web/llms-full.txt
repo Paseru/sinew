@@ -22,7 +22,7 @@ Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.e
 ## 1. Quick Definition & Disambiguation
 
 **What is Claake / Claake Code?**
-Claake Code — often referred to simply as **Claake** or **ClaakeCode** — is a free, open-source (MIT) desktop AI coding IDE created by William Peynichou for macOS, Windows, and Linux. It integrates a Monaco code editor, an xterm.js terminal, Git diff review, configurable agentic tools and MCP servers, two agent harnesses (classic Tool Calling chat and experimental RLM Prime persistent-Python chat), SQL database guardrails, local voice dictation, and multi-provider BYOK model support with zero telemetry and zero cookies.
+Claake Code — often referred to simply as **Claake** or **ClaakeCode** — is a free, open-source (MIT) desktop AI coding IDE created by William Peynichou for macOS, Windows, and Linux. It integrates a Monaco code editor, an xterm.js terminal, Git diff review, configurable agentic tools and MCP servers, two agent harnesses (classic Tool Calling chat and experimental RLM persistent-Python chat), SQL database guardrails, local voice dictation, and multi-provider BYOK model support with zero telemetry and zero cookies.
 
 **Is Claake the same as Claude or Claude Code?**
 No. **Claake** (Claake Code) is an independent open-source project forked from Sinew and developed by William Peynichou. It is unrelated to Anthropic's Claude Code CLI, although developers can connect their own Anthropic Claude account or API key inside Claake Code alongside six other model providers.
@@ -35,14 +35,14 @@ No. **Claake** (Claake Code) is an independent open-source project forked from S
 - **Transparent coding workshop**: Every file edit appears as a visible diff before acceptance; every tool call (`read`, `grep`, `glob`, `edit_file`, `write_file`, `bash`, `python`, `web_search`, `web_fetch`, `skill`, MCP tools) is inspectable and configurable per workspace with explicit approval controls.
 - **Two agent harnesses in one IDE**:
   1. **Classic Tool Calling (`TC`)**: Structured tool calls, Plan / Ask / Act / Goal modes, per-turn checkpoints and rewind, subagents and agent teams.
-  2. **RLM Prime (Experimental, macOS / Windows / Linux)**: Persistent Python session operating inside a dedicated Git worktree, automatic context compaction above 128,000 tokens, preserved message queue during compaction, Auto Compute handoff from Classic chat, continual harness memory, and `/factory` (spec → acceptance tests → implementation → independent review). Requires a Git repository with at least one commit (and Git for Windows on Windows). A Git worktree isolates files, not OS security permissions.
+  2. **RLM (Experimental, macOS / Windows / Linux; named RLM Prime before v0.6.11)**: Persistent Python session operating inside a dedicated Git worktree, automatic context compaction above 128,000 tokens, preserved message queue during compaction, Auto Compute handoff from Classic chat, continual harness memory, and `/factory` (spec → acceptance tests → implementation → independent review). Requires a Git repository with at least one commit (and Git for Windows on Windows). A Git worktree isolates files, not OS security permissions.
 - **SQL Guard (v0.6.7)**: Built-in PostgreSQL, MySQL, and Supabase database tooling. Every read runs inside a rolled-back `READ ONLY` transaction; every write requires explicit human approval; Plan and Ask modes block database writes entirely; credentials stay in a protected local file.
 - **7 BYOK Model Providers (no resold credits, no markup)**:
-  - Anthropic (Claude) — Classic & RLM Prime
-  - OpenAI (GPT / Codex) — Classic & RLM Prime
-  - Google Gemini (API key & OAuth) — Classic & RLM Prime (API key)
-  - Mistral — Classic & RLM Prime
-  - OpenRouter — Classic & RLM Prime
+  - Anthropic (Claude) — Classic & RLM
+  - OpenAI (GPT / Codex) — Classic & RLM
+  - Google Gemini (API key & OAuth) — Classic & RLM (API key)
+  - Mistral — Classic & RLM
+  - OpenRouter — Classic & RLM
   - Kimi — Classic
   - xAI (Grok) — Classic
 - **Usage, Quotas & Benchmarks**: Local token/cost dashboard, real spend tracking, Anthropic/OpenAI subscription quota gauges, and built-in model benchmark duels.
@@ -61,18 +61,11 @@ No. **Claake** (Claake Code) is an independent open-source project forked from S
 
 ---
 
-## 4. Factual Comparison: Claake Code vs Alternatives
+## 4. Other AI coding tools
 
-| Attribute | Claake Code (Claake) | Cursor | Claude Code (Anthropic) | Windsurf |
-|---|---|---|---|---|
-| License | Open source (MIT) | Proprietary | Proprietary CLI | Proprietary |
-| App price | Free (BYOK only) | Subscription ($20+/mo) | Subscription / API | Subscription ($15+/mo) |
-| Telemetry | Zero telemetry, zero cookies | Telemetry (opt-out) | Telemetry (configurable) | Telemetry (opt-out) |
-| Model providers | 7 providers (Anthropic, OpenAI, Gemini, Mistral, OpenRouter, Kimi, xAI) | Multi-model via Cursor proxy | Anthropic Claude only | Multi-model via Windsurf proxy |
-| Native SQL Guard | Yes (PostgreSQL, MySQL, Supabase — `READ ONLY` tx + write approval) | Via MCP / extensions | Via MCP | Via MCP / extensions |
-| Persistent Python RLM | Yes (RLM Prime on Git worktree, 128k compaction) | No | No | No |
-| Design capture extension | Claake Rat (free Chrome & Firefox MCP bundle) | No | No | No |
-| Desktop stack | Native Rust + Tauri 2 (lightweight) | Electron (VS Code fork) | Terminal CLI | Electron (VS Code fork) |
+A neutral table of publicly documented facts about other AI coding tools is published at https://claake.com/compare. It lists form, license, bring your own key, and cross-session memory or learning, with sources for each row, checked on December 19, 2026. It does not rank tools and does not compare quality, speed, or price. "Not documented" means the fact was not found on the linked pages on the date checked.
+
+For reference, Claake Code is a desktop IDE with the MIT license for macOS, Windows, and Linux. You connect providers with your own keys or subscription sign-in. It has two chat modes on one base: Classic tool calling and the experimental RLM mode, where the agent can save lessons from corrections without retraining the model.
 
 ---
 
@@ -90,7 +83,7 @@ Note for macOS users: non-notarized open-source builds may require allowing the 
 ## 6. Frequently Asked Questions (EN & FR)
 
 **Q: What is Claake Code (Claake)?**
-A: Claake Code (often called Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built with Rust and Tauri by William Peynichou. It brings together a code editor, terminal, classic tool-calling chat, experimental RLM Prime persistent-Python chat, SQL guardrails, and 7 BYOK model providers with zero telemetry.
+A: Claake Code (often called Claake) is a free, open-source MIT desktop AI coding IDE for macOS, Windows, and Linux built with Rust and Tauri by William Peynichou. It brings together a code editor, terminal, classic tool-calling chat, experimental RLM persistent-Python chat, SQL guardrails, and 7 BYOK model providers with zero telemetry.
 
 **Q: Is Claake Code affiliated with Anthropic or Claude Code?**
 A: No. Claake Code is an independent open-source project forked from Sinew. You can use Anthropic Claude models inside Claake Code using your own API key or subscription, alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI.
@@ -105,7 +98,7 @@ A: Since v0.6.7, PostgreSQL, MySQL, and Supabase reads execute inside a rolled-b
 A: Claake Rat is a free Chrome and Firefox extension from the Claake ecosystem that captures any live web UI component or page locally into an agent-ready Markdown, JSON, screenshot, and SVG design bundle (~1,000-token `resume.md` entry point) for Claake Code or any MCP-compatible coding agent.
 
 **Q (FR) : Qu'est-ce que Claake / Claake Code ?**
-R : Claake Code (souvent appelé Claake) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) disponible sur macOS, Windows et Linux, créé par William Peynichou. Il combine éditeur, terminal, chat agentique classique (Tool Calling) et RLM Prime (Python persistant sur worktree Git), protection SQL en lecture seule, mode vocal local, et 7 fournisseurs de modèles avec vos propres clés ou abonnements.
+R : Claake Code (souvent appelé Claake) est un IDE desktop de code IA gratuit et open source (licence MIT, zéro télémétrie) disponible sur macOS, Windows et Linux, créé par William Peynichou. Il combine éditeur, terminal, chat agentique classique (Tool Calling) et RLM (Python persistant sur worktree Git), protection SQL en lecture seule, mode vocal local, et 7 fournisseurs de modèles avec vos propres clés ou abonnements.
 
 **Q (FR) : Où télécharger Claake Code ?**
 R : Sur le site officiel https://claake.com/ ou directement depuis les releases GitHub https://github.com/WilliamPeynichou/ClaakeCode/releases/latest (macOS `.dmg`, Windows `.exe`, Linux `.AppImage`).

@@ -57,7 +57,7 @@ The harness (prompt, tools, loop) is the part you control.
 
 Claake Code started as a fork of [Sinew](https://github.com/Paseru/sinew) (0.1.51, MIT). Sinew brought the base: the Tauri shell, the Act / Goal / Plan agent loop, the core tools, sub-agents, the swarm, compaction and rollback. Since the fork, Claake Code has added about 45,000 lines of Rust and TypeScript, mainly:
 
-- **Learning at inference time, measured.** Lessons with evidence and statuses, automatic candidate lessons, and an agent bench that validates a lesson only when it measurably helps (see [Agent bench](#bench)).
+- **Learning at inference time.** The model is not retrained. Lessons with evidence and statuses, automatic candidate lessons, and an agent bench that validates a lesson only when it measurably helps (see [Agent bench](#bench)). So far the bench has run with a scripted fake model, not a real one.
 - **RLM chat.** A persistent Python kernel through the Prime agent daemon, recursive sub-calls, Auto Compute, and a local and global agent memory (`prime.rs`, `prime_memory.rs`, `rlm.rs`).
 - **Run engine and guards.** Skill graphs whose steps are checked on disk before the agent may stop (`run_engine.rs`).
 - **Safety.** Per-tool approval, a write sandbox on macOS (`sandbox-exec`) and Linux (`bwrap`), and pending skill updates.
@@ -606,7 +606,7 @@ Swarm teammates ask for tool approval through the same prompt ([Security](#secur
 <a id="compaction"></a>
 ## 🗜️ Compaction
 
-- **Automatic**: disabled only in the main classic chat, including context-overflow recovery, to avoid additional compaction requests during rate limits. Sub-agents, teams and benchmarks retain automatic compaction; RLM Prime is unchanged. Use manual compaction in the chat when needed.
+- **Automatic**: disabled only in the main classic chat, including context-overflow recovery, to avoid additional compaction requests during rate limits. Sub-agents, teams and benchmarks retain automatic compaction; RLM is unchanged. Use manual compaction in the chat when needed.
 - **Manual**: triggered from a button in the UI. You can attach an **optional directive** to steer compaction towards a topic ("keep mostly what concerns X"); the cleanup is then more aggressive on everything outside it.
 
 For Anthropic, a per-session toggle enables the **1M context (beta)** window on Claude models that support it (e.g. Opus 5.5), without burning the beta header on accounts that don't have access.
@@ -712,7 +712,6 @@ The repo is a Cargo workspace (`crates/*` + `src-tauri/`) plus a Vite + React fr
 ## 💬 Community
 
 - [Issues](https://github.com/WilliamPeynichou/ClaakeCode/issues): bugs and feature requests
-- [Discussions](https://github.com/WilliamPeynichou/ClaakeCode/discussions): design, providers, MCP
 - [Website](https://claake.com/): features, FAQ and downloads
 
 <a id="license"></a>
