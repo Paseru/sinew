@@ -91,7 +91,7 @@ Claake Code started as a fork of [Sinew](https://github.com/Paseru/sinew) (0.1.5
 ## ✅ Verification status
 
 > [!NOTE]
-> What changed in each version is in the [release notes](https://github.com/WilliamPeynichou/ClaakeCode/releases). This table lists the features added since 0.2.8 (up to 0.5.0) and says what was and was not verified.
+> What changed in each version is in the [release notes](https://github.com/WilliamPeynichou/ClaakeCode/releases). This table lists the features added since 0.2.8 (up to 0.6.11) and says what was and was not verified.
 
 | Area | Change | Status |
 |---|---|---|
@@ -123,6 +123,17 @@ Claake Code started as a fork of [Sinew](https://github.com/Paseru/sinew) (0.1.5
 | **Windows** | RLM chat (Prime Agent, persistent Python) and Auto Compute run on Windows; the installer bundles Prime and `uv`; no console windows; quitting stops all processes (0.4.1). | Built and released by CI; not yet confirmed on a real Windows PC. `bash()` in Prime needs Git for Windows. |
 | | Fix: `git worktree add` no longer fails on `\\?\E:\...` paths, so RLM chats and app-made worktrees work on Windows (0.4.2). | |
 | **Languages** | The desktop app is in French or English: every screen, Rust error messages and the macOS menu. The language follows the system and can be changed in Settings › About; voice recognition follows it (0.5.0). | Automated tests in both languages. The Claake Code Remote web app stays in French; prompts sent to models stay in English. |
+| **Account & tickets** | GitHub sign-in, bug reports with secrets removed from logs, live ticket lists, a fix status per ticket; admin board and triage skill (0.6.0–0.6.1). | |
+| **Models** | Gemini 4 with an API key; GPT-6.3 Astra (0.6.1–0.6.2). | |
+| **Voice** | Choice of voice engine: Apple, Apple + Gemini correction, or local Whisper (0.6.2). | |
+| **Usage** | Usage & quotas page with subscription quotas, token views and public API prices; usage bubble; Classic vs RLM Duel in Settings › Performance (0.6.3). | The Duel has not yet been run with a real model for a published result. |
+| **Factory** | Factory preview (0.6.4). | **Preview.** |
+| **RLM** | RLM turns record token usage (0.6.5); messages sent during compaction are kept, Prime's built-in tools, sign-in renewal during long runs, waiting for sub-agents (0.6.7). | |
+| | Long RLM runs no longer stop with "session worker timed out" (0.6.9). | Rust tests pass; not yet tried in a long live run. |
+| | RLM token totals include sub-agents, each counted once; the interface says "RLM" (0.6.11). | Rust and TypeScript tests pass in CI; not yet checked against a real paid run. |
+| **Browser** | Agents no longer open Google Chrome on your real profile (0.6.6). | |
+| **Databases** | SQL Guard for PostgreSQL, MySQL and Supabase: reads in a rolled-back read-only transaction, writes need approval (0.6.7). | |
+| **Party** | Shared chat for up to six teammates on the same repository, end-to-end encrypted, desktop and mobile (0.6.8); invitations and messages reach every member, leave and rejoin (0.6.10). | Relay tests pass; not yet tried between two separate machines. |
 
 **Numbers:** 500 Rust tests across the workspace (361 in the app crate), 22 TypeScript and script tests, TypeScript check clean. All of them run on every pull request ([CI](.github/workflows/ci.yml)).
 
@@ -712,6 +723,7 @@ The repo is a Cargo workspace (`crates/*` + `src-tauri/`) plus a Vite + React fr
 ## 💬 Community
 
 - [Issues](https://github.com/WilliamPeynichou/ClaakeCode/issues): bugs and feature requests
+- [Discussions](https://github.com/WilliamPeynichou/ClaakeCode/discussions): design, providers, MCP
 - [Website](https://claake.com/): features, FAQ and downloads
 
 <a id="license"></a>
