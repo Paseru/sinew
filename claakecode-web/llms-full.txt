@@ -4,6 +4,9 @@ Claake Code is an open-source AI coding IDE with two chat modes: Classic tool ca
 
 - [Coding agent harness](https://claake.com/harness)
 - [Inference learning](https://claake.com/learning)
+- [Claake Party: shared AI coding sessions for small teams](https://claake.com/party)
+- [A coding harness you can shape: Claake Code settings](https://claake.com/settings)
+- [Claake Code and other AI coding tools](https://claake.com/compare)
 
 Canonical URL: https://claake.com/
 Summary index: https://claake.com/llms.txt

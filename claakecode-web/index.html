@@ -208,6 +208,22 @@
             "@type": "Answer",
             "text": "Claake Rat is a free Chrome and Firefox extension in the Claake ecosystem that captures any live web component or page locally into a self-contained design bundle (resume.md, details/*.md, fiche.json, screenshots, and SVGs) ready for Claake Code or any MCP coding agent."
           }
+        },
+        {
+          "@type": "Question",
+          "name": "What is a coding agent harness?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A coding agent harness is the set of tools, context, and execution environment around a language model that lets it work on a codebase. Claake Code has two modes: Classic tool calling and RLM, which gives the agent a persistent Python session."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is inference learning in Claake Code?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Inference learning is an experimental RLM mode feature. The agent saves lessons from your corrections and reuses them in later sessions. The model is not retrained and its weights stay unchanged."
+          }
         }
       ]
     }
@@ -582,6 +598,14 @@
           <summary>What is Claake Rat?</summary>
           <div class="faq-body"><a href="/claake-rat">Claake Rat</a> is a free Chrome and Firefox extension in the Claake ecosystem that captures any live web component or page locally into a self-contained design bundle (<code>resume.md</code>, <code>details/*.md</code>, <code>fiche.json</code>, screenshots, and SVGs) ready for Claake Code or any MCP coding agent.</div>
         </details>
+        <details class="faq-item">
+          <summary>What is a coding agent harness?</summary>
+          <div class="faq-body">A coding agent harness is the set of tools, context, and execution environment around a language model that lets it work on a codebase. Claake Code has two modes: Classic tool calling and RLM, which gives the agent a persistent Python session. <a href="/harness">Read more about the coding agent harness</a>.</div>
+        </details>
+        <details class="faq-item">
+          <summary>What is inference learning in Claake Code?</summary>
+          <div class="faq-body">Inference learning is an experimental RLM mode feature. The agent saves lessons from your corrections and reuses them in later sessions. The model is not retrained and its weights stay unchanged. <a href="/learning">Read more about inference learning</a>.</div>
+        </details>
           </div>
     </div>
   </section>
@@ -596,6 +620,11 @@
 
     <nav class="footer-links" aria-label="Site links">
       <a href="/claake-rat">Claake Rat</a>
+      <a href="/harness">Coding agent harness</a>
+      <a href="/learning">Inference learning</a>
+      <a href="/party">Claake Party</a>
+      <a href="/settings">Settings</a>
+      <a href="/compare">Compare</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode">GitHub</a>
       <a href="https://github.com/WilliamPeynichou/ClaakeCode/releases">Releases</a>
       <a href="/llms.txt">llms.txt</a>

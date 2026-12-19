@@ -4,6 +4,9 @@ Claake Code is an open-source AI coding IDE with two chat modes: Classic tool ca
 
 - [Coding agent harness](https://claake.com/harness)
 - [Inference learning](https://claake.com/learning)
+- [Claake Party: shared AI coding sessions for small teams](https://claake.com/party)
+- [A coding harness you can shape: Claake Code settings](https://claake.com/settings)
+- [Claake Code and other AI coding tools](https://claake.com/compare)
 
 > Claake Code — commonly referred to as **Claake** or **ClaakeCode** — is a free, open-source (MIT license) desktop AI coding IDE for macOS, Windows, and Linux built by William Peynichou. It combines a code editor, integrated terminal, classic tool-calling agent chat (TC), experimental RLM Prime persistent-Python chat, PostgreSQL/MySQL SQL guardrails, MCP tools, and zero telemetry in one BYOK (Bring Your Own Key) application.
 
