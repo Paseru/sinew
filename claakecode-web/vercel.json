@@ -17,6 +17,16 @@
       "permanent": true
     },
     {
+      "source": "/settings",
+      "destination": "/#fonctions",
+      "permanent": true
+    },
+    {
+      "source": "/settings.html",
+      "destination": "/#fonctions",
+      "permanent": true
+    },
+    {
       "source": "/agent",
       "destination": "/#rlm",
       "permanent": true

@@ -1266,7 +1266,10 @@ main,
 .guide-page .guide-meta { color: var(--muted); font-size: .95rem; }
 .guide-page ol { line-height: 1.65; padding-left: 1.25rem; }
 .guide-page .table-scroll { overflow-x: auto; margin-block: 1rem; }
-.guide-page table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: .92rem; }
-.guide-page th, .guide-page td { text-align: left; vertical-align: top; padding: .55rem .7rem; border-bottom: 1px solid var(--line-strong); }
+.guide-page table { width: 100%; min-width: 960px; border-collapse: collapse; font-size: .88rem; }
+.guide-page caption { text-align: left; padding-bottom: .5rem; }
+.guide-page td:last-child { white-space: nowrap; }
+.guide-page td:nth-last-child(2) { font-size: .8rem; }
+.guide-page th, .guide-page td { overflow-wrap: break-word; text-align: left; vertical-align: top; padding: .55rem .7rem; border-bottom: 1px solid var(--line-strong); }
 .guide-page th { color: var(--muted); font-weight: 600; }
 .guide-page a, #rlm .act-sub a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: .16em; }
