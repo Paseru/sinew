@@ -120,6 +120,7 @@ impl GlobTool {
             let path = raw_candidate
                 .canonicalize()
                 .with_context(|| format!("unable to resolve path {raw_path}"))?;
+            crate::sensitive::ensure_tree_readable(&path)?;
             let metadata = path
                 .metadata()
                 .with_context(|| format!("unable to read metadata for {}", path.display()))?;
