@@ -489,7 +489,7 @@
     };
 
     const actions = [
-      { label: 'Download Claake Code 0.6.12', hint: 'Section', run: () => go('#telecharger') },
+      { label: 'Download Claake Code 0.7.0', hint: 'Section', run: () => go('#telecharger') },
       { label: 'Workshop & diffs', hint: 'Workshop', run: () => go('#atelier') },
       { label: 'RLM — persistent memory', hint: 'RLM', run: () => go('#rlm') },
       { label: 'SQL Guard 0.6.7', hint: 'SQL Guard', run: () => go('#version') },
