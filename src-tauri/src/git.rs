@@ -1443,7 +1443,10 @@ pub(super) fn create_rlm_worktree(workspace_root: &Path, tag: &str) -> Result<Pa
         ))
     })?;
     let branch = format!("claakecode/rlm-{tag}");
-    let path = next_worktree_path(&repo_root, &branch)?;
+    let path = next_worktree_path_in(&repo_root, &branch, Some(RLM_WORKTREE_DIR))?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     git_checked_owned(
         &repo_root,
         &["worktree".into(), "add".into(), "-b".into(), branch, path.display().to_string(), "HEAD".into()],
@@ -1451,7 +1454,14 @@ pub(super) fn create_rlm_worktree(workspace_root: &Path, tag: &str) -> Result<Pa
     Ok(canonical_or_original(&path))
 }
 
+/// RLM worktrees are grouped in this folder next to the repository instead of beside it.
+const RLM_WORKTREE_DIR: &str = "Claake-RLM-Worktree";
+
 fn next_worktree_path(repo_root: &Path, branch: &str) -> Result<PathBuf> {
+    next_worktree_path_in(repo_root, branch, None)
+}
+
+fn next_worktree_path_in(repo_root: &Path, branch: &str, subdir: Option<&str>) -> Result<PathBuf> {
     let records = list_worktree_records(repo_root)?;
     let main_path = records
         .first()
@@ -1463,6 +1473,10 @@ fn next_worktree_path(repo_root: &Path, branch: &str) -> Result<PathBuf> {
             "repository has no parent directory"
         ))
     })?;
+    let parent = match subdir {
+        Some(dir) => parent.join(dir),
+        None => parent.to_path_buf(),
+    };
     let repo_name = main_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -1797,10 +1811,14 @@ mod tests {
         assert!(worktree.join("README.md").is_file());
         let branch = git_checked(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
         assert_eq!(branch.stdout.trim(), "claakecode/rlm-abc");
+        let parent = worktree.parent().unwrap();
+        assert_eq!(parent.file_name().unwrap(), RLM_WORKTREE_DIR);
+        assert_eq!(parent.parent(), canonical_or_original(&repo).parent());
         let plain = unique_temp_dir("rlm-plain");
         fs::create_dir_all(&plain).unwrap();
         assert!(create_rlm_worktree(&plain, "x").is_err());
         git_checked(&repo, &["worktree", "remove", "--force", &worktree.display().to_string()]).ok();
+        fs::remove_dir(parent).ok();
         fs::remove_dir_all(&repo).ok();
         fs::remove_dir_all(&plain).ok();
     }
