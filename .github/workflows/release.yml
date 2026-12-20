@@ -37,18 +37,20 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Creates the draft release first so every platform job can attach to it.
   create-release:
     name: Create draft release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       release_id: ${{ steps.create.outputs.result }}
       tag_name: ${{ steps.resolve-tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - id: resolve-tag
         run: |
@@ -59,7 +61,7 @@ jobs:
           fi
 
       - id: create
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             const tag = "${{ steps.resolve-tag.outputs.tag }}";
@@ -108,6 +110,8 @@ jobs:
   build-tauri:
     name: Build (${{ matrix.platform.name }})
     needs: create-release
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -134,21 +138,22 @@ jobs:
             bundle_prime: "1"
     runs-on: ${{ matrix.platform.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Setup Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.platform.rust_targets }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "src-tauri -> target"
 
@@ -224,7 +229,7 @@ jobs:
       # pinned SHA / uv version (both in the script) are unchanged.
       - name: Cache Prime sidecar binaries
         if: matrix.platform.bundle_prime == '1'
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
             src-tauri/binaries/prime-agent-*
@@ -244,7 +249,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build & publish via tauri-action
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI: "true"
@@ -352,9 +357,11 @@ jobs:
     name: Finalize release
     needs: [create-release, build-tauri]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
       - name: Test updater release verification
@@ -366,7 +373,7 @@ jobs:
         run: |
           node scripts/verify-updater-release.mjs "$RELEASE_TAG" "$RUNNER_TEMP/latest.json"
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/latest.json" --clobber
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
             // Flip the release from draft → published so end-users can fetch

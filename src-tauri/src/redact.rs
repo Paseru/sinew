@@ -22,12 +22,15 @@ fn rules() -> &'static [(Regex, &'static str)] {
             ),
             rule(r"(?i)(authorization\s*[:=]\s*)[^\r\n]+", "${1}[redacted]"),
             rule(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}", "Bearer [redacted]"),
+            rule(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*", "[jwt]"),
             rule(r"\bsk-[A-Za-z0-9_-]{16,}", "[api key]"),
+            rule(r"\bxai-[A-Za-z0-9]{20,}", "[api key]"),
+            rule(r"\bAIza[A-Za-z0-9_-]{30,}", "[api key]"),
             rule(r"\bgithub_pat_[A-Za-z0-9_]{20,}", "[github token]"),
             rule(r"\bgh[pousr]_[A-Za-z0-9]{20,}", "[github token]"),
             rule(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", "[aws key]"),
             rule(
-                r#"(?i)\b(aws_secret_access_key|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret|password|passwd|token)(["']?\s*[:=]\s*["']?)[^\s"',;&]{6,}"#,
+                r#"(?i)([A-Za-z0-9_.-]*(?:aws_secret_access_key|api[_-]?key|(?:access|auth|refresh|id)[_-]?token|client[_-]?secret|secret|password|passwd|token)(?:[_-]?key)?)(["']?\s*[:=]\s*["']?)[^\s"',;&]{6,}"#,
                 "${1}${2}[redacted]",
             ),
             rule(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[email]"),
@@ -122,6 +125,44 @@ mod tests {
         let out = redact_secrets(r#"{"password": "hunter2hunter2", "token":"abc123456"} api_key=XYZ987654321"#);
         assert!(!out.contains("hunter2") && !out.contains("abc123456") && !out.contains("XYZ98765"), "{out}");
         assert!(out.contains("password") && out.contains("api_key"));
+    }
+
+    #[test]
+    fn masks_secret_shapes_and_keeps_look_alikes() {
+        let cases = [
+            ("OPENAI_API_KEY=abcdef123456", "abcdef123456"),
+            ("export STRIPE_SECRET_KEY=whsec12345678", "whsec12345678"),
+            ("MY_SERVICE_TOKEN=abcdef123456", "abcdef123456"),
+            ("refresh_token=abcdefghijklmnop123", "abcdefghijklmnop123"),
+            (r#"{"refresh_token":"rt-abcdefghij","access_token":"at-abcdefghij"}"#, "abcdefghij"),
+            ("id_token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.c2lnbmF0dXJl", "eyJhbGci"),
+            ("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlIn0.c2lnbmF0dXJl end", "eyJzdWIi"),
+            ("Authorization: Bearer abcdef1234567890", "abcdef1234567890"),
+            ("sent Bearer abcdef1234567890.fake-token x", "abcdef1234567890"),
+            ("key sk-proj-FAKEFAKEFAKEFAKE1234", "FAKEFAKE"),
+            ("key sk-ant-api03-FAKEFAKEFAKEFAKE1234", "FAKEFAKE"),
+            ("key xai-FAKEFAKEFAKEFAKEFAKEFAKE12", "FAKEFAKE"),
+            ("key AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345", "FAKEFAKE"),
+            ("gho_FAKEFAKEFAKEFAKEFAKEFAKE1234", "FAKEFAKE"),
+            ("ghp_FAKEFAKEFAKEFAKEFAKEFAKE1234", "FAKEFAKE"),
+            ("github_pat_FAKEFAKEFAKEFAKEFAKE_1234", "FAKEFAKE"),
+        ];
+        for (input, secret) in cases {
+            let out = redact_secrets(input);
+            assert!(!out.contains(secret), "{input} -> {out}");
+        }
+
+        let look_alikes = [
+            "token_count=1234567 max_tokens=4096",
+            "the task-force-alpha-delta-long-name risk-assessment-framework-2024",
+            "xai-short AIzaShort ghp_short sk-short",
+            "eyJhbGciOiJIUzI1NiJ9 is a header without dots",
+            "secretary: Jane Smith, password_hint: none",
+            "Bearer of bad news",
+        ];
+        for text in look_alikes {
+            assert_eq!(redact_secrets(text), text);
+        }
     }
 
     #[test]
