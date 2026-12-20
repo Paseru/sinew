@@ -78,7 +78,7 @@ impl DatabaseTool {
             .acquire_timeout(timeout)
             .after_connect(move |conn, _| {
                 Box::pin(async move {
-                    sqlx::query(&format!("SET statement_timeout = {timeout_ms}"))
+                    sqlx::query(AssertSqlSafe(format!("SET statement_timeout = {timeout_ms}")))
                         .execute(conn)
                         .await?;
                     Ok(())
@@ -111,9 +111,9 @@ impl DatabaseTool {
                 Box::pin(async move {
                     // MySQL counts milliseconds; MariaDB (same engine entry) names it differently, in seconds.
                     let mysql = format!("SET SESSION max_execution_time = {timeout_ms}");
-                    if sqlx::query(&mysql).execute(&mut *conn).await.is_err() {
+                    if sqlx::query(AssertSqlSafe(mysql)).execute(&mut *conn).await.is_err() {
                         let seconds = timeout_ms as f64 / 1000.0;
-                        sqlx::query(&format!("SET SESSION max_statement_time = {seconds}"))
+                        sqlx::query(AssertSqlSafe(format!("SET SESSION max_statement_time = {seconds}")))
                             .execute(&mut *conn)
                             .await?;
                     }
@@ -661,10 +661,10 @@ fn execute_sqlite_query(
 ) -> Result<QueryExecutionOutput> {
     let operation = classify_sql_operation(query);
     let read_only = source.read_only || operation == DatabaseActivityOperation::Read;
-    let conn = open_sqlite_connection(source, read_only)?;
-    install_sqlite_timeout(&conn, source.default_timeout_ms);
+    let mut conn = open_sqlite_connection(source, read_only)?;
+    install_sqlite_timeout(&mut conn, source.default_timeout_ms)?;
     if read_only {
-        install_sqlite_read_only_authorizer(&conn);
+        install_sqlite_read_only_authorizer(&mut conn)?;
     }
     let mut statement = conn.prepare(query).context("unable to prepare SQLite query")?;
     let is_read = statement.readonly() && statement.column_count() > 0;
@@ -840,13 +840,14 @@ fn open_sqlite_connection(source: &DatabaseSourceConfig, force_read_only: bool) 
         .with_context(|| "unable to open SQLite database")
 }
 
-fn install_sqlite_timeout(conn: &Connection, timeout_ms: u64) {
+fn install_sqlite_timeout(conn: &mut Connection, timeout_ms: u64) -> Result<()> {
     let deadline =
         Instant::now() + Duration::from_millis(timeout_ms.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS));
-    conn.progress_handler(1_000, Some(move || Instant::now() >= deadline));
+    conn.progress_handler(1_000, Some(move || Instant::now() >= deadline))
+        .context("unable to install the SQLite timeout")
 }
 
-fn install_sqlite_read_only_authorizer(conn: &Connection) {
+fn install_sqlite_read_only_authorizer(conn: &mut Connection) -> Result<()> {
     conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
         AuthAction::Select | AuthAction::Read { .. } | AuthAction::Function { .. } => {
             Authorization::Allow
@@ -862,7 +863,8 @@ fn install_sqlite_read_only_authorizer(conn: &Connection) {
             }
         }
         _ => Authorization::Deny,
-    }));
+    }))
+    .context("unable to install the SQLite read-only authorizer")
 }
 
 fn is_safe_read_only_pragma(name: &str) -> bool {
@@ -1157,7 +1159,7 @@ use sqlx::{
         chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc},
         Decimal, Uuid,
     },
-    Column, ConnectOptions, Executor, MySqlPool, PgPool, Row, TypeInfo, ValueRef as _,
+    AssertSqlSafe, Column, ConnectOptions, Executor, MySqlPool, SqlSafeStr, Statement as _, PgPool, Row, TypeInfo, ValueRef as _,
 };
 use tokio::time::timeout as tokio_timeout;
 
@@ -1422,10 +1424,10 @@ async fn pg_read_only_rows(pool: &PgPool, query: &str, limit: usize) -> Result<(
     let mut tx = pool.begin_with("BEGIN READ ONLY").await
         .context("unable to start a read-only Postgres transaction")?;
     let read = async {
-        let (rows, truncated) = collect_limited(sqlx::query(query).fetch(&mut *tx), limit).await?;
+        let (rows, truncated) = collect_limited(sqlx::query(AssertSqlSafe(query)).fetch(&mut *tx), limit).await?;
         let columns = match rows.first() {
             Some(row) => row.columns().iter().map(|c| c.name().to_string()).collect(),
-            None => (&mut *tx).describe(query).await?.columns().iter().map(|c| c.name().to_string()).collect(),
+            None => (&mut *tx).prepare(AssertSqlSafe(query).into_sql_str()).await?.columns().iter().map(|c| c.name().to_string()).collect(),
         };
         Ok::<_, sqlx::Error>((rows, truncated, columns))
     }
@@ -1460,7 +1462,7 @@ async fn execute_postgres_query(
             truncated,
         })
     } else {
-        let result = tokio_timeout(timeout, sqlx::query(query).execute(pool))
+        let result = tokio_timeout(timeout, sqlx::query(AssertSqlSafe(query)).execute(pool))
             .await
             .context("Postgres query timed out")?
             .context("Postgres query failed")?;
@@ -1482,10 +1484,10 @@ async fn my_read_only_rows(pool: &MySqlPool, query: &str, limit: usize) -> Resul
     let mut tx = pool.begin_with("START TRANSACTION READ ONLY").await
         .context("unable to start a read-only MySQL transaction")?;
     let read = async {
-        let (rows, truncated) = collect_limited(sqlx::query(query).fetch(&mut *tx), limit).await?;
+        let (rows, truncated) = collect_limited(sqlx::query(AssertSqlSafe(query)).fetch(&mut *tx), limit).await?;
         let columns = match rows.first() {
             Some(row) => row.columns().iter().map(|c| c.name().to_string()).collect(),
-            None => (&mut *tx).describe(query).await?.columns().iter().map(|c| c.name().to_string()).collect(),
+            None => (&mut *tx).prepare(AssertSqlSafe(query).into_sql_str()).await?.columns().iter().map(|c| c.name().to_string()).collect(),
         };
         Ok::<_, sqlx::Error>((rows, truncated, columns))
     }
@@ -1520,7 +1522,7 @@ async fn execute_mysql_query(
             truncated,
         })
     } else {
-        let result = tokio_timeout(timeout, sqlx::query(query).execute(pool))
+        let result = tokio_timeout(timeout, sqlx::query(AssertSqlSafe(query)).execute(pool))
             .await
             .context("MySQL query timed out")?
             .context("MySQL query failed")?;

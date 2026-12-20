@@ -30,10 +30,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = "0.9"
 similar = { workspace = true }
-sqlx = { version = "0.8", default-features = false, features = [
-    "runtime-tokio-rustls",
+sqlx = { version = "0.9.1", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring",
     "postgres",
     "mysql",
+    "mysql-rsa",
     "json",
     "chrono",
     "uuid",
