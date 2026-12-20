@@ -76,7 +76,7 @@ export const chat = {
   rlmBanner: {
     title: "RLM · local trust",
     isolatedBefore: "The agent works in an isolated worktree: ",
-    isolatedAfter: ". Your files are not modified, but the agent runs with your permissions (no sandbox).",
+    isolatedAfter: ". With the sandbox on (Tools settings), new kernels cannot read credentials and write only here and in the project's main folder. Otherwise the agent runs with your permissions.",
     noWorktree: "No worktree attached: this conversation cannot start the agent.",
   },
   conversations: {

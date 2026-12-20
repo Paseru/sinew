@@ -5,5 +5,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // Before any Tauri setup: Prime starts every RLM kernel through this subcommand.
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    if args.first().map(String::as_str) == Some(claakecode_app::sandbox_exec::SUBCOMMAND) {
+        claakecode_app::sandbox_exec::run(&args[1..]);
+    }
     claakecode_desktop_lib::run()
 }

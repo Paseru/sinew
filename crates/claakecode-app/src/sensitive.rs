@@ -20,15 +20,31 @@ const HOME_ENTRIES: [&str; 8] = [
 /// Prime's private root, below the data directory, holds its own `agent/auth.json`.
 const PRIME_AUTH: [&str; 3] = ["prime", "agent", "auth.json"];
 
+/// The user's real home directory (not `$HOME`, which a sandboxed tool may have changed).
+pub fn real_home() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|base| base.home_dir().to_path_buf())
+}
+
+/// Claake's data directory (settings database, provider sign-ins, Prime's private root).
+pub fn real_data_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("dev", "williampeynichou", "claakecode")
+        .map(|dirs| dirs.data_local_dir().to_path_buf())
+}
+
 /// Every sensitive path that can exist on this machine, symlink targets included.
 pub fn paths() -> Vec<PathBuf> {
+    paths_in(real_home().as_deref(), real_data_dir().as_deref())
+}
+
+/// Same list for the given home and data directories.
+pub fn paths_in(home: Option<&Path>, data: Option<&Path>) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    if let Some(base) = directories::BaseDirs::new() {
-        let home = canonical(base.home_dir());
+    if let Some(home) = home {
+        let home = canonical(home);
         found.extend(HOME_ENTRIES.iter().map(|entry| home.join(entry)));
     }
-    if let Some(dirs) = directories::ProjectDirs::from("dev", "williampeynichou", "claakecode") {
-        let data = canonical(dirs.data_local_dir());
+    if let Some(data) = data {
+        let data = canonical(data);
         if let Ok(entries) = std::fs::read_dir(&data) {
             found.extend(
                 entries
@@ -148,6 +164,21 @@ mod tests {
         assert!(check(&sensitive, &home, false).is_ok());
         assert!(check(&sensitive, &home, true).is_err());
         assert!(check(&sensitive, &home.join("notes.txt"), true).is_ok());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn paths_in_lists_the_given_home_and_data_dir_only() {
+        let (home, _) = fake_home();
+        let data = home.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("desktop-state.sqlite3"), "").unwrap();
+        let listed = paths_in(Some(&home), Some(&data));
+        assert!(listed.contains(&home.join(".ssh")));
+        assert!(listed.contains(&data.join("desktop-state.sqlite3")));
+        assert!(listed.contains(&data.join("prime/agent/auth.json")));
+        assert!(listed.iter().all(|path| path.starts_with(&home)));
+        assert!(paths_in(None, None).is_empty());
         std::fs::remove_dir_all(&home).unwrap();
     }
 

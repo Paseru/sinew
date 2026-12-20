@@ -119,8 +119,8 @@ export const settings: typeof en = {
     help: "Lancée après chaque série d'outils où l'agent a modifié un fichier (120 s max). Si elle échoue, sa sortie est montrée au modèle. Vide : aucune vérification.",
   },
   sandbox: {
-    label: "Isoler bash et python (macOS ; Linux si bwrap est installé)",
-    help: "Les commandes ne peuvent écrire que dans le projet, les dossiers temporaires et les caches (~/.cargo, ~/.npm, ~/.cache, ~/Library/Caches). La lecture et le réseau ne sont pas limités. Appliqué à la prochaine commande.",
+    label: "Isoler bash, python et les kernels RLM (macOS ; Linux si bwrap est installé)",
+    help: "Les commandes ne peuvent écrire que dans le projet, les dossiers temporaires et les caches (~/.cargo, ~/.npm, ~/.cache, ~/Library/Caches). Les identifiants (~/.ssh, ~/.aws, jetons) sont cachés. Le réseau n'est pas limité. Appliqué à la prochaine commande et aux nouveaux kernels RLM.",
   },
   tools: {
     title: "Outils",
