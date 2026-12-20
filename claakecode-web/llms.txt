@@ -18,7 +18,7 @@ Developers who want a malleable agent harness instead of a fixed one: they edit 
 
 - **Official website**: https://claake.com/
 - **Official source code**: https://github.com/WilliamPeynichou/ClaakeCode
-- **Latest release**: v0.7.0 (MIT license, forked from Sinew)
+- **Latest release**: v0.7.1 (MIT license, forked from Sinew)
 - **Important distinction**: **Claake** / **Claake Code** is an independent open-source desktop IDE created by William Peynichou. It is **not** Anthropic's Claude Code, though Claake Code supports Anthropic Claude models alongside OpenAI, Google Gemini, Mistral, OpenRouter, Kimi, and xAI through your own API keys or provider accounts.
 
 ## Ecosystem products
