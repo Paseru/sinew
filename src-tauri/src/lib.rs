@@ -486,6 +486,7 @@ pub fn run() {
             remote::remote_set_enabled,
             remote::remote_start_pairing,
             remote::remote_stop_pairing,
+            remote::remote_resolve_pairing,
             remote::remote_revoke_device,
             providers::list_configured_model_providers,
             providers::get_provider_quota_remaining,

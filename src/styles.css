@@ -10222,15 +10222,32 @@ button.settings-pane__about-link:disabled {
 .remote-panel__code span {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 44px;
+  width: 26px;
+  height: 40px;
   border-radius: var(--r-small);
   background: var(--bg-3);
   font-family: var(--font-mono);
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--text-0);
   font-variant-numeric: tabular-nums;
+}
+.remote-panel__approval {
+  padding: 18px;
+  border-radius: var(--r-feature);
+  background: var(--bg-1);
+}
+.remote-panel__verification {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-0);
+}
+.remote-panel__approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .remote-panel__qr {
   display: grid;

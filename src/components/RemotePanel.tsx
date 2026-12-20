@@ -82,6 +82,11 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
     () => runAction(() => api.remoteStartPairing()),
     [runAction],
   );
+  const resolvePairing = useCallback(
+    (phoneConnId: string, approve: boolean) =>
+      runAction(() => api.remoteResolvePairing(phoneConnId, approve)),
+    [runAction],
+  );
   const stopPairing = useCallback(
     () => runAction(() => api.remoteStopPairing()),
     [runAction],
@@ -101,6 +106,7 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
 
   const enabled = status?.enabled ?? false;
   const pairing = status?.pairing ?? null;
+  const approval = status?.pendingApproval ?? null;
   const devices = status?.devices ?? [];
   const activeDevices = devices.filter((device) => !device.revokedAtMs);
   const revokedDevices = devices.filter((device) => device.revokedAtMs);
@@ -155,6 +161,39 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
           />
         </div>
 
+        {approval && (
+          <section className="remote-panel__block remote-panel__approval" role="alertdialog" aria-label={t.app.remote.approveTitle}>
+            <div className="remote-panel__block-head">
+              <div>
+                <h2>{t.app.remote.approveTitle}</h2>
+                <p>{t.app.remote.approveBody(approval.deviceName)}</p>
+              </div>
+            </div>
+            <div className="remote-panel__verification" aria-label={t.app.remote.approveDigits}>
+              {approval.verification}
+            </div>
+            <div className="remote-panel__approval-actions">
+              <button
+                type="button"
+                className="settings-pane__btn"
+                disabled={busy}
+                onClick={() => void resolvePairing(approval.phoneConnId, false)}
+              >
+                {t.app.remote.reject}
+              </button>
+              <button
+                type="button"
+                className="settings-pane__btn"
+                data-primary="true"
+                disabled={busy}
+                onClick={() => void resolvePairing(approval.phoneConnId, true)}
+              >
+                {t.app.remote.approve}
+              </button>
+            </div>
+          </section>
+        )}
+
         <section className="remote-panel__block">
           <div className="remote-panel__block-head">
             <div>
@@ -187,9 +226,6 @@ export function RemotePanel({ initialStatus = null, onStatusChange }: Props) {
                   <li>{t.app.remote.step3}</li>
                 </ol>
                 <a href={pairing.qrUrl}>{pairing.qrUrl}</a>
-                <small>
-                  {t.app.remote.attemptsLeft(pairing.attemptsRemaining)}
-                </small>
               </div>
             </div>
           ) : (

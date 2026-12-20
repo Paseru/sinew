@@ -325,11 +325,11 @@ input, textarea { font: inherit; color: inherit; -webkit-user-select: text; user
 }
 
 .otp { display: flex; flex-direction: column; align-items: stretch; gap: 18px; width: 100%; max-width: 340px; margin-top: 8px; }
-.otp__boxes { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.otp__boxes { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
 .otp__box {
-  display: flex; align-items: center; justify-content: center; height: 58px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center; height: 54px; border-radius: 12px;
   background: var(--surface); border: 1.5px solid transparent;
-  font: 600 26px/1 var(--mono); transition: border-color 160ms ease;
+  font: 600 22px/1 var(--mono); transition: border-color 160ms ease;
 }
 .otp__box[data-caret="true"] { border-color: var(--accent); }
 .otp__box[data-caret="true"]::after { content: ""; width: 2px; height: 26px; background: var(--accent); animation: blink 1s step-end infinite; }

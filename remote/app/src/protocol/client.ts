@@ -2,6 +2,7 @@ import {
   createPairingKeys,
   decryptJson,
   derivePairingKey,
+  pairingVerification,
   encryptJson,
   importDeviceKey,
   randomId,
@@ -18,6 +19,8 @@ const PING_MS = 25_000;
 const SILENCE_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 60_000;
 const PAIRING_TIMEOUT_MS = 20_000;
+// The Mac gives its user 60 s to approve; the phone waits a little longer.
+const PAIRING_APPROVAL_TIMEOUT_MS = 70_000;
 
 // The app keeps one paired connection alive, including while the Ask tab is shown.
 let activeClient: RemoteClient | null = null;
@@ -51,6 +54,7 @@ type RelayFrame =
   | { kind: "pong" }
   | { kind: "pc_status"; reachable: boolean }
   | { kind: "device_revoked" }
+  | { kind: "pairing_pending"; pcPublicKey?: string }
   | { kind: "pairing_response"; accepted: boolean; pcPublicKey?: string; encrypted?: CipherEnvelope; error?: string }
   | { kind: "pc_cipher"; envelope: CipherEnvelope }
   | { kind: "relay_error"; message: string };
@@ -70,6 +74,9 @@ const PAIRING_ERRORS: Record<string, string> = {
   "invalid pairing code": "Code incorrect.",
   "pairing is not open": "L'appairage n'est pas ouvert sur le Mac.",
   "pairing is temporarily locked": "Trop d'essais. Réessaie dans une minute.",
+  "another pairing awaits approval": "Un autre appairage attend l'approbation sur le Mac.",
+  "pairing was declined": "Le Mac a refusé cet iPhone.",
+  "pairing approval timed out": "Le Mac n'a pas approuvé à temps. Recommence l'appairage.",
   "Pairing code expired or not found.": "Code expiré ou inconnu. Ouvre un nouvel appairage sur le Mac.",
   "PC unreachable.": "Le Mac n'est pas joignable.",
 };
@@ -87,7 +94,7 @@ export class RemoteClient {
   askProviders: string[] = [];
   private askStreams = new Map<string, { frame(frame: AskProviderFrame): void; fail(error: Error): void }>();
   private frameQueue: Promise<void> = Promise.resolve();
-  private pairing: { keys: PairingKeys; code: string; done: Pending } | null = null;
+  private pairing: { keys: PairingKeys; code: string; done: Pending; onPending(pcPublicKey: string): void } | null = null;
   private lastHeard = 0;
   private retryDelay = 1_000;
   private retryTimer: number | undefined;
@@ -128,12 +135,18 @@ export class RemoteClient {
     this.update({ mac: false });
   }
 
-  pair(code: string, deviceName: string): Promise<void> {
+  /** `onVerification` receives the digits the Mac shows next to its Approve button. */
+  pair(code: string, deviceName: string, onVerification: (digits: string) => void): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        this.pairing = null;
-        reject(new Error("Le Mac n'a pas répondu. Vérifie que l'appairage est ouvert."));
-      }, PAIRING_TIMEOUT_MS);
+      let timer = 0;
+      const arm = (ms: number, message: string) => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          this.pairing = null;
+          reject(new Error(message));
+        }, ms);
+      };
+      arm(PAIRING_TIMEOUT_MS, "Le Mac n'a pas répondu. Vérifie que l'appairage est ouvert.");
       const done: Pending = {
         resolve: () => {
           window.clearTimeout(timer);
@@ -145,7 +158,14 @@ export class RemoteClient {
         },
       };
       void createPairingKeys().then((keys) => {
-        this.pairing = { keys, code, done };
+        const onPending = (pcPublicKey: string) => {
+          void pairingVerification(keys, pcPublicKey).then((digits) => {
+            if (this.pairing?.done !== done) return;
+            arm(PAIRING_APPROVAL_TIMEOUT_MS, "Le Mac n'a pas approuvé à temps. Recommence l'appairage.");
+            onVerification(digits);
+          }, done.reject);
+        };
+        this.pairing = { keys, code, done, onPending };
         const sent = this.send({ kind: "phone_pair_request", code, deviceName, phonePublicKey: toBase64(keys.publicRaw) });
         if (!sent) {
           this.pairing = null;
@@ -347,6 +367,9 @@ export class RemoteClient {
       case "device_revoked":
         this.forget();
         this.listener.revoked();
+        return;
+      case "pairing_pending":
+        if (frame.pcPublicKey) this.pairing?.onPending(frame.pcPublicKey);
         return;
       case "pairing_response":
         return this.onPairingResponse(frame);

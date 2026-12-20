@@ -83,6 +83,15 @@ test("pairing flow", async () => {
   assert.equal(request.phone_public_key, "pk");
   assert.ok(request.phone_conn_id);
 
+  pc.sendJson({ kind: "pc_pair_pending", phone_conn_id: request.phone_conn_id, pc_public_key: "pcpk" });
+  assert.deepEqual(await phone.next(), { kind: "pairing_pending", pcPublicKey: "pcpk" });
+
+  // The code is single-use: a second phone cannot reuse it while the first awaits approval.
+  const second = await connect();
+  second.sendJson({ kind: "phone_pair_request", code, deviceName: "Other", phonePublicKey: "pk2" });
+  assert.equal((await second.next()).accepted, false);
+  second.close();
+
   const encrypted = { nonce: "n", ciphertext: "c" };
   pc.sendJson({ kind: "pc_pair_response", phone_conn_id: request.phone_conn_id, accepted: true, pc_public_key: "pcpk", encrypted });
   assert.deepEqual(await phone.next(), {
@@ -197,4 +206,30 @@ test("large frames are relayed", async () => {
   assert.equal((await pc.next()).envelope.ciphertext.length, big.length);
   pc.close();
   phone.close();
+});
+
+// Runs last: it exhausts the per-IP failure budget shared by every test socket.
+test("repeated wrong pairing codes lock the client out, even for a valid code", async () => {
+  const { pc, pcId } = await registerPc();
+  const code = `code_${id()}`;
+  pc.sendJson({ kind: "pc_pairing_code", pc_id: pcId, code, expires_at_ms: Date.now() + 60_000 });
+
+  let locked = null;
+  for (let i = 0; i < 10 && !locked; i++) {
+    const phone = await connect();
+    phone.sendJson({ kind: "phone_pair_request", code: `wrong_${i}` });
+    const res = await phone.next();
+    if (res.error === "pairing is temporarily locked") {
+      await phone.closeEvent;
+      locked = res;
+    }
+    phone.close();
+  }
+  assert.ok(locked, "the relay never locked the client out");
+
+  const phone = await connect();
+  phone.sendJson({ kind: "phone_pair_request", code, deviceName: "iPhone", phonePublicKey: "pk" });
+  assert.equal((await phone.next()).error, "pairing is temporarily locked");
+  phone.close();
+  pc.close();
 });

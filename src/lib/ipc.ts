@@ -1312,6 +1312,11 @@ export const api = {
   remoteStopPairing() {
     return invoke<RemoteStatus>("remote_stop_pairing");
   },
+  remoteResolvePairing(phoneConnId: string, approve: boolean) {
+    return invoke<RemoteStatus>("remote_resolve_pairing", {
+      input: { phoneConnId, approve },
+    });
+  },
   remoteRevokeDevice(deviceId: string) {
     return invoke<RemoteStatus>("remote_revoke_device", {
       input: { deviceId },

@@ -8,6 +8,7 @@ import { SettingsScreen } from "./screens/Settings";
 import { launchParams } from "./ask/launch";
 import { AskGate, AskTab, AskToast, VoiceTab, useAskUser } from "./screens/ask/AskTab";
 import { PartyTab } from "./screens/PartyTab";
+import { normalizePairingCode } from "./protocol/crypto";
 import { launchedFromNotification, useRemote, type Remote } from "./state";
 import { Icon, type IconName } from "./ui/Icon";
 import { SLIDE_MS, useEdgeSwipe } from "./ui/stack";
@@ -58,7 +59,7 @@ function RemoteTab({ remote, onBar }: { remote: Remote; onBar(hidden: boolean): 
   const [leaving, setLeaving] = useState(false);
   // The Mac project picker opens the first time the tab shows, unless a notification opened a chat.
   const [launching, setLaunching] = useState(!launchedFromNotification);
-  const code = new URLSearchParams(location.search).get("code")?.replace(/\D/g, "").slice(0, 6) ?? "";
+  const code = normalizePairingCode(new URLSearchParams(location.search).get("code") ?? "");
   const pushed = remote.currentId !== null ? "chat" : page;
   useEffect(() => {
     if (remote.currentId !== null) {
@@ -146,7 +147,7 @@ export function App() {
   }, [remote.currentId]);
 
   if (!remote.session && isIos() && !isStandalone() && !skipInstall) {
-    const code = new URLSearchParams(location.search).get("code")?.replace(/\D/g, "").slice(0, 6) ?? "";
+    const code = normalizePairingCode(new URLSearchParams(location.search).get("code") ?? "");
     return <InstallScreen code={code || null} onSkip={() => setSkipInstall(true)} />;
   }
 

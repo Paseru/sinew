@@ -796,8 +796,14 @@ export type RemotePairingStatus = {
   code: string;
   expiresAtMs: number;
   qrUrl: string;
-  attemptsRemaining: number;
   lockedUntilMs?: number | null;
+};
+
+export type RemotePendingApproval = {
+  phoneConnId: string;
+  deviceName: string;
+  verification: string;
+  expiresAtMs: number;
 };
 
 export type RemoteDevice = {
@@ -817,6 +823,7 @@ export type RemoteStatus = {
   relayConnected: boolean;
   reachable: boolean;
   pairing?: RemotePairingStatus | null;
+  pendingApproval?: RemotePendingApproval | null;
   devices: RemoteDevice[];
 };
 

@@ -16,10 +16,16 @@ interface Env extends AskEnv {
 // Per-socket state, kept in the WebSocket attachment so it survives hibernation.
 type Attachment =
   | { role: "pc"; pcId: string; code?: { code: string; expiresAtMs: number } }
-  | { role: "phone"; pcId: string; deviceId: string; pairConnId?: string }
-  | { role: "unknown" };
+  | { role: "phone"; pcId: string; deviceId: string; pairConnId?: string; ip?: string }
+  | { role: "unknown"; ip?: string };
 
 type Frame = Record<string, any>;
+
+// Pairing guess limits. Failed guesses are counted per client IP and across the whole relay.
+// Counters live in memory: they reset when the Durable Object restarts, which is acceptable for a throttle.
+const PAIR_WINDOW_MS = 60_000;
+const PAIR_MAX_FAILURES_PER_IP = 5;
+const PAIR_MAX_FAILURES_GLOBAL = 30;
 
 const json = (data: unknown, init?: ResponseInit) =>
   new Response(JSON.stringify(data), { ...init, headers: { "content-type": "application/json", ...init?.headers } });
@@ -46,10 +52,14 @@ export class Relay extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"kind":"ping"}', '{"kind":"pong"}'));
   }
 
-  async fetch(_request: Request): Promise<Response> {
+  private pairFailures = new Map<string, { count: number; resetAtMs: number }>();
+  private globalPairFailures = { count: 0, resetAtMs: 0 };
+
+  async fetch(request: Request): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ role: "unknown" } satisfies Attachment);
+    const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+    server.serializeAttachment({ role: "unknown", ip } satisfies Attachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -148,6 +158,13 @@ export class Relay extends DurableObject<Env> {
         });
         break;
       }
+      case "pc_pair_pending": {
+        const phone = this.sockets().find(
+          (s) => s.att.role === "phone" && s.att.pairConnId === String(frame.phone_conn_id || ""),
+        );
+        if (phone) send(phone.ws, { kind: "pairing_pending", pcPublicKey: frame.pc_public_key || null });
+        break;
+      }
       case "pc_cipher": {
         const phone = this.findPhoneByDevice(String(frame.device_id || ""));
         if (phone) send(phone, { kind: "pc_cipher", envelope: frame.envelope });
@@ -172,19 +189,27 @@ export class Relay extends DurableObject<Env> {
   private handlePhoneFrame(ws: WebSocket, kind: string, frame: Frame): void {
     switch (kind) {
       case "phone_pair_request": {
+        const ip = ((ws.deserializeAttachment() ?? {}) as { ip?: string }).ip ?? "unknown";
+        if (this.pairingThrottled(ip)) {
+          send(ws, { kind: "pairing_response", accepted: false, error: "pairing is temporarily locked" });
+          return closeQuietly(ws, 4008, "too many pairing attempts");
+        }
         const code = String(frame.code || "").trim();
         const pc = this.sockets().find(
           (s) => s.att.role === "pc" && s.att.code?.code === code && s.att.code.expiresAtMs > Date.now(),
         );
         if (!pc) {
+          this.recordPairingFailure(ip);
           return send(ws, {
             kind: "pairing_response",
             accepted: false,
             error: "Pairing code expired or not found.",
           });
         }
+        // A code is single-use: it is gone as soon as one phone matches it.
+        pc.ws.serializeAttachment({ role: "pc", pcId: (pc.att as { pcId: string }).pcId } satisfies Attachment);
         const pairConnId = `phone_${randomId()}`;
-        ws.serializeAttachment({ role: "phone", pcId: (pc.att as { pcId: string }).pcId, deviceId: "", pairConnId });
+        ws.serializeAttachment({ role: "phone", pcId: (pc.att as { pcId: string }).pcId, deviceId: "", pairConnId, ip });
         send(pc.ws, {
           kind: "pairing_request",
           phone_conn_id: pairConnId,
@@ -204,7 +229,8 @@ export class Relay extends DurableObject<Env> {
             closeQuietly(s.ws, 4000, "replaced");
           }
         }
-        ws.serializeAttachment({ role: "phone", pcId, deviceId } satisfies Attachment);
+        const ip = ((ws.deserializeAttachment() ?? {}) as { ip?: string }).ip;
+        ws.serializeAttachment({ role: "phone", pcId, deviceId, ip } satisfies Attachment);
         const pc = this.findPc(pcId);
         send(ws, { kind: "pc_status", reachable: Boolean(pc) });
         if (pc && deviceId) send(pc, { kind: "phone_connected", device_id: deviceId });
@@ -220,6 +246,23 @@ export class Relay extends DurableObject<Env> {
       default:
         send(ws, { kind: "relay_error", message: `unknown phone frame: ${kind}` });
     }
+  }
+
+  private pairingThrottled(ip: string): boolean {
+    const now = Date.now();
+    if (this.globalPairFailures.resetAtMs > now && this.globalPairFailures.count >= PAIR_MAX_FAILURES_GLOBAL) return true;
+    const entry = this.pairFailures.get(ip);
+    return Boolean(entry && entry.resetAtMs > now && entry.count >= PAIR_MAX_FAILURES_PER_IP);
+  }
+
+  private recordPairingFailure(ip: string): void {
+    const now = Date.now();
+    for (const [key, entry] of this.pairFailures) if (entry.resetAtMs <= now) this.pairFailures.delete(key);
+    const entry = this.pairFailures.get(ip);
+    if (entry) entry.count += 1;
+    else this.pairFailures.set(ip, { count: 1, resetAtMs: now + PAIR_WINDOW_MS });
+    if (this.globalPairFailures.resetAtMs <= now) this.globalPairFailures = { count: 0, resetAtMs: now + PAIR_WINDOW_MS };
+    this.globalPairFailures.count += 1;
   }
 
   private async push(subscription: PushSubscription, payload: Frame | undefined): Promise<void> {
