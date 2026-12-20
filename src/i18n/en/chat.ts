@@ -23,6 +23,8 @@ export const chat = {
   },
   markdown: {
     openFile: "Open file",
+    remoteImage: (host: string) => `Remote image blocked (${host})`,
+    loadRemoteImage: "Load image",
   },
   mermaid: {
     empty: "Empty Mermaid diagram.",

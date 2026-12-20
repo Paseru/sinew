@@ -358,6 +358,11 @@ input, textarea { font: inherit; color: inherit; -webkit-user-select: text; user
 }
 
 /* Markdown */
+.md img { max-width: 100%; }
+.md .md-remote-image {
+  font: inherit; font-size: 13px; color: var(--label); background: var(--fill);
+  border: 0; border-radius: 12px; padding: 4px 10px; cursor: pointer;
+}
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 10px; }

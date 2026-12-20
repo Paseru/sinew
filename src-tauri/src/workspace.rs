@@ -29,6 +29,11 @@ pub(super) async fn open_workspace(
             bootstrap.active_conversation = active_conversation;
         }
     }
+    window
+        .app_handle()
+        .asset_protocol_scope()
+        .allow_directory(&workspace_root, true)
+        .map_err(error_to_string)?;
     apply_window_title(&window, &bootstrap.workspace.name);
     update_current_workspace(
         &window.app_handle(),
@@ -249,6 +254,7 @@ pub(super) async fn create_workspace_directory_command(
 
 #[tauri::command]
 pub(super) async fn save_clipboard_image_attachment_command(
+    app: AppHandle,
     input: ClipboardImageInput,
 ) -> std::result::Result<ClipboardImageAttachment, String> {
     normalize_workspace_root(&input.workspace_path).map_err(error_to_string)?;
@@ -283,6 +289,9 @@ pub(super) async fn save_clipboard_image_attachment_command(
     fs::create_dir_all(&dir).map_err(error_to_string)?;
     let path = dir.join(file_name);
     fs::write(&path, bytes).map_err(error_to_string)?;
+    app.asset_protocol_scope()
+        .allow_file(&path)
+        .map_err(error_to_string)?;
 
     Ok(ClipboardImageAttachment {
         path: path.display().to_string(),
