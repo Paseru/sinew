@@ -4,8 +4,9 @@
 use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
 
-/// Under the user's home directory.
-const HOME_ENTRIES: [&str; 9] = [
+/// Under the user's home directory. The macOS keychain is not listed: its items are encrypted and
+/// guarded by the OS, and hiding the files breaks `gh` and git's credential helper.
+const HOME_ENTRIES: [&str; 8] = [
     ".ssh",
     ".aws",
     ".gnupg",
@@ -14,7 +15,6 @@ const HOME_ENTRIES: [&str; 9] = [
     ".docker/config.json",
     ".netrc",
     ".git-credentials",
-    "Library/Keychains",
 ];
 
 /// Prime's private root, below the data directory, holds its own `agent/auth.json`.
@@ -161,7 +161,6 @@ mod tests {
             ".config/gcloud",
             ".kube",
             ".netrc",
-            "Library/Keychains",
         ] {
             assert!(
                 listed.iter().any(|path| path.ends_with(entry)),
