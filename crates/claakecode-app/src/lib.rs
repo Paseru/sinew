@@ -31,6 +31,7 @@ pub mod question;
 pub mod read;
 pub mod run_engine;
 pub mod sandbox;
+pub mod sandbox_exec;
 pub mod sensitive;
 mod ripgrep;
 pub mod skill;

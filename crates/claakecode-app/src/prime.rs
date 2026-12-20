@@ -1034,7 +1034,7 @@ fn cleanup_orphans(root: &std::path::Path) {
 }
 
 /// Minimal environment: telemetry off, private HOME-independent state, no ambient secrets.
-pub fn sidecar_env(config: &SidecarConfig, root: &std::path::Path) -> Vec<(String, String)> {
+pub fn sidecar_env(config: &SidecarConfig, root: &std::path::Path) -> Result<Vec<(String, String)>> {
     let mut path: Vec<String> = config.uv_dir.iter().map(|uv| uv.display().to_string()).collect();
     path.extend(system_path());
     let separator = if cfg!(windows) { ";" } else { ":" };
@@ -1056,8 +1056,29 @@ pub fn sidecar_env(config: &SidecarConfig, root: &std::path::Path) -> Vec<(Strin
     if let Some(guard) = crate::browser_guard::source_line() {
         env.push(("PRIME_AGENT_BASH_COMMAND_PREFIX".into(), guard.into()));
     }
+    #[cfg(unix)]
+    env.push(("PRIME_AGENT_KERNEL_WRAPPER".into(), kernel_wrapper(root)?));
     env.extend(config.credentials.iter().cloned());
-    env
+    Ok(env)
+}
+
+/// Command prefix (JSON array) Prime puts in front of every Python kernel: the desktop binary's
+/// `sandbox-exec`, which applies the user's sandbox setting when the kernel starts. The kernel's
+/// `$HOME` is Prime's private root, so the real home and data directories are passed explicitly.
+#[cfg(unix)]
+fn kernel_wrapper(root: &std::path::Path) -> Result<String> {
+    let exe = std::env::current_exe().context("cannot locate the Claake executable for the kernel sandbox")?;
+    let home = crate::sensitive::real_home().context("cannot find the home directory for the kernel sandbox")?;
+    let data = crate::sensitive::real_data_dir().context("cannot find the data directory for the kernel sandbox")?;
+    let text = |path: &std::path::Path| {
+        path.to_str().map(String::from).context("a path for the kernel sandbox is not valid UTF-8")
+    };
+    let prefix = vec![
+        text(&exe)?, crate::sandbox_exec::SUBCOMMAND.to_string(),
+        "--home".into(), text(&home)?, "--data".into(), text(&data)?,
+        "--writable".into(), text(root)?, "--".into(),
+    ];
+    Ok(serde_json::to_string(&prefix)?)
 }
 
 #[cfg(unix)]
@@ -1182,7 +1203,7 @@ impl Sidecar {
             .args(["--mode", "daemon", "--daemon-socket"])
             .arg(&socket)
             .env_clear()
-            .envs(sidecar_env(config, &root))
+            .envs(sidecar_env(config, &root)?)
             .current_dir(&root)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(log.try_clone()?))
@@ -1331,7 +1352,7 @@ mod tests {
             uv_dir: Some("/opt/uv".into()),
             credentials: vec![("ANTHROPIC_API_KEY".into(), "k".into())],
         };
-        let env = sidecar_env(&config, std::path::Path::new("/data"));
+        let env = sidecar_env(&config, std::path::Path::new("/data")).unwrap();
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("PRIME_AGENT_TELEMETRY"), Some("0"));
         assert_eq!(get("DO_NOT_TRACK"), Some("1"));
@@ -1342,6 +1363,16 @@ mod tests {
         assert!(get("PI_PACKAGE_DIR").is_none());
         #[cfg(not(windows))]
         assert!(get("PRIME_AGENT_BASH_COMMAND_PREFIX").is_some_and(|p| p.ends_with("browser-guard.sh'")));
+        #[cfg(unix)]
+        {
+            let wrapper: Vec<String> = serde_json::from_str(get("PRIME_AGENT_KERNEL_WRAPPER").unwrap()).unwrap();
+            assert_eq!(wrapper[1], "sandbox-exec");
+            assert_eq!(wrapper.last().unwrap(), "--");
+            let value_of = |flag: &str| &wrapper[wrapper.iter().position(|part| part == flag).unwrap() + 1];
+            assert_eq!(value_of("--writable"), "/data");
+            assert_eq!(value_of("--home"), &crate::sensitive::real_home().unwrap().display().to_string());
+            assert_eq!(value_of("--data"), &crate::sensitive::real_data_dir().unwrap().display().to_string());
+        }
     }
     fn session_event(event: Value) -> Value {
         json!({"type":"session_event","activeSessionId":"s1","meta":{"sequence":7,"replayed":true},"event":event})

@@ -77,7 +77,7 @@ export const chat: typeof en = {
   rlmBanner: {
     title: "RLM · confiance locale",
     isolatedBefore: "L'agent travaille dans un worktree isolé : ",
-    isolatedAfter: ". Vos fichiers ne sont pas modifiés, mais l'agent s'exécute avec vos droits (pas de sandbox).",
+    isolatedAfter: ". Avec la sandbox activée (réglages Outils), les nouveaux kernels ne lisent pas les identifiants et n'écrivent qu'ici et dans le dossier principal du projet. Sinon l'agent s'exécute avec vos droits.",
     noWorktree: "Aucun worktree associé : cette conversation ne peut pas lancer l'agent.",
   },
   conversations: {

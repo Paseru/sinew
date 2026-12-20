@@ -719,6 +719,8 @@ impl StoredProdSecrets {
     }
 }
 
+const DB_FILE: &str = "desktop-state.sqlite3";
+
 #[derive(Debug, Clone)]
 pub struct AppStore {
     path: PathBuf,
@@ -732,7 +734,7 @@ impl AppStore {
             .context("unable to create local data directory")?;
 
         let store = Self {
-            path: dirs.data_local_dir().join("desktop-state.sqlite3"),
+            path: dirs.data_local_dir().join(DB_FILE),
         };
         store.migrate()?;
         Ok(store)
@@ -1900,6 +1902,15 @@ impl AppStore {
         self.load_json_setting::<bool>("sandbox_enabled").ok().flatten().unwrap_or(true)
     }
 
+    /// The setting as stored in `data_dir`, read without creating anything. Unreadable: on.
+    pub fn sandbox_enabled_in(data_dir: &Path) -> bool {
+        let path = data_dir.join(DB_FILE);
+        if !path.is_file() {
+            return true;
+        }
+        Self { path }.sandbox_enabled()
+    }
+
     pub fn set_sandbox_enabled(&self, enabled: bool) -> Result<()> {
         self.save_json_setting("sandbox_enabled", &enabled)
     }
@@ -2729,6 +2740,23 @@ mod tests {
                 meta,
             }],
         }
+    }
+
+    #[test]
+    fn sandbox_setting_is_read_from_a_data_dir_and_defaults_to_on() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("claakecode-sandbox-setting-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir)?;
+        assert!(AppStore::sandbox_enabled_in(&dir));
+        assert!(!dir.join(DB_FILE).exists());
+        let store = AppStore { path: dir.join(DB_FILE) };
+        store.migrate()?;
+        assert!(AppStore::sandbox_enabled_in(&dir));
+        store.set_sandbox_enabled(false)?;
+        assert!(!AppStore::sandbox_enabled_in(&dir));
+        fs::write(dir.join(DB_FILE), "not a database")?;
+        assert!(AppStore::sandbox_enabled_in(&dir));
+        fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     #[test]

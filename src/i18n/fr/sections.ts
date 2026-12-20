@@ -613,7 +613,7 @@ export const sections = {
     size: "Taille",
     location: "Emplacement",
     providers: "Fournisseurs",
-    localExec: "Exécution locale avec vos droits, sans sandbox. Chaque conversation RLM travaille dans son propre worktree.",
+    localExec: "Exécution locale. Avec la sandbox activée (réglages Outils), les nouveaux kernels cachent les identifiants et n'écrivent que dans le worktree et le dossier principal du projet. Chaque conversation RLM travaille dans son propre worktree.",
     packages: (n: number) => `Packages (${n})`,
     filterPlaceholder: "Filtrer…",
     filterLabel: "Filtrer les packages",

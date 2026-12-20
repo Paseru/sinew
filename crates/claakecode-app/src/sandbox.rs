@@ -44,11 +44,11 @@ pub fn wrap(workspace_root: &Path, program: &str, args: &[String]) -> (String, V
 }
 
 #[cfg(target_os = "macos")]
-const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+pub(crate) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
 /// Lot A2b: first `bwrap` found in PATH.
 #[cfg(target_os = "linux")]
-fn bwrap_path() -> Option<String> {
+pub(crate) fn bwrap_path() -> Option<String> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join("bwrap"))
         .find(|path| path.is_file())
@@ -59,9 +59,14 @@ fn bwrap_path() -> Option<String> {
 /// Credential locations are hidden and the git config and hooks are bound read-only on top.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn bwrap_args(workspace_root: &Path, program: &str, args: &[String]) -> Vec<String> {
+    bwrap_args_in(workspace_root, &Scope::current(), program, args)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn bwrap_args_in(workspace_root: &Path, scope: &Scope, program: &str, args: &[String]) -> Vec<String> {
     let mut out: Vec<String> =
         ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"].iter().map(|s| s.to_string()).collect();
-    let layout = layout(workspace_root, &[PathBuf::from("/tmp")]);
+    let layout = layout(workspace_root, &[PathBuf::from("/tmp")], scope);
     // `--bind` needs an existing directory.
     for dir in layout.writable.iter().filter(|dir| dir.is_dir()) {
         let dir = dir.display().to_string();
@@ -85,16 +90,21 @@ pub fn bwrap_args(workspace_root: &Path, program: &str, args: &[String]) -> Vec<
     out
 }
 
-/// Seatbelt profile: everything allowed except writes outside the listed directories, reads of
-/// credential locations, and writes to the git config and hooks.
+/// Seatbelt profile: everything allowed except writes outside the listed directories, reads and
+/// writes of credential locations, and writes to the git config and hooks.
 #[cfg(target_os = "macos")]
 pub fn profile(workspace_root: &Path) -> String {
+    profile_in(workspace_root, &Scope::current())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn profile_in(workspace_root: &Path, scope: &Scope) -> String {
     let system = [
         PathBuf::from("/private/tmp"),
         PathBuf::from("/private/var/folders"),
         PathBuf::from("/dev"),
     ];
-    let layout = layout(workspace_root, &system);
+    let layout = layout(workspace_root, &system, scope);
     let filters = |kind: &str, paths: &[PathBuf]| -> String {
         paths.iter().map(|path| format!("({kind} \"{}\")", escape(path))).collect::<Vec<_>>().join(" ")
     };
@@ -106,7 +116,7 @@ pub fn profile(workspace_root: &Path) -> String {
     format!(
         "(version 1)\n(allow default)\n(deny file-write*)\n{}{}{}",
         rule("allow file-write*", filters("subpath", &layout.writable)),
-        rule("deny file-read*", filters("subpath", &layout.hidden)),
+        rule("deny file-read* file-write*", filters("subpath", &layout.hidden)),
         rule(
             "deny file-write*",
             format!("{} {}", filters("literal", &layout.locked_entries), filters("subpath", &layout.locked_trees))
@@ -114,6 +124,32 @@ pub fn profile(workspace_root: &Path) -> String {
                 .to_string()
         )
     )
+}
+
+/// Where the user's files live, and what a sandboxed command may write beyond its workspace.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) struct Scope {
+    /// The real home directory: credential folders and tool caches are looked up here.
+    pub home: Option<PathBuf>,
+    /// Claake's data directory: sign-ins and the settings database are hidden.
+    pub data: Option<PathBuf>,
+    /// Further directories written freely.
+    pub writable: Vec<PathBuf>,
+    /// A linked git worktree may also write to the repository's main worktree.
+    pub main_worktree: bool,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl Scope {
+    /// The classic agent: the real directories of this process, nothing extra.
+    pub fn current() -> Self {
+        Self {
+            home: crate::sensitive::real_home(),
+            data: crate::sensitive::real_data_dir(),
+            writable: Vec::new(),
+            main_worktree: false,
+        }
+    }
 }
 
 /// What a sandboxed command may touch.
@@ -132,13 +168,16 @@ struct Layout {
 }
 
 /// Workspace, the platform's temp directories, existing tool caches, and the git common dir
-/// of a worktree when it lives outside the workspace.
+/// of a worktree when it lives outside the workspace, the scope's extra directories and, when
+/// it asks for it, the main worktree of a linked worktree.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn layout(workspace_root: &Path, system: &[PathBuf]) -> Layout {
+fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
     let workspace = canonical(workspace_root);
     let mut writable = vec![workspace.clone()];
     writable.extend(system.iter().cloned());
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    writable.extend(scope.writable.iter().map(|dir| canonical(dir)));
+    if let Some(home) = &scope.home {
+        let home = canonical(home);
         for cache in [".cargo", ".npm", ".cache", "Library/Caches"] {
             let dir = home.join(cache);
             if dir.is_dir() {
@@ -153,6 +192,14 @@ fn layout(workspace_root: &Path, system: &[PathBuf]) -> Layout {
         if !git.common.starts_with(&workspace) {
             writable.push(git.common.clone());
         }
+        if scope.main_worktree && git.private != git.common {
+            if let Some(main) = git.common.parent().filter(|_| git.common.file_name() == Some(".git".as_ref())) {
+                writable.push(main.to_path_buf());
+                // bwrap can only make a directory read-only as a whole, which would block commits.
+                #[cfg(target_os = "macos")]
+                locked_entries.push(git.common.clone());
+            }
+        }
         for dir in [&git.common, &git.private] {
             for name in ["config", "config.worktree"] {
                 if !locked_entries.contains(&dir.join(name)) {
@@ -164,7 +211,8 @@ fn layout(workspace_root: &Path, system: &[PathBuf]) -> Layout {
             }
         }
     }
-    Layout { writable, hidden: crate::sensitive::paths(), locked_entries, locked_trees }
+    let hidden = crate::sensitive::paths_in(scope.home.as_deref(), scope.data.as_deref());
+    Layout { writable, hidden, locked_entries, locked_trees }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -264,6 +312,70 @@ mod shield_tests {
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
+    fn commit(repo: &Path) {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(["commit", "-q", "--allow-empty", "-m", "one"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    fn scope(home: &Path, data: &Path, main_worktree: bool) -> Scope {
+        Scope {
+            home: Some(home.to_path_buf()),
+            data: Some(data.to_path_buf()),
+            writable: vec![data.join("prime")],
+            main_worktree,
+        }
+    }
+
+    #[test]
+    fn layout_hides_the_given_home_and_data_credentials_and_adds_extra_writable_dirs() {
+        let base = canonical(&std::env::temp_dir()).join(format!("claakecode-layout-{}", uuid::Uuid::new_v4()));
+        let (home, data, workspace) = (base.join("home"), base.join("data"), base.join("work"));
+        for dir in [home.join(".ssh"), home.join(".cache"), data.join("prime/agent"), workspace.clone()] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let layout = layout(&workspace, &[], &scope(&home, &data, true));
+        assert!(layout.hidden.contains(&home.join(".ssh")));
+        assert!(layout.hidden.contains(&data.join("prime/agent/auth.json")));
+        assert!(layout.hidden.iter().all(|path| path.starts_with(&home) || path.starts_with(&data)));
+        for writable in [&workspace, &data.join("prime"), &home.join(".cache")] {
+            assert!(layout.writable.contains(writable), "{} is not writable", writable.display());
+        }
+        assert!(!layout.writable.contains(&home));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_linked_worktree_writes_to_the_main_worktree_only_when_asked() {
+        let main = git_repo();
+        commit(&main);
+        let linked = main.with_file_name(format!("{}-linked", main.file_name().unwrap().to_string_lossy()));
+        let status = std::process::Command::new("git")
+            .args(["worktree", "add", "-q", "-b", "side"])
+            .arg(&linked)
+            .current_dir(&main)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let (home, data) = (main.join("nohome"), main.join("nodata"));
+        let asked = layout(&linked, &[], &scope(&home, &data, true));
+        assert!(asked.writable.contains(&main));
+        assert!(asked.writable.contains(&main.join(".git")));
+        assert!(asked.locked_entries.contains(&main.join(".git/config")));
+        assert!(asked.locked_trees.contains(&main.join(".git/hooks")));
+        let classic = layout(&linked, &[], &scope(&home, &data, false));
+        assert!(!classic.writable.contains(&main));
+        // The main checkout itself is not a linked worktree: nothing is added around it.
+        let alone = layout(&main, &[], &scope(&home, &data, true));
+        assert_eq!(alone.writable.iter().filter(|dir| **dir == main).count(), 1);
+        std::fs::remove_dir_all(&main).unwrap();
+        std::fs::remove_dir_all(&linked).unwrap();
+    }
+
     #[test]
     fn bwrap_args_hide_existing_credential_locations() {
         let args = bwrap_args(Path::new("/tmp"), "/bin/true", &[]);
@@ -284,6 +396,20 @@ mod seatbelt_tests {
             .current_dir(repo)
             .output()
             .unwrap()
+    }
+
+    #[test]
+    fn profile_denies_credential_reads_and_writes_and_allows_extra_dirs() {
+        let repo = shield_repo();
+        let (home, data) = (repo.join("home"), repo.join("data"));
+        let scope = Scope { home: Some(home.clone()), data: Some(data.clone()), writable: vec![data.join("prime")], main_worktree: false };
+        let text = profile_in(&repo, &scope);
+        assert!(text.contains(&format!("(allow file-write* (subpath \"{}\")", repo.display())));
+        assert!(text.contains(&format!("(subpath \"{}\")", data.join("prime").display())));
+        let denied = text.lines().find(|line| line.starts_with("(deny file-read* file-write* ")).unwrap();
+        assert!(denied.contains(&format!("(subpath \"{}\")", home.join(".ssh").display())));
+        assert!(denied.contains(&format!("(subpath \"{}\")", data.join("prime/agent/auth.json").display())));
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[test]

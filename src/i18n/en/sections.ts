@@ -613,7 +613,7 @@ export const sections = {
     size: "Size",
     location: "Location",
     providers: "Providers",
-    localExec: "Runs locally with your permissions, without a sandbox. Each RLM conversation works in its own worktree.",
+    localExec: "Runs locally. With the sandbox on (Tools settings), new kernels hide credentials and write only to the worktree and the project's main folder. Each RLM conversation works in its own worktree.",
     packages: (n: number) => `Packages (${n})`,
     filterPlaceholder: "Filter…",
     filterLabel: "Filter the packages",

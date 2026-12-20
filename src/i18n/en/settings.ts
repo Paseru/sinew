@@ -118,8 +118,8 @@ export const settings = {
     help: "Runs after each series of tools in which the agent modified a file (120 s max). If it fails, its output is shown to the model. Empty: no check.",
   },
   sandbox: {
-    label: "Sandbox bash and python (macOS; Linux if bwrap is installed)",
-    help: "Commands can only write to the project, temporary folders and caches (~/.cargo, ~/.npm, ~/.cache, ~/Library/Caches). Reading and network access are not restricted. Applies to the next command.",
+    label: "Sandbox bash, python and RLM kernels (macOS; Linux if bwrap is installed)",
+    help: "Commands can only write to the project, temporary folders and caches (~/.cargo, ~/.npm, ~/.cache, ~/Library/Caches). Credentials (~/.ssh, ~/.aws, tokens) are hidden. Network access is not restricted. Applies to the next command and to new RLM kernels.",
   },
   tools: {
     title: "Tools",
