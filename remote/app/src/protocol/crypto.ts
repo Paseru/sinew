@@ -62,6 +62,24 @@ export async function createPairingKeys(): Promise<PairingKeys> {
   return { keyPair, publicRaw };
 }
 
+const PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+export const PAIRING_CODE_LENGTH = 8;
+
+/** Uppercases and drops characters the Mac never uses in a pairing code. */
+export function normalizePairingCode(raw: string): string {
+  return [...raw.toUpperCase()].filter((char) => PAIRING_CODE_ALPHABET.includes(char)).join("").slice(0, PAIRING_CODE_LENGTH);
+}
+
+/** Digits derived from both public keys, shown on the Mac and the phone (same derivation as remote.rs). */
+export async function pairingVerification(keys: PairingKeys, pcPublicB64: string): Promise<string> {
+  const text = new TextEncoder();
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", concat(text.encode("sinew-remote-pairing-verify-v1"), fromBase64(pcPublicB64), keys.publicRaw)),
+  );
+  const value = new DataView(digest.buffer).getUint32(0) % 100_000_000;
+  return `${String(Math.floor(value / 10_000)).padStart(4, "0")} ${String(value % 10_000).padStart(4, "0")}`;
+}
+
 export async function derivePairingKey(keys: PairingKeys, pcPublicB64: string, code: string): Promise<CryptoKey> {
   const pcPublicRaw = fromBase64(pcPublicB64);
   const pcPublic = await crypto.subtle.importKey("raw", pcPublicRaw, { name: "ECDH", namedCurve: "P-256" }, false, []);

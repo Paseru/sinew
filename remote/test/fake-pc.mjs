@@ -272,6 +272,8 @@ export function startFakePc({
     save();
     send({ kind: "pc_pair_response", phone_conn_id, accepted: true, pc_public_key: b64(pcPublic), encrypted: encryptJson(pairingKey, grant), error: null });
     log(`[fake-pc] paired "${grant.deviceName}" (${grant.deviceId})`);
+    // The relay spends a code on its first match, like the real PC. Unlike it, the fake PC skips the approval step.
+    sendPairingCode();
   }
 
   /* commands — remote.rs handle_phone_cipher / execute_phone_command */

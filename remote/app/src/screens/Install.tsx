@@ -36,7 +36,7 @@ export function InstallScreen({ code, onSkip }: { code: string | null; onSkip():
       {code && (
         <div className="onboard__code">
           <span>Ton code</span>
-          <strong>{code.slice(0, 3)} {code.slice(3)}</strong>
+          <strong>{code.slice(0, 4)} {code.slice(4)}</strong>
           <small>Valable quelques minutes : garde l'appairage ouvert sur le Mac.</small>
         </div>
       )}

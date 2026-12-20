@@ -351,8 +351,8 @@ export function useRemote() {
   }, [resetEvents, want]);
 
   const actions = {
-    async pair(code: string) {
-      await client.current!.pair(code, "iPhone");
+    async pair(code: string, onVerification: (digits: string) => void) {
+      await client.current!.pair(code, "iPhone", onVerification);
       setRevoked(false);
       setSession(client.current!.session);
     },

@@ -24,6 +24,11 @@ const RELAY_SILENCE_LIMIT: Duration = Duration::from_secs(70);
 const PHONE_TEXT_LIMIT: usize = 4_000;
 const PHONE_DIFF_LINES: usize = 300;
 const PAIRING_CODE_TTL_MS: i64 = 5 * 60 * 1000;
+const PAIRING_CODE_LEN: usize = 8;
+/// No 0/O, 1/I/L: the code is read off a screen and typed on a phone.
+const PAIRING_CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+/// How long the user has to approve a phone on this computer.
+const PAIRING_APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PAIRING_MAX_ATTEMPTS: u32 = 5;
 const PAIRING_LOCK_MS: i64 = 60 * 1000;
 const REMOTE_PROTOCOL_VERSION: u32 = 1;
@@ -37,6 +42,7 @@ const ASK_CALL_LIMIT: Duration = Duration::from_secs(300);
 pub(super) struct RemoteRuntime {
     inner: Arc<Mutex<RemoteRuntimeInner>>,
     relay_tx: Arc<Mutex<Option<mpsc::UnboundedSender<RelayClientFrame>>>>,
+    approval_tx: Arc<Mutex<Option<tokio::sync::oneshot::Sender<bool>>>>,
     ask_slots: Arc<tokio::sync::Semaphore>,
     ask_calls: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
 }
@@ -95,6 +101,16 @@ struct PairingWindow {
     locked_until_ms: Option<i64>,
 }
 
+/// A phone that sent the right code and waits for the user's approval on this computer.
+#[derive(Debug, Clone)]
+struct PendingApproval {
+    phone_conn_id: String,
+    device_name: String,
+    /// Digits derived from both public keys; the phone shows the same ones.
+    verification: String,
+    expires_at_ms: i64,
+}
+
 #[derive(Debug, Clone)]
 struct RemoteRuntimeInner {
     settings: RemoteSettings,
@@ -104,6 +120,7 @@ struct RemoteRuntimeInner {
     visible_devices: HashSet<String>,
     seen_request_ids: HashSet<String>,
     pairing: Option<PairingWindow>,
+    pending_approval: Option<PendingApproval>,
     current_workspace: Option<String>,
     open_workspaces: HashMap<String, String>,
     connect_generation: u64,
@@ -125,11 +142,13 @@ impl RemoteRuntime {
                 visible_devices: HashSet::new(),
                 seen_request_ids: HashSet::new(),
                 pairing: None,
+                pending_approval: None,
                 current_workspace: None,
                 open_workspaces: HashMap::new(),
                 connect_generation: 0,
             })),
             relay_tx: Arc::new(Mutex::new(None)),
+            approval_tx: Arc::new(Mutex::new(None)),
             ask_slots: Arc::new(tokio::sync::Semaphore::new(ASK_CONCURRENT_CALLS)),
             ask_calls: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -173,7 +192,7 @@ impl RemoteRuntime {
         let (pc_id, code, expires_at_ms) = {
             let mut inner = self.inner.lock().await;
             inner.settings.enabled = true;
-            let code = generate_pairing_code();
+            let code = generate_pairing_code()?;
             let expires_at_ms = now_ms().saturating_add(PAIRING_CODE_TTL_MS);
             inner.pairing = Some(PairingWindow {
                 code: code.clone(),
@@ -409,12 +428,17 @@ impl RemoteRuntime {
                 device_name,
                 phone_public_key,
             } => {
-                if let Err(err) = self
-                    .handle_pairing_request(app, phone_conn_id, code, device_name, phone_public_key)
-                    .await
-                {
-                    tracing::warn!(error = %err, "remote pairing request failed");
-                }
+                // Waiting for the user's approval must not stall the relay loop.
+                let runtime = self.clone();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = runtime
+                        .handle_pairing_request(&app, phone_conn_id, code, device_name, phone_public_key)
+                        .await
+                    {
+                        tracing::warn!(error = %err, "remote pairing request failed");
+                    }
+                });
             }
             RelayServerFrame::PhoneCipher {
                 device_id,
@@ -468,6 +492,11 @@ impl RemoteRuntime {
             let mut inner = self.inner.lock().await;
             expire_pairing_if_needed(&mut inner);
             let now = now_ms();
+            if inner.pending_approval.is_some() {
+                return self
+                    .reject_pairing(phone_conn_id, "another pairing awaits approval")
+                    .await;
+            }
             let Some(pairing) = inner.pairing.as_mut() else {
                 return self
                     .reject_pairing(phone_conn_id, "pairing is not open")
@@ -489,6 +518,8 @@ impl RemoteRuntime {
                     .reject_pairing(phone_conn_id, "invalid pairing code")
                     .await;
             }
+            // The code is single-use: it is spent by the first phone that presents it.
+            inner.pairing = None;
             inner.settings.pc_id.clone()
         };
 
@@ -509,13 +540,27 @@ impl RemoteRuntime {
         })
         .map_err(|_| anyhow::anyhow!("unable to establish pairing key"))?;
 
+        let name = sanitize_device_name(&device_name);
+        let verification = pairing_verification(&pc_public_key_bytes, &phone_public_key);
+        if !self
+            .await_pairing_approval(
+                app,
+                &phone_conn_id,
+                &name,
+                &verification,
+                B64.encode(&pc_public_key_bytes),
+            )
+            .await?
+        {
+            return Ok(());
+        }
+
         let mut secret = [0u8; 32];
         rng.fill(&mut secret)
             .map_err(|_| anyhow::anyhow!("unable to generate device secret"))?;
         let device_id = random_id("dev", 18);
         let device_token = random_id("tok", 32);
         let paired_at_ms = now_ms();
-        let name = sanitize_device_name(&device_name);
         let grant = RemotePairingGrant {
             pc_id: pc_id.clone(),
             relay_url: public_relay_url_for_ws(&relay_ws_url()),
@@ -558,6 +603,75 @@ impl RemoteRuntime {
         .await?;
         self.emit_status(app).await;
         Ok(())
+    }
+
+    /// Shows the phone on this computer and waits for Approve / Reject. Rejects the phone and
+    /// returns `false` unless the user approves within `PAIRING_APPROVAL_TIMEOUT`.
+    async fn await_pairing_approval(
+        &self,
+        app: &AppHandle,
+        phone_conn_id: &str,
+        device_name: &str,
+        verification: &str,
+        pc_public_key_b64: String,
+    ) -> Result<bool> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        *self.approval_tx.lock().await = Some(tx);
+        {
+            let mut inner = self.inner.lock().await;
+            inner.pending_approval = Some(PendingApproval {
+                phone_conn_id: phone_conn_id.to_string(),
+                device_name: device_name.to_string(),
+                verification: verification.to_string(),
+                expires_at_ms: now_ms()
+                    .saturating_add(PAIRING_APPROVAL_TIMEOUT.as_millis() as i64),
+            });
+        }
+        self.send_relay(RelayClientFrame::PcPairPending {
+            phone_conn_id: phone_conn_id.to_string(),
+            pc_public_key: pc_public_key_b64,
+        })
+        .await?;
+        self.emit_status(app).await;
+
+        let decision = tokio::time::timeout(PAIRING_APPROVAL_TIMEOUT, rx).await;
+        self.approval_tx.lock().await.take();
+        self.inner.lock().await.pending_approval = None;
+        self.emit_status(app).await;
+
+        match decision {
+            Ok(Ok(true)) => Ok(true),
+            Ok(_) => {
+                self.reject_pairing(phone_conn_id.to_string(), "pairing was declined")
+                    .await?;
+                Ok(false)
+            }
+            Err(_) => {
+                self.reject_pairing(phone_conn_id.to_string(), "pairing approval timed out")
+                    .await?;
+                Ok(false)
+            }
+        }
+    }
+
+    async fn resolve_pairing_approval(
+        &self,
+        phone_conn_id: &str,
+        approve: bool,
+    ) -> RemoteStatus {
+        let is_pending = {
+            let inner = self.inner.lock().await;
+            inner
+                .pending_approval
+                .as_ref()
+                .is_some_and(|pending| pending.phone_conn_id == phone_conn_id)
+        };
+        if is_pending {
+            if let Some(tx) = self.approval_tx.lock().await.take() {
+                let _ = tx.send(approve);
+            }
+        }
+        self.status().await
     }
 
     async fn reject_pairing(&self, phone_conn_id: String, error: &str) -> Result<()> {
@@ -1323,7 +1437,17 @@ pub(super) struct RemoteStatus {
     relay_connected: bool,
     reachable: bool,
     pairing: Option<RemotePairingStatus>,
+    pending_approval: Option<RemotePendingApproval>,
     devices: Vec<RemoteDeviceView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RemotePendingApproval {
+    phone_conn_id: String,
+    device_name: String,
+    verification: String,
+    expires_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1398,6 +1522,24 @@ pub(super) async fn remote_stop_pairing(
     state: State<'_, DesktopState>,
 ) -> std::result::Result<RemoteStatus, String> {
     Ok(state.remote.stop_pairing(&app).await)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RemotePairingDecisionInput {
+    phone_conn_id: String,
+    approve: bool,
+}
+
+#[tauri::command]
+pub(super) async fn remote_resolve_pairing(
+    state: State<'_, DesktopState>,
+    input: RemotePairingDecisionInput,
+) -> std::result::Result<RemoteStatus, String> {
+    Ok(state
+        .remote
+        .resolve_pairing_approval(&input.phone_conn_id, input.approve)
+        .await)
 }
 
 #[tauri::command]
@@ -1637,6 +1779,12 @@ fn status_from_inner(inner: &RemoteRuntimeInner) -> RemoteStatus {
         relay_connected: inner.relay_connected,
         reachable: inner.settings.enabled && inner.relay_connected,
         pairing,
+        pending_approval: inner.pending_approval.as_ref().map(|pending| RemotePendingApproval {
+            phone_conn_id: pending.phone_conn_id.clone(),
+            device_name: pending.device_name.clone(),
+            verification: pending.verification.clone(),
+            expires_at_ms: pending.expires_at_ms,
+        }),
         devices: inner
             .settings
             .devices
@@ -1676,6 +1824,10 @@ enum RelayClientFrame {
         pc_id: String,
         code: String,
         expires_at_ms: i64,
+    },
+    PcPairPending {
+        phone_conn_id: String,
+        pc_public_key: String,
     },
     PcPairResponse {
         phone_conn_id: String,
@@ -2109,14 +2261,36 @@ fn random_id(prefix: &str, byte_len: usize) -> String {
     format!("{prefix}_{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn generate_pairing_code() -> String {
+fn generate_pairing_code() -> Result<String> {
     let rng = SystemRandom::new();
-    let mut bytes = [0u8; 4];
-    if rng.fill(&mut bytes).is_err() {
-        return format!("{:06}", now_ms().rem_euclid(1_000_000));
+    // Rejecting bytes above the largest multiple of the alphabet size keeps every character equally likely.
+    let limit = 256 - 256 % PAIRING_CODE_ALPHABET.len();
+    let mut code = String::with_capacity(PAIRING_CODE_LEN);
+    while code.len() < PAIRING_CODE_LEN {
+        let mut byte = [0u8; 1];
+        rng.fill(&mut byte)
+            .map_err(|_| anyhow::anyhow!("unable to generate pairing code"))?;
+        if (byte[0] as usize) < limit {
+            code.push(PAIRING_CODE_ALPHABET[byte[0] as usize % PAIRING_CODE_ALPHABET.len()] as char);
+        }
     }
-    let value = u32::from_le_bytes(bytes) % 1_000_000;
-    format!("{value:06}")
+    Ok(code)
+}
+
+/// 8 digits ("1234 5678") that both screens show; a relay swapping a public key changes them.
+fn pairing_verification(pc_public_key: &[u8], phone_public_key: &[u8]) -> String {
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    ctx.update(b"sinew-remote-pairing-verify-v1");
+    ctx.update(pc_public_key);
+    ctx.update(phone_public_key);
+    let digest = ctx.finish();
+    let value = u32::from_be_bytes([
+        digest.as_ref()[0],
+        digest.as_ref()[1],
+        digest.as_ref()[2],
+        digest.as_ref()[3],
+    ]) % 100_000_000;
+    format!("{:04} {:04}", value / 10_000, value % 10_000)
 }
 
 fn sanitize_device_name(value: &str) -> String {
@@ -2218,6 +2392,23 @@ mod tests {
             parse(r#"{"type":"send_message","conversation_id":"c1","text":"hi"}"#),
             RemotePhoneCommand::SendMessage { voice: false, .. }
         ));
+    }
+
+    #[test]
+    fn pairing_code_uses_the_unambiguous_alphabet() {
+        let code = generate_pairing_code().unwrap();
+        assert_eq!(code.len(), PAIRING_CODE_LEN);
+        assert!(code.bytes().all(|byte| PAIRING_CODE_ALPHABET.contains(&byte)));
+    }
+
+    #[test]
+    fn pairing_verification_depends_on_both_keys() {
+        let verification = pairing_verification(b"pc-key", b"phone-key");
+        // Same vector as remote/app/src/protocol/crypto.ts pairingVerification.
+        assert_eq!(verification, "4262 4788");
+        assert_eq!(verification, pairing_verification(b"pc-key", b"phone-key"));
+        assert_ne!(verification, pairing_verification(b"other-key", b"phone-key"));
+        assert_ne!(verification, pairing_verification(b"pc-key", b"other-key"));
     }
 
     #[test]
