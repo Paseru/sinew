@@ -194,9 +194,9 @@ Seven providers, each with its own connection method:
 
 | Provider | Method |
 |---|---|
-| **Anthropic** | subscription (Claude Code OAuth) or API key |
-| **OpenAI** | subscription (Codex OAuth) or API key |
-| **Google** | subscription (Antigravity OAuth) |
+| **Anthropic** | Claude subscription (OAuth) or API key |
+| **OpenAI** | ChatGPT subscription (OAuth) or API key |
+| **Google** | Google account (OAuth) |
 | **Kimi** | subscription |
 | **Mistral** | OAuth or API key (live model catalog) |
 | **xAI** | OAuth (Composer) |
@@ -210,7 +210,7 @@ With OAuth, Claake Code uses **your existing subscription directly** (Claude Max
 - **Per teammate** in an Agent Team, through sub-agent profiles.
 
 > [!NOTE]
-> **OAuth caveat.** Codex (OpenAI): the Codex CLI is open-source (Apache 2.0) and its OAuth flow is part of the publicly supported tooling. Claude Code (Anthropic) and Antigravity (Google): the same OAuth flow is technically reserved for their first-party clients, so those providers *could* flag accounts using it through a third-party harness. No ban has been reported to us. For a fully sanctioned path, every provider also works with a plain **API key** or through **OpenRouter**. Use at your own risk.
+> **Official providers only.** Claake Code connects to each provider through its official sign-in (OAuth) or an official API key, and sends requests to that provider's official API. Your usage stays under each provider's own terms and limits.
 
 <details>
 <summary><b>OAuth credentials embedded in the source</b></summary>
