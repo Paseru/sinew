@@ -503,8 +503,8 @@ function CleanContextCard({
 }
 
 function toolImageSrc(image: ToolResultImage): string {
-  if (image.path) return convertFileSrc(image.path);
-  return `data:${image.media_type};base64,${image.data}`;
+  if (image.data) return `data:${image.media_type};base64,${image.data}`;
+  return convertFileSrc(image.path ?? "");
 }
 
 function normalizeReadRangeHeader(value: string): string {

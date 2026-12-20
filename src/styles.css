@@ -6814,6 +6814,26 @@ button.settings-pane__about-link:disabled {
   font-size: var(--fs-sm);
   letter-spacing: -0.005em;
 }
+.md img { max-width: 100%; }
+.md-remote-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-med);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+}
+.md-remote-image button {
+  font: inherit;
+  color: var(--text-0);
+  background: var(--bg-3);
+  border: 0;
+  border-radius: var(--r-med);
+  padding: 2px 8px;
+  cursor: pointer;
+}
 .md-table-wrap {
   max-width: 100%;
   overflow-x: auto;

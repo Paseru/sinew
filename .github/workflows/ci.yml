@@ -74,7 +74,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Voice logic tests
-        run: npx --yes tsx@4 --test src/lib/voice.test.ts
+        run: npx --yes tsx@4 --test src/lib/voice.test.ts src/lib/remoteImage.test.ts
 
       - name: Release script tests
         run: node --test scripts/verify-updater-release.test.mjs scripts/prepare-prime-sidecar.test.mjs

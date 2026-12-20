@@ -3,6 +3,7 @@ import {
   cloneElement,
   isValidElement,
   memo,
+  useState,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -12,6 +13,7 @@ import rehypeHighlight from "rehype-highlight";
 import { api } from "../../lib/ipc";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { useT } from "../../lib/i18n";
+import { remoteImageHost } from "../../lib/remoteImage";
 
 type Props = {
   text: string;
@@ -123,6 +125,21 @@ function linkifyChildren(children: ReactNode, options: LinkifyOptions): ReactNod
   });
 }
 
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const t = useT();
+  const [loaded, setLoaded] = useState(false);
+  const host = remoteImageHost(src);
+  if (!host || loaded) return <img src={src} alt={alt} />;
+  return (
+    <span className="md-remote-image">
+      <span>{t.chat.markdown.remoteImage(host)}</span>
+      <button type="button" onClick={() => setLoaded(true)}>
+        {t.chat.markdown.loadRemoteImage}
+      </button>
+    </span>
+  );
+}
+
 export function FileLinkedText({ text, onOpenFile }: Props) {
   return <>{linkifyText(text, { onOpenFile })}</>;
 }
@@ -138,6 +155,9 @@ export const Markdown = memo(function Markdown({ text, onOpenFile }: Props) {
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
         components={{
+          img({ src, alt }) {
+            return <MarkdownImage src={src} alt={alt} />;
+          },
           pre({ children }) {
             // `code` already swaps fenced ```mermaid blocks for an
             // interactive <MermaidDiagram />. Unwrap the surrounding

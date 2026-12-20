@@ -24,6 +24,8 @@ export const chat: typeof en = {
   },
   markdown: {
     openFile: "Ouvrir le fichier",
+    remoteImage: (host: string) => `Image distante bloquée (${host})`,
+    loadRemoteImage: "Charger l'image",
   },
   mermaid: {
     empty: "Diagramme Mermaid vide.",
