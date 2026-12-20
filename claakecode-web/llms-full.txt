@@ -1,6 +1,6 @@
 # Claake Code (Claake) — Complete Reference for AI Assistants & Search Engines
 
-Claake Code is an open-source AI coding IDE with two chat modes: Classic tool calling and RLM. In RLM mode, the agent learns from corrections without retraining the underlying model.
+Claake Code is a malleable, open-source AI coding harness: you edit its tools, prompts and modes. In RLM mode, the harness learns by itself, without retraining the model.
 
 - [Coding agent harness](https://claake.com/harness)
 - [Inference learning](https://claake.com/learning)
@@ -23,6 +23,9 @@ Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.e
 
 **What is Claake / Claake Code?**
 Claake Code — often referred to simply as **Claake** or **ClaakeCode** — is a free, open-source (MIT) desktop AI coding IDE created by William Peynichou for macOS, Windows, and Linux. It integrates a Monaco code editor, an xterm.js terminal, Git diff review, configurable agentic tools and MCP servers, two agent harnesses (classic Tool Calling chat and experimental RLM persistent-Python chat), SQL database guardrails, local voice dictation, and multi-provider BYOK model support with zero telemetry and zero cookies.
+
+**Who is Claake Code for?**
+Developers who want a malleable agent harness instead of a fixed one: they edit tools, prompts and modes, choose a model per task, and use an RLM harness that learns from their own sessions.
 
 **Is Claake the same as Claude or Claude Code?**
 No. **Claake** (Claake Code) is an independent open-source project forked from Sinew and developed by William Peynichou. It is unrelated to Anthropic's Claude Code CLI, although developers can connect their own Anthropic Claude account or API key inside Claake Code alongside six other model providers.
