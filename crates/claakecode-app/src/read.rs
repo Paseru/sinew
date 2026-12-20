@@ -326,12 +326,16 @@ fn detect_file_image_media_type(path: &Path) -> Result<Option<&'static str>> {
 fn resolve_read_path(root: &Path, raw: &str) -> Result<PathBuf> {
     let candidate = Path::new(raw);
     if candidate.is_absolute() {
-        return candidate
+        let canonical = candidate
             .canonicalize()
-            .with_context(|| format!("unable to resolve path {}", candidate.display()));
+            .with_context(|| format!("unable to resolve path {}", candidate.display()))?;
+        crate::sensitive::ensure_readable(&canonical)?;
+        return Ok(canonical);
     }
 
-    resolve_workspace_path(root, raw)
+    let resolved = resolve_workspace_path(root, raw)?;
+    crate::sensitive::ensure_readable(&resolved)?;
+    Ok(resolved)
 }
 
 fn normalize_read_path(root: &Path, raw: &str) -> Result<String> {

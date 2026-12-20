@@ -525,7 +525,7 @@ fn commit_git_paths(repo: &Path, message: &str, paths: &[String]) -> Result<GitC
         "--".to_string(),
     ];
     commit_args.extend(paths.iter().cloned());
-    git_checked_owned(repo, &commit_args)
+    git_commit_with_user_hooks(repo, &commit_args)
 }
 
 const PREVIEW_MAX_BYTES: u64 = 1_000_000;
@@ -745,7 +745,7 @@ pub(super) async fn git_create_pull_request_command(
         head,
     ];
     let output =
-        run_checked_with_program(&gh, "gh", Some(&repo_root), &args).map_err(error_to_string)?;
+        run_checked_with_program(&gh, "gh", Some(&repo_root), &args, false).map_err(error_to_string)?;
     let combined = join_output(&output.stdout, &output.stderr);
     let url = extract_url(&combined)
         .ok_or_else(|| "GitHub CLI did not return a pull request URL".to_string())?;
@@ -1593,18 +1593,28 @@ fn git_checked(repo: &Path, args: &[&str]) -> Result<GitCommandOutput> {
 }
 
 fn git_checked_owned(repo: &Path, args: &[String]) -> Result<GitCommandOutput> {
-    run_checked("git", Some(repo), args)
+    run_checked("git", Some(repo), args, false)
+}
+
+/// For the commit the user starts from the UI: their own hooks run.
+fn git_commit_with_user_hooks(repo: &Path, args: &[String]) -> Result<GitCommandOutput> {
+    run_checked("git", Some(repo), args, true)
 }
 
 pub(super) fn git_output(repo: &Path, args: &[&str]) -> Result<GitCommandOutput> {
     let owned = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-    run_output("git", Some(repo), &owned)
+    run_output("git", Some(repo), &owned, false)
 }
 
-fn run_checked(program: &str, cwd: Option<&Path>, args: &[String]) -> Result<GitCommandOutput> {
+fn run_checked(
+    program: &str,
+    cwd: Option<&Path>,
+    args: &[String],
+    keep_user_hooks: bool,
+) -> Result<GitCommandOutput> {
     let path = resolve_executable(program)
         .ok_or_else(|| anyhow::anyhow!("unable to find executable '{program}'"))?;
-    run_checked_with_program(&path, program, cwd, args)
+    run_checked_with_program(&path, program, cwd, args, keep_user_hooks)
 }
 
 fn run_checked_with_program(
@@ -1612,8 +1622,10 @@ fn run_checked_with_program(
     program_label: &str,
     cwd: Option<&Path>,
     args: &[String],
+    keep_user_hooks: bool,
 ) -> Result<GitCommandOutput> {
-    let output = run_output_with_program(program_path, program_label, cwd, args)?;
+    let output =
+        run_output_with_program(program_path, program_label, cwd, args, keep_user_hooks)?;
     if output.success {
         Ok(output)
     } else {
@@ -1621,10 +1633,15 @@ fn run_checked_with_program(
     }
 }
 
-fn run_output(program: &str, cwd: Option<&Path>, args: &[String]) -> Result<GitCommandOutput> {
+fn run_output(
+    program: &str,
+    cwd: Option<&Path>,
+    args: &[String],
+    keep_user_hooks: bool,
+) -> Result<GitCommandOutput> {
     let path = resolve_executable(program)
         .ok_or_else(|| anyhow::anyhow!("unable to find executable '{program}'"))?;
-    run_output_with_program(&path, program, cwd, args)
+    run_output_with_program(&path, program, cwd, args, keep_user_hooks)
 }
 
 fn run_output_with_program(
@@ -1632,9 +1649,13 @@ fn run_output_with_program(
     program_label: &str,
     cwd: Option<&Path>,
     args: &[String],
+    keep_user_hooks: bool,
 ) -> Result<GitCommandOutput> {
     let mut command = Command::new(program_path);
     hide_windows_console(&mut command);
+    if program_label == "git" {
+        claakecode_app::git_guard::harden(&mut command, keep_user_hooks);
+    }
     if let Some(cwd) = cwd {
         if program_label == "git" {
             command.arg("-C").arg(cwd);

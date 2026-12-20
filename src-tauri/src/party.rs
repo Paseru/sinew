@@ -800,7 +800,7 @@ pub(super) fn now_ms() -> i64 {
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    let out = claakecode_app::git_guard::command().arg("-C").arg(root).args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -1319,7 +1319,7 @@ pub(super) fn party_create_worktree(
     let repo_name = root.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
     let wt_path = parent.join(format!("{repo_name}-party-{slug}-{login}"));
     let wt_arg = wt_path.display().to_string();
-    let out = Command::new("git")
+    let out = claakecode_app::git_guard::command()
         .arg("-C")
         .arg(&root)
         .args(["worktree", "add", "-b", &branch, &wt_arg, "HEAD"])

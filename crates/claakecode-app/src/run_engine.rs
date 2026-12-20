@@ -313,7 +313,7 @@ fn tail_chars(text: &str, max: usize) -> String {
 }
 
 pub fn head_commit(workspace_root: &Path) -> Option<String> {
-    let output = std::process::Command::new("git")
+    let output = crate::git_guard::command()
         .args(["rev-parse", "HEAD"])
         .current_dir(workspace_root)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -379,7 +379,7 @@ pub async fn judge(guard: &Guard, workspace_root: &Path, start_commit: Option<&s
             let Some(start) = start_commit else {
                 return fail("workspace has no git commit to compare with");
             };
-            let mut command = tokio::process::Command::new("git");
+            let mut command = tokio::process::Command::from(crate::git_guard::command());
             command.args(["log", "--format=%H", &format!("{start}..HEAD"), "--"]).args(paths);
             match run_bounded(command, workspace_root, 30).await {
                 Ok((true, out)) if !out.trim().is_empty() => GuardVerdict::Pass,

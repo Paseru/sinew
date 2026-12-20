@@ -3,14 +3,13 @@
 //! run's scratch space and never counts as a change.
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SCRATCH: &str = ".claake/factory";
 const BRANCH_PREFIX: &str = "factory/";
 
 fn run(root: &Path, args: &[&str], index: Option<&Path>) -> Result<String> {
-    let mut command = Command::new("git");
+    let mut command = claakecode_app::git_guard::command();
     command.arg("-C").arg(root).args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
