@@ -70,8 +70,14 @@ pub fn plan(args: &ExecArgs, workspace: &Path) -> Result<(String, Vec<String>)> 
             home: Some(args.home.clone()),
             data: Some(args.data.clone()),
             writable: args.writable.clone(),
-            main_worktree: true,
+            kernel: true,
         };
+        if sandbox::covers_home(workspace, &scope) {
+            eprintln!(
+                "claakecode {SUBCOMMAND}: workspace {} covers your home folder, so it is not writable (only the extra writable folders and temp are)",
+                workspace.display()
+            );
+        }
         #[cfg(target_os = "macos")]
         {
             if !Path::new(sandbox::SANDBOX_EXEC).is_file() {
@@ -200,6 +206,46 @@ mod tests {
         std::fs::remove_dir_all(&data).unwrap();
     }
 
+    /// A workspace that is the home folder itself: only the extra writable folders are open.
+    /// Uses the real home, because temp folders are always writable.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_workspace_covering_home_is_not_writable() {
+        let home = std::fs::canonicalize(std::env::var("HOME").unwrap()).unwrap();
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("claakecode-exec-cover-{}", uuid::Uuid::new_v4()));
+        let data = base.join("data");
+        std::fs::create_dir_all(data.join("prime")).unwrap();
+        let run = |script: &str| {
+            let args = ExecArgs {
+                home: home.clone(),
+                data: data.clone(),
+                writable: vec![data.join("prime")],
+                command: strings(&["/bin/sh", "-c", script]),
+            };
+            let (program, rest) = plan(&args, &home).unwrap();
+            std::process::Command::new(program)
+                .args(rest)
+                .current_dir(&home)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        if run("true") {
+            let probe = home.join(format!("claakecode-cover-{}", uuid::Uuid::new_v4()));
+            let blocked = !run(&format!("echo x > '{}'", probe.display()));
+            let _ = std::fs::remove_file(&probe);
+            assert!(blocked, "the home folder is writable");
+            assert!(run(&format!(
+                "echo x > '{}'",
+                data.join("prime/ok.txt").display()
+            )));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     /// Runs the wrapper's plan for real on `/bin/sh -c`. Skipped where `sandbox-exec` is not allowed.
     #[cfg(target_os = "macos")]
     #[test]
@@ -249,6 +295,27 @@ mod tests {
             assert!(!run(&format!(
                 "cat '{}'",
                 prime.join("agent/auth.json").display()
+            )));
+            std::fs::create_dir_all(prime.join("agent/harness")).unwrap();
+            for name in ["settings.json", "models.json"] {
+                std::fs::write(prime.join("agent").join(name), "{}").unwrap();
+            }
+            for name in ["settings.json", "models.json"] {
+                assert!(
+                    !run(&format!(
+                        "echo x > '{}'",
+                        prime.join("agent").join(name).display()
+                    )),
+                    "{name} is writable"
+                );
+                assert!(!run(&format!(
+                    "rm -f '{}'",
+                    prime.join("agent").join(name).display()
+                )));
+            }
+            assert!(run(&format!(
+                "echo x > '{}'",
+                prime.join("agent/harness/memory.json").display()
             )));
             assert!(!run(&format!("echo x > '{}'", outside.display())));
             assert!(!outside.exists());

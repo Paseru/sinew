@@ -112,9 +112,10 @@ pub(crate) fn profile_in(workspace_root: &Path, scope: &Scope) -> String {
     let rule = |action: &str, filters: String| {
         if filters.is_empty() { String::new() } else { format!("({action} {filters})\n") }
     };
-    // Later rules win: the denies come after the allow.
+    // Later rules win: the denies come after the allow. The last rule blocks connections to the
+    // Prime daemon socket (`prime::new_endpoint`): its `ExecuteBash` runs outside the sandbox.
     format!(
-        "(version 1)\n(allow default)\n(deny file-write*)\n{}{}{}",
+        "(version 1)\n(allow default)\n(deny file-write*)\n{}{}{}{}",
         rule("allow file-write*", filters("subpath", &layout.writable)),
         rule("deny file-read* file-write*", filters("subpath", &layout.hidden)),
         rule(
@@ -122,9 +123,32 @@ pub(crate) fn profile_in(workspace_root: &Path, scope: &Scope) -> String {
             format!("{} {}", filters("literal", &layout.locked_entries), filters("subpath", &layout.locked_trees))
                 .trim()
                 .to_string()
+        ),
+        // The regex must match the whole path, and the profile language has no `{12}` repeat.
+        format!(
+            "(deny network-outbound (remote unix-socket (path-regex #\"^/(private/)?tmp/ccp-{}/.*\")))\n",
+            "[0-9a-f]".repeat(12)
         )
     )
 }
+
+/// Prime daemon socket directories (`/tmp/ccp-<12 hex>/d.sock`) that exist now (bwrap cannot match a pattern: they are hidden).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn daemon_socket_dirs() -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir("/tmp") else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.strip_prefix("ccp-").is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+        .map(|entry| canonical(&entry.path()))
+        .collect()
+}
+
+/// Files of Prime's `agent` folder whose values the daemon runs as shell commands (`!cmd`).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const PRIME_CONFIG: [&str; 2] = ["settings.json", "models.json"];
 
 /// Where the user's files live, and what a sandboxed command may write beyond its workspace.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -135,8 +159,9 @@ pub(crate) struct Scope {
     pub data: Option<PathBuf>,
     /// Further directories written freely.
     pub writable: Vec<PathBuf>,
-    /// A linked git worktree may also write to the repository's main worktree.
-    pub main_worktree: bool,
+    /// RLM kernel: a linked git worktree may also write to the repository's main worktree, and a
+    /// workspace that covers the home directory is not made writable.
+    pub kernel: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -147,9 +172,16 @@ impl Scope {
             home: crate::sensitive::real_home(),
             data: crate::sensitive::real_data_dir(),
             writable: Vec::new(),
-            main_worktree: false,
+            kernel: false,
         }
     }
+}
+
+/// An RLM kernel whose workspace is `/`, the home directory or a parent of it would be able to
+/// write nearly everything the user owns: its workspace is then not writable.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn covers_home(workspace: &Path, scope: &Scope) -> bool {
+    scope.kernel && scope.home.as_deref().is_some_and(|home| canonical(home).starts_with(canonical(workspace)))
 }
 
 /// What a sandboxed command may touch.
@@ -173,7 +205,10 @@ struct Layout {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
     let workspace = canonical(workspace_root);
-    let mut writable = vec![workspace.clone()];
+    let mut writable = Vec::new();
+    if !covers_home(&workspace, scope) {
+        writable.push(workspace.clone());
+    }
     writable.extend(system.iter().cloned());
     writable.extend(scope.writable.iter().map(|dir| canonical(dir)));
     if let Some(home) = &scope.home {
@@ -192,7 +227,7 @@ fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
         if !git.common.starts_with(&workspace) {
             writable.push(git.common.clone());
         }
-        if scope.main_worktree && git.private != git.common {
+        if scope.kernel && git.private != git.common {
             if let Some(main) = git.common.parent().filter(|_| git.common.file_name() == Some(".git".as_ref())) {
                 writable.push(main.to_path_buf());
                 // bwrap can only make a directory read-only as a whole, which would block commits.
@@ -211,7 +246,12 @@ fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
             }
         }
     }
-    let hidden = crate::sensitive::paths_in(scope.home.as_deref(), scope.data.as_deref());
+    let mut hidden = crate::sensitive::paths_in(scope.home.as_deref(), scope.data.as_deref());
+    hidden.extend(daemon_socket_dirs());
+    if let Some(data) = &scope.data {
+        let agent = canonical(data).join("prime").join("agent");
+        locked_entries.extend(PRIME_CONFIG.iter().map(|name| agent.join(name)));
+    }
     Layout { writable, hidden, locked_entries, locked_trees }
 }
 
@@ -322,12 +362,12 @@ mod shield_tests {
         assert!(status.success());
     }
 
-    fn scope(home: &Path, data: &Path, main_worktree: bool) -> Scope {
+    fn scope(home: &Path, data: &Path, kernel: bool) -> Scope {
         Scope {
             home: Some(home.to_path_buf()),
             data: Some(data.to_path_buf()),
             writable: vec![data.join("prime")],
-            main_worktree,
+            kernel,
         }
     }
 
@@ -341,12 +381,48 @@ mod shield_tests {
         let layout = layout(&workspace, &[], &scope(&home, &data, true));
         assert!(layout.hidden.contains(&home.join(".ssh")));
         assert!(layout.hidden.contains(&data.join("prime/agent/auth.json")));
-        assert!(layout.hidden.iter().all(|path| path.starts_with(&home) || path.starts_with(&data)));
+        let daemon_dirs = daemon_socket_dirs();
+        assert!(layout.hidden.iter().all(|path| path.starts_with(&home) || path.starts_with(&data) || daemon_dirs.contains(path)));
         for writable in [&workspace, &data.join("prime"), &home.join(".cache")] {
             assert!(layout.writable.contains(writable), "{} is not writable", writable.display());
         }
         assert!(!layout.writable.contains(&home));
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn kernel_workspace_covering_home_is_not_writable_and_prime_config_is_locked() {
+        let base = canonical(&std::env::temp_dir()).join(format!("claakecode-cover-{}", uuid::Uuid::new_v4()));
+        let (home, data) = (base.join("home"), base.join("data"));
+        std::fs::create_dir_all(home.join("project")).unwrap();
+        std::fs::create_dir_all(data.join("prime/agent/harness")).unwrap();
+        let kernel = scope(&home, &data, true);
+        for broad in [home.clone(), base.clone(), PathBuf::from("/")] {
+            let layout = layout(&broad, &[], &kernel);
+            assert!(!layout.writable.contains(&canonical(&broad)), "{} stays writable", broad.display());
+            assert!(layout.writable.contains(&data.join("prime")));
+        }
+        assert!(layout(&home.join("project"), &[], &kernel).writable.contains(&home.join("project")));
+        assert!(layout(&home, &[], &scope(&home, &data, false)).writable.contains(&home));
+        let locked = layout(&home.join("project"), &[], &kernel).locked_entries;
+        for name in ["settings.json", "models.json"] {
+            assert!(locked.contains(&data.join("prime/agent").join(name)), "{name} is not locked");
+        }
+        assert!(!locked.iter().any(|path| path.starts_with(data.join("prime/agent/harness"))));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn existing_daemon_socket_dirs_are_hidden() {
+        let dir = PathBuf::from("/tmp").join(format!("ccp-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
+        std::fs::create_dir(&dir).unwrap();
+        let canonical_dir = canonical(&dir);
+        let hidden = layout(Path::new("/tmp"), &[], &Scope::current()).hidden;
+        let args = bwrap_args(Path::new("/tmp"), "/bin/true", &[]);
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(hidden.contains(&canonical_dir));
+        let tmpfs = args.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == canonical_dir.display().to_string());
+        assert!(tmpfs, "daemon socket dir stays visible");
     }
 
     #[test]
@@ -361,7 +437,7 @@ mod shield_tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let (home, data) = (main.join("nohome"), main.join("nodata"));
+        let (home, data) = (PathBuf::from("/nonexistent/home"), PathBuf::from("/nonexistent/data"));
         let asked = layout(&linked, &[], &scope(&home, &data, true));
         assert!(asked.writable.contains(&main));
         assert!(asked.writable.contains(&main.join(".git")));
@@ -402,7 +478,7 @@ mod seatbelt_tests {
     fn profile_denies_credential_reads_and_writes_and_allows_extra_dirs() {
         let repo = shield_repo();
         let (home, data) = (repo.join("home"), repo.join("data"));
-        let scope = Scope { home: Some(home.clone()), data: Some(data.clone()), writable: vec![data.join("prime")], main_worktree: false };
+        let scope = Scope { home: Some(home.clone()), data: Some(data.clone()), writable: vec![data.join("prime")], kernel: false };
         let text = profile_in(&repo, &scope);
         assert!(text.contains(&format!("(allow file-write* (subpath \"{}\")", repo.display())));
         assert!(text.contains(&format!("(subpath \"{}\")", data.join("prime").display())));
@@ -410,6 +486,47 @@ mod seatbelt_tests {
         assert!(denied.contains(&format!("(subpath \"{}\")", home.join(".ssh").display())));
         assert!(denied.contains(&format!("(subpath \"{}\")", data.join("prime/agent/auth.json").display())));
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+
+    /// Connects with `nc -U` from the sandbox. Skipped where `sandbox-exec` is not allowed.
+    #[test]
+    fn sandboxed_command_cannot_connect_to_a_prime_daemon_socket() {
+        use std::os::unix::net::UnixListener;
+        let repo = shield_repo();
+        if !run(&repo, "true").status.success() {
+            return;
+        }
+        // The profile is built before the socket directory exists: only the pattern can block it.
+        let profile = profile(&repo);
+        let connect = |path: &Path| {
+            std::process::Command::new(SANDBOX_EXEC)
+                .args(["-p", &profile, "/bin/sh", "-c", &format!("nc -U '{}' < /dev/null", path.display())])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        let hex = &uuid::Uuid::new_v4().simple().to_string()[..12];
+        let dir = PathBuf::from("/tmp").join(format!("ccp-{hex}"));
+        std::fs::create_dir(&dir).unwrap();
+        let guarded = UnixListener::bind(dir.join("d.sock")).unwrap();
+        let free_dir = PathBuf::from("/tmp").join(format!("cf-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        std::fs::create_dir(&free_dir).unwrap();
+        let free = UnixListener::bind(free_dir.join("s.sock")).unwrap();
+        let accept = |listener: UnixListener| std::thread::spawn(move || { let _ = listener.accept(); });
+        let (guarded_thread, free_thread) = (accept(guarded), accept(free));
+        let reachable = connect(&free_dir.join("s.sock"));
+        let blocked_tmp = !connect(&dir.join("d.sock"));
+        let blocked_private = !connect(&Path::new("/private/tmp").join(format!("ccp-{hex}/d.sock")));
+        // Unblock the accepting threads, then clean up.
+        let _ = std::os::unix::net::UnixStream::connect(dir.join("d.sock"));
+        let _ = std::os::unix::net::UnixStream::connect(free_dir.join("s.sock"));
+        let _ = (guarded_thread.join(), free_thread.join());
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&free_dir).unwrap();
+        std::fs::remove_dir_all(&repo).unwrap();
+        assert!(reachable, "a socket elsewhere must stay reachable");
+        assert!(blocked_tmp && blocked_private, "the daemon socket is reachable from the sandbox");
     }
 
     #[test]
