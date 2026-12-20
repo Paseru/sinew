@@ -14,6 +14,20 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// macOS refuses to apply a seatbelt profile inside one, e.g. when the tests run in a sandboxed
+/// RLM kernel. Tests that start `sandbox-exec` skip there.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn seatbelt_usable() -> bool {
+    let usable = std::process::Command::new(SANDBOX_EXEC)
+        .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !usable {
+        eprintln!("skipped: sandbox-exec cannot nest here");
+    }
+    usable
+}
+
 /// Applied at startup from the `sandbox_enabled` setting, and on every change.
 pub fn set_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::Relaxed);

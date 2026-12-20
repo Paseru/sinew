@@ -859,6 +859,9 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn sandbox_blocks_writes_outside_workspace() {
+        if !crate::sandbox::seatbelt_usable() {
+            return;
+        }
         let root = temp_workspace("sandbox_blocks_writes_outside_workspace");
         let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
         let outside = home.join(format!("claakecode-sandbox-{}", uuid::Uuid::new_v4()));
@@ -889,6 +892,9 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn sandbox_allows_commit_in_git_worktree() {
+        if !crate::sandbox::seatbelt_usable() {
+            return;
+        }
         let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
         let main = home.join(format!("claakecode-sandbox-main-{}", uuid::Uuid::new_v4()));
         let worktree = temp_workspace("sandbox_allows_commit_in_git_worktree");
