@@ -182,6 +182,10 @@ pub(super) struct PartyRuntime {
 }
 
 impl PartyRuntime {
+    fn has_group(&self, workspace_key: &str) -> bool {
+        self.workspaces.contains_key(workspace_key)
+    }
+
     pub(super) fn context_digest_for(&self, workspace_key: &str, now_ms: i64) -> Option<String> {
         let active = self.workspaces.get(workspace_key)?;
         active
@@ -765,20 +769,56 @@ pub(super) async fn ensure_loopback_bridge(
     Some(info)
 }
 
+/// Publishes the bridge address and token for the RLM kernel (0600, replaced atomically). The
+/// kernel outlives a turn and an app restart changes port and token, so it reads this file at
+/// each call; the token never goes into a prompt or a session log.
+fn write_bridge_file(path: &Path, info: &PartyLoopbackInfo) -> std::io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_extension("json.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(&temp)?
+        .write_all(serde_json::json!({"url": info.url, "token": info.token}).to_string().as_bytes())?;
+    std::fs::rename(&temp, path)
+}
+
+/// Party is in use for a workspace when the account is linked and a group is installed on it.
+fn party_in_use(signed_in: bool, has_group: bool) -> bool {
+    signed_in && has_group
+}
+
+/// Tool note for an RLM turn, only when Party is in use for `root`. Starts the bridge and
+/// publishes its address in `bridge_file`; the note itself carries no secret.
+pub(super) async fn rlm_party_bridge_note(
+    app: &AppHandle,
+    state: &DesktopState,
+    root: &Path,
+    bridge_file: &Path,
+) -> Option<String> {
+    let has_group = state.party.lock().ok()?.has_group(&root.display().to_string());
+    if !party_in_use(require_account(&state.store).is_ok(), has_group) {
+        return None;
+    }
+    let info = ensure_loopback_bridge(app, state).await?;
+    write_bridge_file(bridge_file, &info).ok()?;
+    Some(rlm_party_tool_note(bridge_file, root))
+}
+
 /// Compact tool note injected into RLM turns so Prime has a live `/party` tool.
-pub(super) fn rlm_party_tool_note(
-    info: &PartyLoopbackInfo,
-    workspace_root: &Path,
-    _conversation_id: &str,
-) -> String {
+fn rlm_party_tool_note(bridge_file: &Path, workspace_root: &Path) -> String {
     let ws = workspace_root.display();
     format!(
-        "[Claake Party Tool connecté pour cette session RLM — ne révèle jamais le jeton ci-dessous]\n\
-         - Publier dans /party (POST {url}/party/post) via Python stdlib `urllib.request` avec en-tête `X-Claake-Party-Token: {tok}` et JSON `{{\"workspace\": {ws_json}, \"kind\": \"intent\", \"body\": \"...\"}}`.\n\
-         - Lire /party (GET {url}/party/read?workspace={ws_enc}&limit=5) avec le même en-tête `X-Claake-Party-Token`.\n\
-         Utilise ce pont quand l'utilisateur demande d'envoyer ou de lire dans /party, et ne confirme l'envoi que si la réponse JSON contient `\"ok\": true`.",
-        url = info.url,
-        tok = info.token,
+        "[Claake Party tool for this RLM session. The bridge address and token are in the JSON file {file} (keys \"url\" and \"token\"). Read it again for every call: both change when Claake restarts. Never print or reveal the token.]\n\
+         - Publish to /party: POST <url>/party/post with Python stdlib `urllib.request`, header `X-Claake-Party-Token: <token>` and JSON `{{\"workspace\": {ws_json}, \"kind\": \"intent\", \"body\": \"...\"}}`.\n\
+         - Read /party: GET <url>/party/read?workspace={ws_enc}&limit=5 with the same header.\n\
+         Use the bridge when the user asks to send or read in /party, and only confirm a send if the JSON reply contains `\"ok\": true`.",
+        file = bridge_file.display(),
         ws_json = serde_json::to_string(&ws.to_string()).unwrap_or_else(|_| "\"\"".into()),
         ws_enc = url::form_urlencoded::byte_serialize(ws.to_string().as_bytes()).collect::<String>(),
     )
@@ -1636,6 +1676,35 @@ mod tests {
         assert!(new_party_id().strip_prefix("party_").is_some_and(|hex| {
             hex.len() == 32 && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
         }));
+    }
+
+    #[test]
+    fn bridge_address_and_token_live_in_a_private_file_not_in_the_note() {
+        let dir = std::env::temp_dir().join(format!("claakecode-bridge-{}", new_party_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("party-bridge.json");
+        let info = PartyLoopbackInfo { url: "http://127.0.0.1:4242".into(), token: "secret_bridge_tok_123".into() };
+        write_bridge_file(&file, &info).unwrap();
+        let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!((stored["url"].as_str(), stored["token"].as_str()), (Some(info.url.as_str()), Some(info.token.as_str())));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let rewritten = PartyLoopbackInfo { url: "http://127.0.0.1:5353".into(), token: "next_tok".into() };
+        write_bridge_file(&file, &rewritten).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("next_tok"));
+        let note = rlm_party_tool_note(&file, Path::new("/w"));
+        assert!(note.contains(&file.display().to_string()));
+        assert!(!note.contains(&info.token) && !note.contains(&rewritten.token) && !note.contains("4242"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn party_is_in_use_only_with_a_linked_account_and_a_group() {
+        assert!(party_in_use(true, true));
+        assert!(!party_in_use(true, false) && !party_in_use(false, true) && !party_in_use(false, false));
     }
 
     #[test]

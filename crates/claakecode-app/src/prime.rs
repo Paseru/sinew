@@ -168,6 +168,8 @@ pub enum PrimeEvent {
     ToolFinished { id: String, name: String, is_error: bool },
     /// Terminal for the run; `error` carries a bounded message when the turn failed.
     TurnEnded { error: Option<String> },
+    /// Prime compacted the transcript: earlier prompt text may be gone from the model's context.
+    CompactionEnded,
     /// Valid but unmapped: kept out of the transcript, never shown as success.
     Other(String),
 }
@@ -243,6 +245,7 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
             let error = last.and_then(stop_error);
             PrimeEvent::TurnEnded { error }
         }
+        "compaction_end" | "auto_compaction_end" => PrimeEvent::CompactionEnded,
         other => PrimeEvent::Other(other.into()),
     };
     Some(PrimeEnvelope {
@@ -263,10 +266,14 @@ pub struct RlmStream {
     text_open: bool,
     /// Tools started but not yet finished; closed on a terminal resync so the UI never spins.
     open_tools: Vec<String>,
+    compacted: bool,
 }
 
 impl RlmStream {
     pub fn last_sequence(&self) -> Option<u64> { self.last_sequence }
+
+    /// Whether a compaction ended since the last call.
+    pub fn take_compacted(&mut self) -> bool { std::mem::take(&mut self.compacted) }
 
     /// A stream for a new turn on a session whose history ends at `sequence`.
     pub fn starting_after(sequence: u64) -> Self {
@@ -361,6 +368,7 @@ impl RlmStream {
                     None => out.push(E::TurnFinished { duration_ms: None }),
                 }
             }
+            PrimeEvent::CompactionEnded => self.compacted = true,
             PrimeEvent::Other(_) => {}
         }
         out
@@ -593,7 +601,7 @@ pub async fn run_prompt(
     socket: &std::path::Path, session_id: &str, text: &str, max_idle: Duration,
     on_event: impl FnMut(crate::AgentEvent),
 ) -> Result<()> {
-    drive_session(socket, session_id, Some(text), max_idle, None, on_event).await
+    drive_session(socket, session_id, Some(text), max_idle, None, on_event, || {}).await
 }
 
 /// Retain the attach while idle so background completions and continuations stay visible.
@@ -602,13 +610,24 @@ pub async fn observe_session(
     ready: tokio::sync::oneshot::Sender<()>,
     on_event: impl FnMut(crate::AgentEvent),
 ) -> Result<()> {
-    drive_session(socket, session_id, None, Duration::from_secs(30 * 60), Some(ready), on_event).await
+    observe_session_with_compaction(socket, session_id, ready, on_event, || {}).await
+}
+
+/// Like `observe_session`, and calls `on_compaction` when Prime finished compacting the transcript.
+pub async fn observe_session_with_compaction(
+    socket: &std::path::Path, session_id: &str,
+    ready: tokio::sync::oneshot::Sender<()>,
+    on_event: impl FnMut(crate::AgentEvent),
+    on_compaction: impl FnMut(),
+) -> Result<()> {
+    drive_session(socket, session_id, None, Duration::from_secs(30 * 60), Some(ready), on_event, on_compaction).await
 }
 
 async fn drive_session(
     socket: &std::path::Path, session_id: &str, text: Option<&str>, max_idle: Duration,
     mut ready: Option<tokio::sync::oneshot::Sender<()>>,
     mut on_event: impl FnMut(crate::AgentEvent),
+    mut on_compaction: impl FnMut(),
 ) -> Result<()> {
     let retained = text.is_none();
     let mut connection = Connection::connect(socket).await?;
@@ -714,6 +733,7 @@ async fn drive_session(
             _ => {}
         }
         for event in stream.push(envelope) { on_event(event); }
+        if stream.take_compacted() { on_compaction(); }
     }
 }
 
@@ -784,6 +804,13 @@ pub enum PrimeCredential {
     /// expiry and rewrites auth.json (`sync_auth_file`). Giving Prime the refresh token would let
     /// it rotate it behind Claake's back.
     OAuth { access: String, expires_ms: i64, account_id: Option<String> },
+}
+
+/// Where the Party loopback bridge address and token are published for the RLM kernel. It lives in
+/// Prime's private root, which the kernel can read (only credential files are hidden), and not in
+/// the prompt or the session log.
+pub fn party_bridge_file(prime_dir: &std::path::Path) -> std::path::PathBuf {
+    prime_dir.join("party-bridge.json")
 }
 
 /// The per-message write and the background sync share one temp file: one writer at a time.
@@ -1376,6 +1403,16 @@ mod tests {
     }
     fn session_event(event: Value) -> Value {
         json!({"type":"session_event","activeSessionId":"s1","meta":{"sequence":7,"replayed":true},"event":event})
+    }
+    #[test]
+    fn a_compaction_end_is_reported_without_any_chat_event() {
+        for kind in ["compaction_end", "auto_compaction_end"] {
+            let envelope = map_session_event(&session_event(json!({"type": kind}))).unwrap();
+            assert_eq!(envelope.event, PrimeEvent::CompactionEnded);
+            let mut stream = RlmStream::default();
+            assert!(stream.push(PrimeEnvelope { sequence: Some(1), replayed: false, ..envelope }).is_empty());
+            assert!(stream.take_compacted() && !stream.take_compacted());
+        }
     }
     #[test]
     fn maps_captured_turn_events() {

@@ -32,26 +32,70 @@ const MEMORY_DISABLED_TURN_NOTE: &str = "[Claake: memory is disabled for this co
 
 /// Per-turn text sent to Prime: prefixed by the memory-off note when learning is disabled.
 #[cfg(test)]
-fn turn_prompt(text: &str, learning: bool, lessons: Option<&str>) -> String {
+fn turn_prompt(text: &str, learning: bool, lessons: &LessonsUpdate) -> String {
     turn_prompt_with_party(text, learning, lessons, None)
+}
+
+async fn lessons_sent_hash(state: &DesktopState, conversation_id: &str) -> Option<u64> {
+    let sent = state.rlm.lock().await.lessons_sent.clone();
+    let sent = sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    sent.get(conversation_id).copied()
+}
+
+/// What the turn says about lessons. The block stays in Prime's transcript, so it is sent only
+/// when it differs from the one last sent in this conversation.
+#[derive(Debug, PartialEq)]
+enum LessonsUpdate {
+    Unchanged,
+    Replace(String),
+    /// Lessons were sent before and none apply now.
+    Clear,
+}
+
+fn lessons_hash(block: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    block.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `last_sent`: hash of the block last sent in this conversation since the app started.
+fn lessons_update(last_sent: Option<u64>, lessons: Option<&str>) -> LessonsUpdate {
+    match (last_sent, lessons) {
+        (None, None) => LessonsUpdate::Unchanged,
+        (Some(_), None) => LessonsUpdate::Clear,
+        (Some(hash), Some(block)) if hash == lessons_hash(block) => LessonsUpdate::Unchanged,
+        (_, Some(block)) => LessonsUpdate::Replace(block.to_string()),
+    }
 }
 
 /// Per-turn text sent to Prime including the bounded `<party_context>` digest when active.
 fn turn_prompt_with_party(
     text: &str,
     learning: bool,
-    lessons: Option<&str>,
-    party_digest: Option<&str>,
+    lessons: &LessonsUpdate,
+    party_block: Option<&str>,
 ) -> String {
     let base = if !learning {
         format!("{MEMORY_DISABLED_TURN_NOTE}\n\n{text}")
     } else {
-        let reminder = lessons.unwrap_or("No Claake lessons apply to this turn.");
-        format!("[Claake: learning is enabled. The following lesson selection replaces earlier Claake lesson blocks for this turn.]\n{reminder}\n\n{text}")
+        match lessons {
+            LessonsUpdate::Unchanged => text.to_string(),
+            LessonsUpdate::Replace(block) => format!("[Claake: learning is enabled. This lesson selection replaces earlier Claake lesson blocks.]\n{block}\n\n{text}"),
+            LessonsUpdate::Clear => format!("[Claake: earlier Claake lesson blocks no longer apply.]\n\n{text}"),
+        }
     };
-    match party_digest {
+    match party_block {
         Some(block) if !block.trim().is_empty() => format!("{block}\n\n{base}"),
         _ => base,
+    }
+}
+
+/// Bridge note (only when Party is in use) followed by the bounded party digest.
+fn party_turn_block(bridge_note: Option<String>, digest: Option<String>) -> Option<String> {
+    match (bridge_note, digest) {
+        (Some(note), Some(digest)) => Some(format!("{note}\n\n{digest}")),
+        (note, digest) => note.or(digest),
     }
 }
 
@@ -160,6 +204,10 @@ pub(super) struct RlmRuntime {
     /// Prime provider ids the running daemon was started with.
     providers: Vec<String>,
     observers: HashMap<String, Observer>,
+    /// conversation id -> hash of the lesson block last sent (in memory: sent again after a restart
+    /// or a compaction, which drops the block from the transcript).
+    /// Shared with the observers, which forget a conversation's hash when Prime compacts it.
+    lessons_sent: Arc<std::sync::Mutex<HashMap<String, u64>>>,
     /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
     factory_turns: usize,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
@@ -685,29 +733,29 @@ pub(super) async fn send_rlm_message(
         }
     }
     ensure_observer(&app, state.inner(), &workspace_id, &input.conversation_id, &socket, &session_id).await?;
+    let learning = state.store.learning_enabled_for(&input.conversation_id);
     let lessons = state.store.lessons_prompt_for(&input.conversation_id, &text);
+    let lessons_update = lessons_update(lessons_sent_hash(&state, &input.conversation_id).await, lessons.as_deref());
     let mut text_for_mode = mode_prompt(&text, input.mode);
     if input.voice {
         text_for_mode = format!("{}\n\n{text_for_mode}", crate::voice::VOICE_TURN_NOTE);
     }
     let party_digest = crate::party::context_digest_for_workspace(&state, &root);
-    let party_bridge_note = crate::party::ensure_loopback_bridge(&app, &state)
-        .await
-        .map(|info| crate::party::rlm_party_tool_note(&info, &root, &input.conversation_id));
-    let combined_party = match (party_bridge_note, party_digest) {
-        (Some(note), Some(digest)) => Some(format!("{note}\n\n{digest}")),
-        (Some(note), None) => Some(note),
-        (None, Some(digest)) => Some(digest),
-        (None, None) => None,
-    };
-    let prompt = turn_prompt_with_party(
-        &text_for_mode,
-        state.store.learning_enabled_for(&input.conversation_id),
-        lessons.as_deref(),
-        combined_party.as_deref(),
-    );
+    let bridge_file = prime::party_bridge_file(&state.store.path().parent().ok_or("no data dir")?.join("prime"));
+    let party_bridge_note = crate::party::rlm_party_bridge_note(&app, &state, &root, &bridge_file).await;
+    let party_block = party_turn_block(party_bridge_note, party_digest);
+    let prompt = turn_prompt_with_party(&text_for_mode, learning, &lessons_update, party_block.as_deref());
     prime::call(&socket, serde_json::json!({"type":"prompt","activeSessionId":session_id,"message":prompt,"streamingBehavior":"followUp"}),
         Duration::from_secs(30), |_| {}).await.map_err(error_to_string)?;
+    if learning {
+        let sent = state.rlm.lock().await.lessons_sent.clone();
+        let mut sent = sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &lessons_update {
+            LessonsUpdate::Replace(block) => { sent.insert(input.conversation_id.clone(), lessons_hash(block)); }
+            LessonsUpdate::Clear => { sent.remove(&input.conversation_id); }
+            LessonsUpdate::Unchanged => {}
+        }
+    }
     if input.mode == Some(AgentModeInput::Goal) {
         // Goal mode: after the user turn, Prime continues natively within this token budget and stops when idle.
         let objective = text.chars().take(3_900).collect::<String>().replace('\n', " ");
@@ -728,6 +776,7 @@ async fn ensure_observer(
     if runtime.observers.get(conversation_id).is_some_and(|observer| !observer.task.is_finished()) { return Ok(()); }
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let (stop, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let lessons_sent = runtime.lessons_sent.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = app.clone();
     let state = state.clone();
@@ -737,7 +786,9 @@ async fn ensure_observer(
     let socket = socket.to_path_buf();
     let session_id = session_id.to_string();
     let task = tokio::spawn(async move {
-        let observer = prime::observe_session(&socket, &session_id, ready_tx, |event| { let _ = tx.send(event); });
+        let observer = prime::observe_session_with_compaction(&socket, &session_id, ready_tx, |event| { let _ = tx.send(event); }, || {
+            lessons_sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&conversation_id);
+        });
         tokio::pin!(observer);
         let mut reply = String::new();
         let mut measurement: Option<claakecode_app::model_turns::TurnMeasurement> = None;
@@ -1034,21 +1085,43 @@ mod learning_tests {
 
     #[test]
     fn rlm_turn_prompt_carries_learning_switch() {
-        let on = turn_prompt("salut", true, Some("<validated_lessons>new</validated_lessons>"));
+        let block = "<validated_lessons>new</validated_lessons>";
+        let on = turn_prompt("salut", true, &LessonsUpdate::Replace(block.into()));
         assert!(on.contains("learning is enabled") && on.contains("new"));
-        let off = turn_prompt("salut", false, Some("must not appear"));
+        let off = turn_prompt("salut", false, &LessonsUpdate::Replace("must not appear".into()));
         assert!(!off.contains("must not appear"));
         assert!(off.starts_with("[Claake: memory is disabled"));
         assert!(off.ends_with("\n\nsalut"));
+        assert_eq!(turn_prompt("salut", true, &LessonsUpdate::Unchanged), "salut");
+        assert!(!turn_prompt("salut", true, &LessonsUpdate::Unchanged).contains("No Claake lessons"));
+    }
+
+    #[test]
+    fn lessons_are_sent_only_when_their_content_changed() {
+        let block = "<validated_lessons>\n- a: b\n</validated_lessons>";
+        assert_eq!(lessons_update(None, None), LessonsUpdate::Unchanged);
+        assert_eq!(lessons_update(None, Some(block)), LessonsUpdate::Replace(block.into()));
+        assert_eq!(lessons_update(Some(lessons_hash(block)), Some(block)), LessonsUpdate::Unchanged);
+        assert_eq!(lessons_update(Some(lessons_hash(block)), Some("other")), LessonsUpdate::Replace("other".into()));
+        assert_eq!(lessons_update(Some(lessons_hash(block)), None), LessonsUpdate::Clear);
+    }
+
+    #[test]
+    fn the_party_block_is_the_note_when_party_is_in_use_then_the_digest() {
+        let digest = "<party_context untrusted=\"true\">\nMembers: @alice\n</party_context>".to_string();
+        assert_eq!(party_turn_block(None, None), None);
+        assert_eq!(party_turn_block(None, Some(digest.clone())), Some(digest.clone()));
+        let both = party_turn_block(Some("bridge note".into()), Some(digest)).unwrap();
+        assert!(both.starts_with("bridge note\n\n<party_context"));
     }
 
     #[test]
     fn rlm_turn_prompt_carries_bounded_party_context() {
         let digest = "<party_context untrusted=\"true\">\nMembers: @alice(rlm:party/auth/alice)\n</party_context>";
-        let with_party = turn_prompt_with_party("code auth", true, None, Some(digest));
+        let with_party = turn_prompt_with_party("code auth", true, &LessonsUpdate::Unchanged, Some(digest));
         assert!(with_party.starts_with("<party_context untrusted=\"true\">"));
         assert!(with_party.ends_with("\n\ncode auth"));
-        let without_party = turn_prompt_with_party("code auth", true, None, None);
+        let without_party = turn_prompt_with_party("code auth", true, &LessonsUpdate::Unchanged, None);
         assert!(!without_party.contains("<party_context"));
     }
 }
