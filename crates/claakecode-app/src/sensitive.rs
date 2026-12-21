@@ -65,7 +65,7 @@ pub fn paths_in(home: Option<&Path>, data: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// Provider and account sign-ins, database passwords, and the settings database (MCP tokens,
-/// remote device keys), including its `-wal` and `-shm` files.
+/// remote device keys), including its `-wal` and `-shm` files and its `.v<N>.bak` backups.
 fn is_data_credential(name: &str) -> bool {
     name.ends_with("auth.json")
         || name.contains("secrets")
@@ -173,9 +173,11 @@ mod tests {
         let data = home.join("data");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("desktop-state.sqlite3"), "").unwrap();
+        std::fs::write(data.join("desktop-state.sqlite3.v13.bak"), "").unwrap();
         let listed = paths_in(Some(&home), Some(&data));
         assert!(listed.contains(&home.join(".ssh")));
         assert!(listed.contains(&data.join("desktop-state.sqlite3")));
+        assert!(listed.contains(&data.join("desktop-state.sqlite3.v13.bak")));
         assert!(listed.contains(&data.join("prime/agent/auth.json")));
         assert!(listed.iter().all(|path| path.starts_with(&home)));
         assert!(paths_in(None, None).is_empty());
