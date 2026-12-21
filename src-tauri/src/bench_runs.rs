@@ -3,6 +3,7 @@
 use crate::*;
 use claakecode_app::bench::{self, BenchHarness, BenchTask, BundledTasks, TaskOutcome};
 use claakecode_app::lessons::{Lesson, NewLesson};
+use claakecode_app::prime::CompactionProfile;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
@@ -55,6 +56,9 @@ pub(super) struct StartBenchRunInput {
     tags: Vec<String>,
     repetitions: u32,
     harness: BenchHarness,
+    /// RLM only; the default keeps today's compaction.
+    #[serde(default)]
+    engine: CompactionProfile,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +68,8 @@ pub(super) struct BenchRunReport {
     model: String,
     #[serde(default)]
     harness: BenchHarness,
+    #[serde(default)]
+    engine: CompactionProfile,
     tags: Vec<String>,
     started_at_ms: i64,
     outcomes: Vec<TaskOutcome>,
@@ -87,6 +93,7 @@ async fn run_series(
     provider: Option<&Arc<dyn Provider>>,
     model: &ModelRef,
     harness: BenchHarness,
+    engine: CompactionProfile,
     corpus: &BundledTasks,
     tasks: &[&BenchTask],
     repetitions: u32,
@@ -139,6 +146,7 @@ async fn run_series(
                                 &model.provider,
                                 &model.name,
                                 &prompt,
+                                engine,
                             )
                             .await
                             .map_err(anyhow::Error::msg)
@@ -159,6 +167,18 @@ async fn run_series(
         }
     }
     outcomes
+}
+
+fn tasks_with_any_tag<'a>(corpus: &'a BundledTasks, tags: &[String]) -> Vec<&'a BenchTask> {
+    corpus.tasks.iter().filter(|task| task.tags.iter().any(|tag| tags.contains(tag))).collect()
+}
+
+/// How many bundled tasks a run on these tags covers, so the UI can show the number of agent
+/// runs before anything starts.
+#[tauri::command]
+pub(super) fn count_bench_tasks(tags: Vec<String>) -> Result<usize, String> {
+    let corpus = BundledTasks::load().map_err(error_to_string)?;
+    Ok(tasks_with_any_tag(&corpus, &tags).len())
 }
 
 #[tauri::command]
@@ -185,11 +205,7 @@ pub(super) async fn start_bench_run(
     };
     let model = ModelRef::new(&input.provider_id, &input.model_id);
     let corpus = BundledTasks::load().map_err(error_to_string)?;
-    let selected: Vec<&BenchTask> = corpus
-        .tasks
-        .iter()
-        .filter(|task| task.tags.iter().any(|tag| input.tags.contains(tag)))
-        .collect();
+    let selected = tasks_with_any_tag(&corpus, &input.tags);
     if selected.is_empty() {
         return Err(crate::i18n::tr(
             "aucune tâche de bench n'a l'un de ces tags",
@@ -205,6 +221,7 @@ pub(super) async fn start_bench_run(
         provider.as_ref(),
         &model,
         input.harness,
+        input.engine,
         &corpus,
         &selected,
         input.repetitions,
@@ -218,6 +235,7 @@ pub(super) async fn start_bench_run(
         provider: input.provider_id,
         model: input.model_id,
         harness: input.harness,
+        engine: input.engine,
         tags: input.tags,
         started_at_ms,
         stopped: stopped(),
@@ -260,6 +278,12 @@ pub(super) fn get_bench_runs(
         .map(|runs| runs.unwrap_or_default())
 }
 
+/// Verdict for two saved runs of the same tasks: `second` against the baseline `first`.
+#[tauri::command]
+pub(super) fn compare_bench_runs(first: BenchRunReport, second: BenchRunReport) -> bench::ArmComparison {
+    bench::compare_arms(&first.outcomes, &second.outcomes, first.stopped || second.stopped)
+}
+
 /// Runs one validation series and refuses partial or failed series: a verdict on missing runs
 /// would be meaningless, so the lesson then keeps its status.
 async fn validation_series(
@@ -275,7 +299,8 @@ async fn validation_series(
     label: &str,
 ) -> Result<Vec<bool>, String> {
     let outcomes = run_series(
-        app, state, provider, model, harness, corpus, tasks, repetitions, extra_system, label,
+        app, state, provider, model, harness, CompactionProfile::Standard, corpus, tasks, repetitions,
+        extra_system, label,
     )
     .await;
     if let Some(error) = outcomes.iter().find_map(|outcome| outcome.error.as_ref()) {
@@ -437,4 +462,38 @@ pub(super) fn import_prime_memory(state: State<'_, DesktopState>, title: String,
             ..Default::default()
         })
         .map_err(error_to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn old_report() -> serde_json::Value {
+        json!({"provider": "anthropic", "model": "m", "harness": "rlm", "tags": ["bug"], "startedAtMs": 1,
+            "stopped": false, "outcomes": [{"taskId": "a", "passed": true, "toolRounds": 1, "inputTokens": 1,
+            "outputTokens": 1, "durationMs": 1, "error": null}]})
+    }
+
+    #[test]
+    fn saved_reports_load_with_and_without_the_engine_fields() {
+        let old: BenchRunReport = serde_json::from_value(old_report()).unwrap();
+        assert_eq!(old.engine, CompactionProfile::Standard);
+        assert_eq!(old.outcomes[0].compactions, None);
+        let mut document = old_report();
+        document["engine"] = json!("earlyDropReasoning");
+        document["outcomes"][0]["compactions"] = json!(2);
+        let new: BenchRunReport = serde_json::from_value(document).unwrap();
+        assert_eq!(new.engine, CompactionProfile::EarlyDropReasoning);
+        assert_eq!(new.outcomes[0].compactions, Some(2));
+        let input: StartBenchRunInput = serde_json::from_value(json!({"providerId": "p", "modelId": "m",
+            "tags": ["bug"], "repetitions": 1, "harness": "rlm"})).unwrap();
+        assert_eq!(input.engine, CompactionProfile::Standard);
+    }
+
+    #[test]
+    fn comparing_old_reports_says_the_compactions_were_not_measured() {
+        let old: BenchRunReport = serde_json::from_value(old_report()).unwrap();
+        let comparison = compare_bench_runs(old.clone(), old);
+        assert_eq!(comparison.verdict, bench::ArmVerdict::Incomplete);
+    }
 }

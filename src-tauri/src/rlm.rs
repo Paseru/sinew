@@ -625,6 +625,7 @@ async fn ensure_sidecar(
         // The bundled `uv` sits next to prime-agent; Prime resolves it through PATH.
         uv_dir: sidecar_dir(),
         credentials: Vec::new(),
+        compaction: prime::CompactionProfile::Standard,
     })
     .await
     .map_err(error_to_string)?;
@@ -638,7 +639,7 @@ async fn ensure_sidecar(
 /// A benchmark owns its daemon, auth file and memory roots; no user session is reused.
 pub(super) async fn create_bench_rlm_session(
     state: &DesktopState, data_root: &std::path::Path, workspace: &std::path::Path,
-    provider_id: &str, model_id: &str, append_system_prompt: &str,
+    provider_id: &str, model_id: &str, append_system_prompt: &str, compaction: prime::CompactionProfile,
 ) -> std::result::Result<(prime::Sidecar, String), String> {
     let credentials = collect_credentials().await;
     let provider = prime_provider(provider_id, &credentials)?;
@@ -654,6 +655,7 @@ pub(super) async fn create_bench_rlm_session(
     }
     let sidecar = Sidecar::start(&SidecarConfig {
         binary: sidecar_binary()?, data_dir: private_root, uv_dir: sidecar_dir(), credentials: Vec::new(),
+        compaction,
     }).await.map_err(error_to_string)?;
     let configured = async {
         let (session_id, _) = prime::create_rlm_session_with(&sidecar.socket, workspace,

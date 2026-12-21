@@ -445,6 +445,7 @@ export function installTauriMock(options: MockOptions) {
     clear_model_stats: () => { statsCleared = true; return null; },
     get_active_benchmark_runs: () => [],
     get_bench_runs: () => [],
+    count_bench_tasks: () => 3,
     factory_list: () => factoryRuns,
     factory_start: (input: { workspace: string; mode: "feature" | "bug"; intent: string }) => {
       const run = { id: "run-1", workspace: input.workspace, mode: input.mode, intent: input.intent, state: "AwaitingPolicyApproval", activity: "", attempt: 0, reviewRounds: 0, artifact: "version = 1", question: "", error: "", verdict: "", branch: "factory/run-1", worktree: "", proof: "", policySha256: "abc" };

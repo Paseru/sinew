@@ -1,4 +1,5 @@
 /** Settings sections in their own files, and their helpers. */
+type VerdictFacts = { kept: number; dropped: number; runs: number };
 export const sections = {
   factoryPage: {
     title: "Factory",
@@ -52,13 +53,27 @@ export const sections = {
     note: "Mesuré dans Claake Code uniquement. Valeur au prix API = tokens × prix public (ou votre tarif) ; avec un abonnement ce n'est pas une dépense réelle. « Facturé » = montant renvoyé par OpenRouter.",
   },
   duel: {
-    title: "Duel : chat classique vs chat RLM",
-    intro: "Même modèle, mêmes tâches d'agent réelles (dépôts Python vérifiés par des tests) : le moteur classique puis le moteur RLM. On compare la réussite, le temps, les tokens, les tours d'outils et le coût.",
+    title: "Duel : comparer deux réglages du moteur",
+    intro: "Même modèle, mêmes tâches d'agent réelles (dépôts Python vérifiés par des tests) : les deux côtés tournent l'un après l'autre. On compare la réussite, le temps, les tokens, les tours d'outils, le coût et les compactions.",
     model: "Modèle",
     tags: "Tâches",
     tagLabels: { bug: "Bugs", feature: "Fonctionnalités", refactor: "Refactor", "multi-file": "Multi-fichiers", tests: "Tests", reading: "Lecture de code" },
     repetitions: "Répétitions",
-    confirm: "Je comprends que chaque tâche tourne deux fois et consomme du quota du modèle.",
+    compare: "Que comparer",
+    modes: { engines: "Classique vs RLM", compaction: "RLM : garder vs retirer le raisonnement après compaction" },
+    compactionHelp: "Les deux côtés sont RLM et compactent tôt (à 30 000 tokens, en gardant les 6 000 derniers), pour que des tâches courtes atteignent une compaction. Ils ne diffèrent que par le sort du raisonnement des messages gardés. Un ancien moteur ignore le réglage de retrait.",
+    keepReasoning: "Garder le raisonnement",
+    dropReasoning: "Retirer le raisonnement",
+    confirm: (runs: number) => `Je comprends que cela lance ${runs} exécutions d'agent et consomme le quota de mon compte.`,
+    runsNotice: (runs: number, tasks: number, reps: number, sides: number) => `Lance ${runs} exécutions d'agent (${tasks} tâches × ${reps} répétitions × ${sides} côtés). Elles consomment le quota de votre compte (abonnement ou API) et ne sont pas remboursables.`,
+    mCompactions: "Compactions",
+    verdict: {
+      better: ({ kept, dropped, runs }: VerdictFacts) => `Retirer le raisonnement a fait mieux : ${dropped} exécutions réussies sur ${runs}, contre ${kept} en le gardant.`,
+      worse: ({ kept, dropped, runs }: VerdictFacts) => `Retirer le raisonnement a fait moins bien : ${dropped} exécutions réussies sur ${runs}, contre ${kept} en le gardant.`,
+      noConclusion: ({ kept, dropped, runs }: VerdictFacts) => `Pas de conclusion : ${dropped} contre ${kept} exécutions réussies sur ${runs}. L'écart reste dans le bruit normal d'une exécution à l'autre ; ajoutez des tâches ou des répétitions.`,
+      noCompaction: () => "Cela ne prouve rien sur la compaction : au moins un côté n'a jamais compacté, donc les deux côtés ont vu le même contexte.",
+      incomplete: () => "Pas de conclusion : des exécutions ont été arrêtées, ont échoué, sont inégales ou leurs compactions n'ont pas été comptées.",
+    },
     launch: "Lancer le duel",
     stop: "Arrêter",
     livePhase: (engine: string, model: string) => `Manche ${engine} en cours sur ${model}…`,

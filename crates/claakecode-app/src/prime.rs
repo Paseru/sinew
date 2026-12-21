@@ -598,11 +598,25 @@ pub fn declare_model(agent_dir: &std::path::Path, model: &ModelDeclaration) -> R
 
 /// Context size at which Prime compacts, even when the model window is larger.
 const COMPACTION_TRIGGER_TOKENS: u64 = 128_000;
+/// Bench-only early compaction: bench tasks are far shorter than the standard trigger.
+const EARLY_TRIGGER_TOKENS: u64 = 30_000;
+const EARLY_KEEP_RECENT_TOKENS: u64 = 6_000;
 
-/// Merges the compaction trigger into Prime's `settings.json`, keeping every other key (Prime
+/// How the engine compacts. Only benchmarks use the early profiles, in their own data dir; the
+/// two differ only by `compaction.dropKeptThinking`, which an older engine ignores.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CompactionProfile {
+    #[default]
+    Standard,
+    EarlyKeepReasoning,
+    EarlyDropReasoning,
+}
+
+/// Merges the compaction settings into Prime's `settings.json`, keeping every other key (Prime
 /// stores its own preferences there). A missing file is created; content that is not a JSON
 /// object is left untouched.
-fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
+fn apply_prime_settings(agent_dir: &std::path::Path, profile: CompactionProfile) -> Result<()> {
     std::fs::create_dir_all(agent_dir).context("create RLM agent dir")?;
     let target = agent_dir.join("settings.json");
     let mut document = match std::fs::read(&target) {
@@ -619,7 +633,15 @@ fn apply_prime_settings(agent_dir: &std::path::Path) -> Result<()> {
     if !document["compaction"].is_object() {
         document["compaction"] = json!({});
     }
-    document["compaction"]["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS);
+    let compaction = &mut document["compaction"];
+    match profile {
+        CompactionProfile::Standard => compaction["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS),
+        CompactionProfile::EarlyKeepReasoning | CompactionProfile::EarlyDropReasoning => {
+            compaction["triggerTokens"] = json!(EARLY_TRIGGER_TOKENS);
+            compaction["keepRecentTokens"] = json!(EARLY_KEEP_RECENT_TOKENS);
+            compaction["dropKeptThinking"] = json!(profile == CompactionProfile::EarlyDropReasoning);
+        }
+    }
     let temp = agent_dir.join(".settings.json.tmp");
     std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write RLM settings file")?;
     std::fs::rename(&temp, &target).context("install RLM settings file")?;
@@ -683,7 +705,15 @@ pub async fn run_prompt(
     socket: &std::path::Path, session_id: &str, text: &str, max_idle: Duration,
     on_event: impl FnMut(crate::AgentEvent),
 ) -> Result<()> {
-    drive_session(socket, session_id, Some(text), max_idle, None, on_event, || {}).await
+    run_prompt_with_compaction(socket, session_id, text, max_idle, on_event, || {}).await
+}
+
+/// Like `run_prompt`, and calls `on_compaction` for each compaction Prime finished during the run.
+pub async fn run_prompt_with_compaction(
+    socket: &std::path::Path, session_id: &str, text: &str, max_idle: Duration,
+    on_event: impl FnMut(crate::AgentEvent), on_compaction: impl FnMut(),
+) -> Result<()> {
+    drive_session(socket, session_id, Some(text), max_idle, None, on_event, on_compaction).await
 }
 
 /// Retain the attach while idle so background completions and continuations stay visible.
@@ -963,6 +993,7 @@ pub struct SidecarConfig {
     pub data_dir: std::path::PathBuf,
     pub uv_dir: Option<std::path::PathBuf>,
     pub credentials: Vec<(String, String)>,
+    pub compaction: CompactionProfile,
 }
 
 pub struct Sidecar {
@@ -1291,7 +1322,7 @@ fn kill_family(id: u32) {
 impl Sidecar {
     pub async fn start(config: &SidecarConfig) -> Result<Self> {
         let root = data_root(&config.data_dir)?;
-        if let Err(error) = apply_prime_settings(&root.join("agent")) {
+        if let Err(error) = apply_prime_settings(&root.join("agent"), config.compaction) {
             tracing::warn!(%error, "could not apply Prime settings");
         }
         let socket = new_endpoint()?;
@@ -1460,6 +1491,7 @@ mod tests {
             binary: "prime-agent".into(), data_dir: "/data".into(),
             uv_dir: Some("/opt/uv".into()),
             credentials: vec![("ANTHROPIC_API_KEY".into(), "k".into())],
+            compaction: CompactionProfile::Standard,
         };
         let env = sidecar_env(&config, std::path::Path::new("/data")).unwrap();
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
@@ -1913,13 +1945,29 @@ mod tests {
     #[test]
     fn prime_settings_merge_keeps_other_keys() {
         let dir = std::env::temp_dir().join(format!("cc-prime-settings-{}", uuid::Uuid::new_v4()));
-        apply_prime_settings(&dir).unwrap();
+        apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
         let read = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
         assert_eq!(read(), json!({"compaction": {"triggerTokens": 128000}}));
         std::fs::write(dir.join("settings.json"), r#"{"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":1}}"#).unwrap();
-        apply_prime_settings(&dir).unwrap();
+        apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
         assert_eq!(read(), json!({"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":128000}}));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn early_profiles_differ_only_by_drop_kept_thinking_and_leave_the_user_dir_alone() {
+        let root = std::env::temp_dir().join(format!("cc-prime-profiles-{}", uuid::Uuid::new_v4()));
+        let (user, keep, drop) = (root.join("user"), root.join("keep"), root.join("drop"));
+        apply_prime_settings(&user, CompactionProfile::Standard).unwrap();
+        let before = std::fs::read(user.join("settings.json")).unwrap();
+        apply_prime_settings(&keep, CompactionProfile::EarlyKeepReasoning).unwrap();
+        apply_prime_settings(&drop, CompactionProfile::EarlyDropReasoning).unwrap();
+        let read = |dir: &std::path::Path| -> Value { serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap() };
+        assert_eq!(read(&keep), json!({"compaction": {"triggerTokens": 30000, "keepRecentTokens": 6000, "dropKeptThinking": false}}));
+        assert_eq!(read(&drop), json!({"compaction": {"triggerTokens": 30000, "keepRecentTokens": 6000, "dropKeptThinking": true}}));
+        assert_eq!(read(&user), json!({"compaction": {"triggerTokens": 128000}}));
+        assert_eq!(std::fs::read(user.join("settings.json")).unwrap(), before);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1928,7 +1976,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         for content in ["{not json", "[1]"] {
             std::fs::write(dir.join("settings.json"), content).unwrap();
-            apply_prime_settings(&dir).unwrap();
+            apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
             assert_eq!(std::fs::read_to_string(dir.join("settings.json")).unwrap(), content);
         }
         let _ = std::fs::remove_dir_all(dir);
@@ -2039,7 +2087,7 @@ mod tests {
             ("google".into(), PrimeCredential::ApiKey("gemini-test".into())),
         ]).unwrap();
         let sidecar = Sidecar::start(&SidecarConfig {
-            binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![],
+            binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![], compaction: CompactionProfile::Standard,
         }).await.unwrap();
         let sid = create_session(&sidecar.socket, &root, "auth", None).await.unwrap();
         let refused = set_model(&sidecar.socket, &sid, "anthropic", "SECRET-short").await.unwrap_err().to_string();
@@ -2069,7 +2117,7 @@ mod tests {
         let script = root.join("script.json");
         std::fs::write(&script, r#"{"engine":"faux","responses":[{"text":"FINAL-TEXT"},{"text":"SECOND"}]}"#).unwrap();
         let sidecar = Sidecar::start(&SidecarConfig {
-            binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![],
+            binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![], compaction: CompactionProfile::Standard,
         }).await.unwrap();
         let created = call(&sidecar.socket, json!({"type":"create","name":"it",
             "config":{"cwd":root,"script":script}}), Duration::from_secs(60), |_| {}).await.unwrap();
@@ -2090,7 +2138,7 @@ mod tests {
         assert!(call(&socket, json!({"type":"list"}), Duration::from_secs(2), |_| {}).await.is_err());
         // App restart: a new daemon must reopen the same transcript via continueRecent.
         let sidecar = Sidecar::start(&SidecarConfig {
-            binary: std::env::var("PRIME_AGENT_BIN").unwrap().into(), data_dir: root.clone(), uv_dir: None, credentials: vec![],
+            binary: std::env::var("PRIME_AGENT_BIN").unwrap().into(), data_dir: root.clone(), uv_dir: None, credentials: vec![], compaction: CompactionProfile::Standard,
         }).await.unwrap();
         let file = created["sessionFile"].as_str().expect("create returns sessionFile").to_string();
         let (resumed, _) = create_session_with(&sidecar.socket, &root, "it", Some(&script), Some(&file)).await.unwrap();

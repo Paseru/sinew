@@ -1,4 +1,5 @@
 /** Settings sections in their own files, and their helpers. */
+type VerdictFacts = { kept: number; dropped: number; runs: number };
 export const sections = {
   factoryPage: {
     title: "Factory",
@@ -52,13 +53,27 @@ export const sections = {
     note: "Measured in Claake Code only. Value at API price = tokens × public price (or your price); with a subscription it is not real spend. “Billed” = amount reported by OpenRouter.",
   },
   duel: {
-    title: "Duel: classic chat vs RLM chat",
-    intro: "Same model, same real agent tasks (Python repos checked by tests): the classic engine, then the RLM engine. Compares success, time, tokens, tool rounds and cost.",
+    title: "Duel: compare two engine setups",
+    intro: "Same model, same real agent tasks (Python repos checked by tests): the two sides run one after the other. Compares success, time, tokens, tool rounds, cost and compactions.",
     model: "Model",
     tags: "Tasks",
     tagLabels: { bug: "Bugs", feature: "Features", refactor: "Refactor", "multi-file": "Multi-file", tests: "Tests", reading: "Code reading" },
     repetitions: "Repetitions",
-    confirm: "I understand each task runs twice and spends model quota.",
+    compare: "What to compare",
+    modes: { engines: "Classic vs RLM", compaction: "RLM: keep vs drop reasoning after compaction" },
+    compactionHelp: "Both sides are RLM and compact early (at 30,000 tokens, keeping the last 6,000), so short tasks reach a compaction. They differ only by what compaction does with the reasoning of the kept messages. An older engine ignores the drop setting.",
+    keepReasoning: "Keep reasoning",
+    dropReasoning: "Drop reasoning",
+    confirm: (runs: number) => `I understand this starts ${runs} agent runs and spends my account's quota.`,
+    runsNotice: (runs: number, tasks: number, reps: number, sides: number) => `Starts ${runs} agent runs (${tasks} tasks × ${reps} repetitions × ${sides} sides). They use your account's quota (subscription or API) and cannot be refunded.`,
+    mCompactions: "Compactions",
+    verdict: {
+      better: ({ kept, dropped, runs }: VerdictFacts) => `Dropping reasoning did better: ${dropped} of ${runs} runs passed, against ${kept} when kept.`,
+      worse: ({ kept, dropped, runs }: VerdictFacts) => `Dropping reasoning did worse: ${dropped} of ${runs} runs passed, against ${kept} when kept.`,
+      noConclusion: ({ kept, dropped, runs }: VerdictFacts) => `No conclusion: ${dropped} against ${kept} runs passed out of ${runs}. The gap is within normal run-to-run noise; add tasks or repetitions.`,
+      noCompaction: () => "This proves nothing about compaction: at least one side never compacted, so the two sides saw the same context.",
+      incomplete: () => "No conclusion: the runs were stopped, failed, uneven or their compactions were not counted.",
+    },
     launch: "Start the duel",
     stop: "Stop",
     livePhase: (engine: string, model: string) => `${engine} round running on ${model}…`,

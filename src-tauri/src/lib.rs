@@ -663,6 +663,8 @@ pub fn run() {
             bench_runs::start_bench_run,
             bench_runs::stop_bench_run,
             bench_runs::get_bench_runs,
+            bench_runs::compare_bench_runs,
+            bench_runs::count_bench_tasks,
             bench_runs::validate_lesson,
             bench_runs::list_lessons,
             bench_runs::update_lesson,

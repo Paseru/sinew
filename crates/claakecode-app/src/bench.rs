@@ -61,6 +61,10 @@ pub struct TaskOutcome {
     /// `Unknown` means no usage was measured (the counts above are then not zero but missing).
     #[serde(default)]
     pub usage: UsageCoverage,
+    /// Compactions the RLM main session finished during the run (session event
+    /// `compaction_end`). `None`: not measured (classic engine, failed run, old saved report).
+    #[serde(default)]
+    pub compactions: Option<u64>,
     pub duration_ms: u64,
     pub error: Option<String>,
 }
@@ -221,6 +225,7 @@ fn empty_outcome(task: &BenchTask) -> TaskOutcome {
         cache_creation_tokens: 0,
         prompt_tokens: 0,
         usage: UsageCoverage::Unknown,
+        compactions: None,
         duration_ms: 0,
         error: None,
     }
@@ -407,8 +412,9 @@ async fn run_rlm_trial(
     let mut finished = false;
     let mut engine_error = None;
     let mut tools = 0;
+    let mut compactions = 0;
     let execution = {
-        let run = prime::run_prompt(
+        let run = prime::run_prompt_with_compaction(
             socket,
             session_id,
             &task.prompt,
@@ -426,6 +432,7 @@ async fn run_rlm_trial(
                 AgentEvent::TokenUsage { usage, .. } => tally.add(&usage),
                 _ => {}
             },
+            || compactions += 1,
         );
         tokio::pin!(run);
         tokio::select! {
@@ -451,6 +458,7 @@ async fn run_rlm_trial(
         bail!("RLM task tool budget exceeded");
     }
     outcome.tool_rounds = tools as u64;
+    outcome.compactions = Some(compactions);
     *tally = family_usage(socket, session_id, *tally).await;
     record_usage(&mut outcome, tally);
     outcome.passed = matches!(judge(&task.guard, root, None).await, GuardVerdict::Pass);
@@ -513,6 +521,61 @@ pub fn promotion_verdict(
         }
     };
     PromotionVerdict { status, score_without, score_with }
+}
+
+/// What a comparison of two engine settings on the same tasks supports. `first` is the baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArmVerdict {
+    /// The second setting passed at least `MIN_NET_WINS` more runs.
+    Better,
+    /// The second setting passed at least `MIN_NET_WINS` fewer runs.
+    Worse,
+    NoConclusion,
+    /// A side never compacted: the comparison says nothing about compaction.
+    NoCompaction,
+    /// Stopped, failed, uneven or unmeasured runs: nothing can be compared.
+    Incomplete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArmComparison {
+    pub verdict: ArmVerdict,
+    pub first_compactions: Option<u64>,
+    pub second_compactions: Option<u64>,
+}
+
+fn total_compactions(outcomes: &[TaskOutcome]) -> Option<u64> {
+    outcomes.iter().map(|outcome| outcome.compactions).sum()
+}
+
+/// Same noise margin as `promotion_verdict` (`MIN_NET_WINS`), but symmetric: a lesson must prove
+/// it helps, whereas here one flipped run in either direction is just "no conclusion".
+pub fn compare_arms(first: &[TaskOutcome], second: &[TaskOutcome], stopped: bool) -> ArmComparison {
+    let (first_compactions, second_compactions) = (total_compactions(first), total_compactions(second));
+    let same_tasks = first.len() == second.len()
+        && first.iter().zip(second).all(|(a, b)| a.task_id == b.task_id);
+    let complete = !stopped
+        && !first.is_empty()
+        && same_tasks
+        && first.iter().chain(second).all(|outcome| outcome.error.is_none());
+    let verdict = match (complete, first_compactions, second_compactions) {
+        (true, Some(a), Some(b)) if a == 0 || b == 0 => ArmVerdict::NoCompaction,
+        (true, Some(_), Some(_)) => {
+            let passed = |outcomes: &[TaskOutcome]| outcomes.iter().filter(|o| o.passed).count() as i64;
+            let net = passed(second) - passed(first);
+            if net >= MIN_NET_WINS {
+                ArmVerdict::Better
+            } else if net <= -MIN_NET_WINS {
+                ArmVerdict::Worse
+            } else {
+                ArmVerdict::NoConclusion
+            }
+        }
+        _ => ArmVerdict::Incomplete,
+    };
+    ArmComparison { verdict, first_compactions, second_compactions }
 }
 
 /// Up to `max` tasks outside `selected`, spread over the corpus, used to detect regressions.
@@ -747,8 +810,10 @@ mod tests {
                     json!({"type":"agent_start"}),
                     json!({"type":"tool_execution_start","toolCallId":"t","toolName":"bash"}),
                     json!({"type":"tool_execution_end","toolCallId":"t","toolName":"bash","isError":false}),
+                    json!({"type":"compaction_end"}),
                     json!({"type":"agent_end","messages":[{"role":"assistant","content":[],
                         "stopReason":if failed { "error" } else { "stop" },"errorMessage":"scripted failure"}]}),
+                    json!({"type":"auto_compaction_end"}),
                 ].into_iter().enumerate() {
                     let frame = json!({"type":"session_event","activeSessionId":"trial",
                         "meta":{"sequence":sequence+1},"event":event});
@@ -783,6 +848,7 @@ mod tests {
                 let outcome = result.unwrap();
                 assert_eq!(outcome.passed, write_file);
                 assert_eq!(outcome.tool_rounds, 1);
+                assert_eq!(outcome.compactions, Some(2));
             }
             server.await.unwrap();
             std::fs::remove_file(socket).unwrap();
@@ -839,6 +905,62 @@ mod tests {
         server.await.unwrap();
         std::fs::remove_file(socket).unwrap();
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn arm(passes: &[bool], compactions: Option<u64>) -> Vec<TaskOutcome> {
+        passes
+            .iter()
+            .enumerate()
+            .map(|(i, passed)| TaskOutcome {
+                passed: *passed,
+                compactions,
+                ..empty_outcome(&BenchTask {
+                    id: format!("task-{i}"),
+                    prompt: String::new(),
+                    tags: vec![],
+                    guard: Guard::Command { run: "true".into(), timeout_secs: 1 },
+                    max_tool_rounds: 1,
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn compare_arms_needs_compactions_then_a_margin_in_either_direction() {
+        let (t, f) = (true, false);
+        let verdict = |a: &[bool], ca: Option<u64>, b: &[bool], cb: Option<u64>, stopped: bool| {
+            compare_arms(&arm(a, ca), &arm(b, cb), stopped).verdict
+        };
+        let (base, better, worse) = ([t, f, f, t], [t, t, t, t], [f, f, f, f]);
+        assert_eq!(verdict(&base, Some(1), &better, Some(2), false), ArmVerdict::Better);
+        assert_eq!(verdict(&base, Some(1), &worse, Some(2), false), ArmVerdict::Worse);
+        // One flipped run, or a tiny series, is noise.
+        assert_eq!(verdict(&base, Some(1), &[t, t, f, t], Some(1), false), ArmVerdict::NoConclusion);
+        assert_eq!(verdict(&[f], Some(1), &[t], Some(1), false), ArmVerdict::NoConclusion);
+        // A side that never compacted proves nothing, whatever the pass rates say.
+        assert_eq!(verdict(&base, Some(0), &better, Some(3), false), ArmVerdict::NoCompaction);
+        assert_eq!(verdict(&base, Some(3), &better, Some(0), false), ArmVerdict::NoCompaction);
+        // Unmeasured, stopped, failed, empty or uneven series cannot be compared.
+        assert_eq!(verdict(&base, None, &better, Some(1), false), ArmVerdict::Incomplete);
+        assert_eq!(verdict(&base, Some(1), &better, Some(1), true), ArmVerdict::Incomplete);
+        assert_eq!(verdict(&[], Some(1), &[], Some(1), false), ArmVerdict::Incomplete);
+        assert_eq!(verdict(&base, Some(1), &better[..3], Some(1), false), ArmVerdict::Incomplete);
+        let mut failed = arm(&better, Some(1));
+        failed[0].error = Some("boom".into());
+        assert_eq!(compare_arms(&arm(&base, Some(1)), &failed, false).verdict, ArmVerdict::Incomplete);
+        let sums = compare_arms(&arm(&base, Some(1)), &arm(&better, Some(2)), false);
+        assert_eq!((sums.first_compactions, sums.second_compactions), (Some(4), Some(8)));
+    }
+
+    #[test]
+    fn saved_outcomes_without_compactions_still_load() {
+        let old = json!({"taskId": "a", "passed": true, "toolRounds": 2, "inputTokens": 5,
+            "outputTokens": 6, "durationMs": 7, "error": null});
+        let outcome: TaskOutcome = serde_json::from_value(old).unwrap();
+        assert_eq!(outcome.compactions, None);
+        let new: TaskOutcome = serde_json::from_value(json!({"taskId": "a", "passed": true, "toolRounds": 2,
+            "inputTokens": 5, "outputTokens": 6, "compactions": 3, "durationMs": 7, "error": null})).unwrap();
+        assert_eq!(new.compactions, Some(3));
     }
 
     #[test]
