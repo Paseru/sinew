@@ -118,6 +118,13 @@ export const MODELS: ModelEntry[] = [
     defaultThinking: "medium",
   },
   {
+    value: "anthropic:claude-opus-5-6",
+    provider: "anthropic",
+    label: "Opus 5.6",
+    thinking: ["low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "medium",
+  },
+  {
     value: "anthropic:claude-fable-5-2",
     provider: "anthropic",
     label: "Fable 5.2",
@@ -136,6 +143,13 @@ export const MODELS: ModelEntry[] = [
     provider: "anthropic",
     label: "Opus 5",
     thinking: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "medium",
+  },
+  {
+    value: "anthropic:claude-sonnet-5-6",
+    provider: "anthropic",
+    label: "Sonnet 5.6",
+    thinking: ["low", "medium", "high", "xhigh", "max"],
     defaultThinking: "medium",
   },
   {
