@@ -218,6 +218,9 @@ fn show_startup_failure(context: tauri::Context, error: &anyhow::Error) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Ok(data_dir) = AppStore::default_data_dir() {
+        redact::init_diagnostics(&data_dir, env!("CARGO_PKG_VERSION"));
+    }
     let _ = tracing_subscriber::fmt()
         .with_writer(redact::LogTee)
         .with_env_filter(
