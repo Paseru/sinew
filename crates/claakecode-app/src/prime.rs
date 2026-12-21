@@ -2148,4 +2148,38 @@ mod tests {
         sidecar.stop().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    /// Checks the fields read from a live engine: the code and output of a cell, and the row of a
+    /// sub-agent in `list`. The binary needs `prime-agent-runtime` beside it and `uv` in PRIME_UV_DIR.
+    #[tokio::test]
+    #[ignore]
+    async fn real_sidecar_reports_cells_and_sub_agents() {
+        let Ok(binary) = std::env::var("PRIME_AGENT_BIN") else { return };
+        // Short path: the daemon socket lives below it.
+        let dir = std::path::PathBuf::from(format!("/tmp/cc-cells-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        let script = root.join("script.json");
+        let code = "try:\n    helper = await rlm.spawn('say hi', name='helper')\n    print('CELL-OUTPUT', helper.name)\nexcept Exception as error:\n    print('CELL-OUTPUT', error)";
+        std::fs::write(&script, json!({"engine":"faux","repeatLastResponse":true,"responses":[
+            {"content":[{"type":"toolCall","name":"ipython","arguments":{"code":code}}]}, "DONE"]}).to_string()).unwrap();
+        let sidecar = Sidecar::start(&SidecarConfig {
+            binary: binary.into(), data_dir: root.clone(), uv_dir: std::env::var("PRIME_UV_DIR").ok().map(Into::into),
+            credentials: vec![], compaction: CompactionProfile::Standard,
+        }).await.unwrap();
+        let (session, _) = create_session_with(&sidecar.socket, &root, "cells", Some(&script), None).await.unwrap();
+        let mut events = Vec::new();
+        let run = run_prompt(&sidecar.socket, &session, "go", Duration::from_secs(280), |e| events.push(e)).await;
+        let list = call(&sidecar.socket, json!({"type":"list","all":true}), Duration::from_secs(10), |_| {}).await.unwrap();
+        sidecar.stop().await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        run.unwrap();
+        let ready = events.iter().find_map(|e| match e { crate::AgentEvent::ToolReady { args_pretty, .. } => Some(args_pretty.clone()), _ => None });
+        assert!(ready.is_some_and(|args| args.contains("rlm.spawn")), "{events:?}");
+        let output = events.iter().find_map(|e| match e { crate::AgentEvent::ToolFinished { output, .. } => Some(output.clone()), _ => None });
+        assert!(output.as_deref().is_some_and(|text| text.contains("CELL-OUTPUT helper")), "{output:?}");
+        let agents = direct_agents(&list, &session);
+        assert_eq!(agents.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>(), ["helper"], "{list}");
+        assert!(!agents[0].id.is_empty() && !agents[0].model.is_empty(), "{list}");
+    }
 }
