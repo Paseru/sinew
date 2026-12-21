@@ -45,6 +45,8 @@ pub struct ModelStatsReport {
     pub since_ms: Option<i64>,
     pub measured: Vec<crate::model_turns::MeasuredModelStats>,
     pub prices: Vec<crate::model_turns::ModelPrice>,
+    /// Verified turns of the period by grade.
+    pub grades: crate::turn_grade::GradeCounts,
 }
 
 /// Accumulates conversations one by one; call [`ModelStatsAccumulator::finish`] at the end.
@@ -118,6 +120,7 @@ impl ModelStatsAccumulator {
             since_ms,
             measured: vec![],
             prices: vec![],
+            grades: Default::default(),
         }
     }
 }

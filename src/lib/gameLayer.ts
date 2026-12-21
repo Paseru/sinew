@@ -1,21 +1,36 @@
 import { useSyncExternalStore } from "react";
 
+/** Settings > Tools > Game layer: grade badge after a verified turn and grade distribution in the usage page. On by default. */
 const KEY = "claake.gameLayer";
 
-function read(): boolean {
+const listeners = new Set<() => void>();
+
+export function readGameLayer(): boolean {
   try {
-    return window.localStorage.getItem(KEY) !== "off";
+    return localStorage.getItem(KEY) !== "off";
   } catch {
     return true;
   }
 }
 
-const subscribe = (notify: () => void) => {
-  window.addEventListener("storage", notify);
-  return () => window.removeEventListener("storage", notify);
-};
+export function setGameLayer(enabled: boolean) {
+  try {
+    localStorage.setItem(KEY, enabled ? "on" : "off");
+  } catch {
+    // localStorage can be unavailable: the switch then only lasts until the next start.
+  }
+  listeners.forEach((listener) => listener());
+}
 
-/** Whether the light game layer (lesson cards, sub-agent visitors in Claaky's room) is on. */
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
 export function useGameLayer(): boolean {
-  return useSyncExternalStore(subscribe, read, () => true);
+  return useSyncExternalStore(subscribe, readGameLayer, () => true);
 }

@@ -7,6 +7,7 @@ import Editor, { type OnMount } from "@monaco-editor/react";
 import { Icon } from "@iconify/react";
 import { Wrench } from "lucide-react";
 import { api } from "../lib/ipc";
+import { useGameLayer, setGameLayer } from "../lib/gameLayer";
 import { messages, useT } from "../lib/i18n";
 import {
   createDatabaseSource,
@@ -3729,6 +3730,21 @@ function VerifyCommandField({ workspacePath }: { workspacePath: string }) {
   );
 }
 
+/** Grade badge and grade distribution; the verify command and the stored grades do not depend on it. */
+function GameLayerToggle() {
+  const t = useT();
+  const enabled = useGameLayer();
+  return (
+    <section className="settings-pane__tool-group">
+      <label>
+        <input type="checkbox" checked={enabled} onChange={(e) => setGameLayer(e.target.checked)} />{" "}
+        {t.settings.gameLayer.label}
+      </label>
+      <p className="settings-pane__subtitle">{t.settings.gameLayer.help}</p>
+    </section>
+  );
+}
+
 /** Lot A2a: write sandbox of the bash/python tools (macOS). Saved on click. */
 function SandboxToggle() {
   const t = useT();
@@ -3857,6 +3873,7 @@ function ToolsSection({
         <div className="settings-pane__tool-settings-list">
           <SandboxToggle />
           <VerifyCommandField workspacePath={workspacePath} />
+          <GameLayerToggle />
           <section className="settings-pane__tool-group">
             <div className="settings-pane__tool-group-head">
               <h2>{t.settings.tools.planPromptTitle}</h2>

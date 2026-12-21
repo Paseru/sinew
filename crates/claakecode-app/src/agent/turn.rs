@@ -39,6 +39,7 @@ use super::{
 };
 
 use crate::{
+    turn_grade::{fill_cost, TurnGrade},
     run_engine::{
         advance, head_commit, run_path, step_instruction, system_block, Graph, Guard, Recovered, Run,
         RunStatus, Verdict,
@@ -94,6 +95,11 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         "classic", event_scope.is_some(), if event_scope.is_none() { history.len().checked_sub(1) } else { None },
     );
     let measurement_store = database.store();
+    // Grade inputs: lines changed by the turn, and whether the last verify command after an edit passed.
+    let mut files_changed = false;
+    let mut changed_lines = 0u64;
+    let mut verify_passed: Option<bool> = None;
+    let mut subagent_call_ids: Vec<String> = Vec::new();
     send_event(&event_tx, event_scope.as_ref(), AgentEvent::TurnStarted);
     strip_all_visible_tool_result_ids(&mut history);
     normalize_tool_call_inputs(&mut history);
@@ -973,6 +979,11 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                 }
                 for change in &result.file_changes {
                     step_changed_paths.insert(change.relative_path.clone());
+                    files_changed = true;
+                    changed_lines += (change.added_lines + change.removed_lines) as u64;
+                }
+                if crate::is_subagent_tool_name(name) {
+                    subagent_call_ids.push(id.clone());
                 }
                 if id.starts_with(RUN_ARBITRAGE_PREFIX) {
                     if let (Some(handle), Some(active)) = (&run, active_run.as_mut()) {
@@ -1080,12 +1091,16 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         }
 
         // Lot E3: show compile errors right after an edit. One bounded check, never retried.
+        if round_edited && !cancelled {
+            verify_passed = None;
+        }
         if round_edited && !cancelled && active_run.is_none() {
             if let Some((handle, command)) =
                 run.as_ref().and_then(|handle| Some((handle, handle.verify_command.clone()?)))
             {
-                let guard = Guard::Command { run: command.clone(), timeout_secs: 120 };
+                let guard = Guard::Command { run: command.clone(), timeout_secs: crate::turn_grade::VERIFY_TIMEOUT_SECS };
                 let verdict = crate::run_engine::judge(&guard, &handle.workspace_root, None).await;
+                verify_passed = Some(matches!(verdict, crate::run_engine::GuardVerdict::Pass));
                 if let Some(text) = post_edit_check_message(&verdict, &command) {
                     tool_results.push(Part::Text {
                         text,
@@ -1127,10 +1142,21 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         send_event(&event_tx, event_scope.as_ref(), AgentEvent::Interrupted);
     }
     if cancelled { measurement.record.status = "interrupted".into(); }
-    let record = measurement.finish();
+    let mut record = measurement.finish();
     let measured_duration = record.duration_ms;
-    match tokio::task::spawn_blocking(move || measurement_store.record_model_turn(&record)).await {
-        Ok(Ok(())) => {},
+    let graded_lines = (event_scope.is_none() && files_changed).then_some(changed_lines);
+    let verified = graded_lines.is_some() && verify_passed == Some(true);
+    let grade = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<TurnGrade>> {
+        let extra = measurement_store.subagent_cost_parts(record.started_at_ms, &subagent_call_ids)?;
+        let parts = fill_cost(&mut record, graded_lines, extra);
+        record.verified = verified;
+        let id = measurement_store.record_model_turn(&record)?;
+        parts.map_or(Ok(None), |parts| measurement_store.grade_model_turn(id, &mut record, parts))
+    })
+    .await;
+    match grade {
+        Ok(Ok(Some(grade))) => send_event(&event_tx, event_scope.as_ref(), grade.event()),
+        Ok(Ok(None)) => {}
         Ok(Err(err)) => tracing::warn!("model measurement persistence failed: {err}"),
         Err(err) => tracing::warn!("model measurement worker failed: {err}"),
     }

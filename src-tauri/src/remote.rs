@@ -1086,7 +1086,7 @@ impl RemoteRuntime {
                     conversation_id,
                 };
                 let cancelled = if rlm_chat {
-                    rlm::stop_rlm_turn(state, input).await.map(|()| true)
+                    rlm::stop_rlm_turn(app.clone(), state, input).await.map(|()| true)
                 } else {
                     turns::cancel_turn(state, input).await
                 }

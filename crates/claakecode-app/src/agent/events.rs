@@ -100,6 +100,20 @@ pub enum AgentEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         duration_ms: Option<i64>,
     },
+    /// The project's verify command after an RLM turn that changed files.
+    TurnVerification {
+        state: crate::turn_grade::VerifyState,
+        command: String,
+        /// End of the output of a failed command.
+        output: String,
+    },
+    /// Grade of a verified turn; `grade` is empty while the size bucket is calibrating.
+    TurnGrade {
+        grade: Option<String>,
+        ratio: Option<f64>,
+        calibration: Option<u32>,
+        weight: crate::turn_grade::Weight,
+    },
 }
 
 /// One direct sub-agent of an RLM chat, as Prime lists it.
