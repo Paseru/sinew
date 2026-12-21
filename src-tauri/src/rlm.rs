@@ -212,6 +212,8 @@ pub(super) struct RlmRuntime {
     mode_baselines: ModeBaselines,
     /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
     factory_turns: usize,
+    /// When the last message left: its turn is not active yet, but a restart would lose it.
+    last_send: Option<std::time::Instant>,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
     auth_sync: Option<tokio::task::JoinHandle<()>>,
 }
@@ -312,7 +314,7 @@ async fn mode_change_after_turn(baselines: &ModeBaselines, conversation_id: &str
 
 /// An RLM or Factory turn is using the daemon.
 async fn daemon_busy(state: &DesktopState, runtime: &RlmRuntime) -> bool {
-    if runtime.factory_turns > 0 {
+    if runtime.factory_turns > 0 || runtime.last_send.is_some_and(|sent| sent.elapsed() < Duration::from_secs(10)) {
         return true;
     }
     let active = state.active_turns.lock().await;
@@ -789,6 +791,7 @@ pub(super) async fn send_rlm_message(
             }
         };
         let applied = runtime.sessions[&input.conversation_id].selection.as_ref() == Some(&selection);
+        runtime.last_send = Some(std::time::Instant::now());
         (socket, session_id, credentials, applied)
     };
     // Prime queues a prompt at once but makes a model switch wait for a running compaction,
@@ -866,11 +869,20 @@ async fn ensure_observer(
             lessons_sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&conversation_id);
         });
         tokio::pin!(observer);
-        let mut reply = String::new();
+        let mut record = claakecode_app::rlm_turn::TurnRecord::default();
         let mut measurement: Option<claakecode_app::model_turns::TurnMeasurement> = None;
+        // Sub-agents are polled only while a turn runs; `agents` is the list the chat last received.
+        let mut agents: Vec<claakecode_app::RlmAgentInfo> = Vec::new();
+        let mut polling = false;
+        let mut poll = tokio::time::interval(AGENT_POLL_INTERVAL);
+        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            let event = tokio::select! {
+            let mut event = tokio::select! {
                 event = rx.recv() => match event { Some(event) => event, None => break },
+                _ = poll.tick(), if polling => {
+                    publish_agents(&app, &workspace_id, &conversation_id, &socket, &session_id, &mut agents).await;
+                    continue;
+                }
                 result = &mut observer => {
                     if let Err(error) = result {
                         let message = error_to_string(error);
@@ -885,31 +897,38 @@ async fn ensure_observer(
                 }
             };
             let mut mode_notice = None;
+            redact_runtime_token(&state, &mut event);
+            record.push(&event);
             match &event {
                 AgentEvent::TurnStarted => {
+                    if !agents.is_empty() {
+                        agents.clear();
+                        let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::RlmAgents { agents: Vec::new() });
+                    }
+                    polling = true;
+                    poll.reset();
                     state.active_turns.lock().await.insert(conversation_id.clone(), TurnCancel::empty());
                     register_active_turn(&app, &state, &workspace_id, &conversation_id).await;
                     let model = state.store.load_conversation_model_by_id(&conversation_id).ok().flatten()
                         .unwrap_or_else(|| ModelRef::new("unknown", "unknown"));
                     measurement = Some(claakecode_app::model_turns::TurnMeasurement::new(
                         conversation_id.clone(), model.provider, model.name, "rlm", false, None));
-                    reply.clear();
+                    record = claakecode_app::rlm_turn::TurnRecord::default();
                 }
-                AgentEvent::TextChunk { delta } => {
-                    reply.push_str(delta);
+                AgentEvent::TextChunk { .. } => {
                     if let Some(m) = measurement.as_mut() { m.first_token(); }
                 }
                 AgentEvent::TokenUsage { usage, .. } => {
                     if let Some(m) = measurement.as_mut() { m.usage(*usage); }
-                    // Prime manages the RLM context, so the chat context meter is not fed from here.
-                    continue;
                 }
                 AgentEvent::ToolStarted { .. } => if let Some(m) = measurement.as_mut() { m.record.tool_calls += 1; },
                 AgentEvent::ToolFinished { is_error: true, .. } => if let Some(m) = measurement.as_mut() { m.record.tool_errors += 1; },
                 AgentEvent::TurnFinished { .. } | AgentEvent::Interrupted | AgentEvent::Error { .. } => {
-                    if let Some(message) = unsaved_reply(&mut reply) {
-                        let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
+                    if polling {
+                        polling = false;
+                        publish_agents(&app, &workspace_id, &conversation_id, &socket, &session_id, &mut agents).await;
                     }
+                    save_turn(&state, &workspace_id, &conversation_id, &mut record);
                     if let Some(mut m) = measurement.take() {
                         if matches!(&event, AgentEvent::Interrupted) { m.record.status = "interrupted".into(); }
                         if matches!(&event, AgentEvent::Error { .. }) { m.record.status = "error".into(); }
@@ -925,10 +944,8 @@ async fn ensure_observer(
                 let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
             }
         }
-        // The observer ended without a terminal event: keep the text the user already saw.
-        if let Some(message) = unsaved_reply(&mut reply) {
-            let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
-        }
+        // The observer ended without a terminal event: keep what the user already saw.
+        save_turn(&state, &workspace_id, &conversation_id, &mut record);
         if let Some(mut m) = measurement.take() {
             m.record.status = "error".into();
             let _ = state.store.record_model_turn(&m.finish());
@@ -940,9 +957,46 @@ async fn ensure_observer(
     ready_rx.await.map_err(|_| "RLM observer could not attach".to_string())
 }
 
-/// The assistant text received and not saved yet, taken so that it is saved exactly once.
-fn unsaved_reply(reply: &mut String) -> Option<claakecode_core::ChatMessage> {
-    (!reply.is_empty()).then(|| claakecode_core::ChatMessage::assistant_text(std::mem::take(reply)))
+/// Saves what the turn produced and not saved yet; `take_messages` empties the record, so a turn
+/// is saved once however it ends.
+fn save_turn(
+    state: &DesktopState, workspace_id: &str, conversation_id: &str,
+    record: &mut claakecode_app::rlm_turn::TurnRecord,
+) {
+    let messages = record.take_messages();
+    if !messages.is_empty() {
+        let _ = state.store.append_conversation_messages(workspace_id, conversation_id, &messages);
+    }
+}
+
+/// Never show or save the Party bridge token if a cell happens to print it.
+fn redact_runtime_token(state: &DesktopState, event: &mut AgentEvent) {
+    if !matches!(event, AgentEvent::ToolReady { .. } | AgentEvent::ToolFinished { .. }) { return; }
+    let Some(token) = crate::party::loopback_token(state) else { return };
+    let hide = |text: &mut String| *text = text.replace(&token, "[redacted]");
+    match event {
+        AgentEvent::ToolReady { summary, args_pretty, .. } => { hide(summary); hide(args_pretty); }
+        AgentEvent::ToolFinished { output, .. } => hide(output),
+        _ => {}
+    }
+}
+
+/// How often the direct sub-agents of a running turn are listed.
+const AGENT_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Lists the direct sub-agents on a short connection of its own and tells the chat when the list
+/// changed. A failed list changes nothing: the turn goes on.
+async fn publish_agents(
+    app: &AppHandle, workspace_id: &str, conversation_id: &str,
+    socket: &std::path::Path, session_id: &str, last: &mut Vec<claakecode_app::RlmAgentInfo>,
+) {
+    let Ok(list) = prime::call(socket, serde_json::json!({"type":"list","all":true}), Duration::from_secs(3), |_| {}).await
+    else { return };
+    let agents = prime::direct_agents(&list, session_id);
+    if agents != *last {
+        *last = agents.clone();
+        let _ = emit_agent_event(app, workspace_id, conversation_id, &AgentEvent::RlmAgents { agents });
+    }
 }
 
 async fn clear_rlm_active(app: &AppHandle, state: &DesktopState, conversation_id: &str) {
@@ -1151,14 +1205,6 @@ mod learning_tests {
         let many: Vec<String> = (0..13).map(|n| format!("f{n}.rs")).collect();
         let notice = mode_change_notice("Plan", &many).unwrap();
         assert!(notice.contains("f9.rs") && !notice.contains("f10.rs") && notice.contains("and 3 more"));
-    }
-
-    #[test]
-    fn the_reply_is_saved_once_whether_or_not_a_terminal_event_came() {
-        let mut reply = String::from("partial answer");
-        assert!(unsaved_reply(&mut reply).is_some());
-        assert!(unsaved_reply(&mut reply).is_none());
-        assert!(unsaved_reply(&mut String::new()).is_none());
     }
 
     #[test]

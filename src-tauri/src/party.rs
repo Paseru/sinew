@@ -810,6 +810,11 @@ pub(super) async fn rlm_party_bridge_note(
     Some(rlm_party_tool_note(bridge_file, root))
 }
 
+/// The token of the running loopback bridge, if the bridge was started.
+pub(super) fn loopback_token(state: &DesktopState) -> Option<String> {
+    state.party.lock().ok()?.loopback.as_ref().map(|info| info.token.clone())
+}
+
 /// Compact tool note injected into RLM turns so Prime has a live `/party` tool.
 fn rlm_party_tool_note(bridge_file: &Path, workspace_root: &Path) -> String {
     let ws = workspace_root.display();

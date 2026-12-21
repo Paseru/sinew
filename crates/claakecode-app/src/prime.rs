@@ -164,8 +164,9 @@ pub enum PrimeEvent {
     AssistantText { text: String },
     /// Final text of one assistant message, with the tokens Prime measured for that model call.
     AssistantEnd { text: String, provider: String, model: String, usage: Option<claakecode_core::Usage> },
-    ToolStarted { id: String, name: String },
-    ToolFinished { id: String, name: String, is_error: bool },
+    ToolStarted { id: String, name: String, args: Value },
+    /// `output` is the text blocks of the tool result; `restarted` is Prime's `kernelRestarted`.
+    ToolFinished { id: String, name: String, is_error: bool, output: String, restarted: bool },
     /// Terminal for the run; `error` carries a bounded message when the turn failed.
     TurnEnded { error: Option<String> },
     /// Prime compacted the transcript: earlier prompt text may be gone from the model's context.
@@ -201,6 +202,43 @@ pub(crate) fn prime_usage(usage: &Value) -> Option<claakecode_core::Usage> {
     })
 }
 
+/// Text blocks of a Prime tool result, one per line.
+fn tool_result_text(result: &Value) -> String {
+    let blocks = result["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+    blocks.iter().filter(|block| block["type"] == "text").filter_map(|block| block["text"].as_str())
+        .collect::<Vec<_>>().join("\n")
+}
+
+/// Longest text of a Python cell or its output sent to the chat; the middle is dropped.
+const TOOL_TEXT_CAP: usize = 20_000;
+/// Prime compacts an RLM conversation at this context size.
+const RLM_CONTEXT_WINDOW: u32 = 128_000;
+
+/// At most `max` characters of `text`, head and tail kept, never splitting a character.
+fn cap_text(text: &str, max: usize) -> String {
+    let total = text.chars().count();
+    if total <= max { return text.to_string(); }
+    let (head, tail) = (max / 2, max - max / 2);
+    let head_end = text.char_indices().nth(head).map_or(text.len(), |(i, _)| i);
+    let tail_start = text.char_indices().nth(total - tail).map_or(text.len(), |(i, _)| i);
+    format!("{}\n... {} characters hidden ...\n{}", &text[..head_end], total - max, &text[tail_start..])
+}
+
+/// First line of the cell that is neither blank nor a comment, at most 120 characters.
+fn cell_summary(code: &str) -> Option<String> {
+    code.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.chars().take(120).collect())
+}
+
+/// Summary line and arguments of a tool card. A Python cell shows its first meaningful line.
+fn tool_card(name: &str, args: &Value) -> (String, String) {
+    if let Some(code) = args["code"].as_str().filter(|_| name == "ipython") {
+        let summary = cell_summary(code).unwrap_or_else(|| name.to_string());
+        return (summary, json!({ "code": cap_text(code, TOOL_TEXT_CAP) }).to_string());
+    }
+    (name.to_string(), cap_text(&serde_json::to_string_pretty(args).unwrap_or_default(), TOOL_TEXT_CAP))
+}
+
 fn assistant_text(message: &Value) -> Option<String> {
     if message["role"] != "assistant" { return None; }
     let text: String = message["content"].as_array()?.iter()
@@ -234,11 +272,20 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
                 None => PrimeEvent::Other(kind.into()),
             }
         }
-        "tool_execution_start" => PrimeEvent::ToolStarted { id: str_of("toolCallId"), name: str_of("toolName") },
-        "tool_execution_end" => PrimeEvent::ToolFinished {
-            id: str_of("toolCallId"), name: str_of("toolName"),
-            is_error: event["isError"].as_bool().unwrap_or(false),
+        "tool_execution_start" => PrimeEvent::ToolStarted {
+            id: str_of("toolCallId"), name: str_of("toolName"), args: event["args"].clone(),
         },
+        "tool_execution_end" => {
+            // A Python exception comes back as a normal result: only Prime's own status marks it.
+            let details = &event["result"]["details"];
+            let failed = matches!(details["status"].as_str(), Some("error" | "aborted"));
+            PrimeEvent::ToolFinished {
+                id: str_of("toolCallId"), name: str_of("toolName"),
+                is_error: event["isError"].as_bool().unwrap_or(false) || failed,
+                output: tool_result_text(&event["result"]),
+                restarted: details["kernelRestarted"].as_bool().unwrap_or(false),
+            }
+        }
         "agent_end" => {
             // A failed run ends with an assistant message whose stopReason is error/aborted.
             let last = event["messages"].as_array().and_then(|m| m.iter().rev().find(|m| m["role"] == "assistant"));
@@ -254,6 +301,38 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
         replayed: frame["meta"]["replayed"].as_bool().unwrap_or(false),
         event: mapped,
     })
+}
+
+/// Direct sub-agents of `parent` (a live session id) in the daemon's `list` answer with `all: true`.
+/// Status and activity follow Prime's own agent_observe rules: a session is running when its
+/// activity is `working` or it is active; a passivated one has no live id and is completed.
+pub fn direct_agents(list: &Value, parent: &str) -> Vec<crate::RlmAgentInfo> {
+    let rows = list["sessions"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_string();
+    rows.iter().filter(|row| row["parentActiveSessionId"] == parent).map(|row| {
+        let live = row["activeSessionId"].as_str().is_some();
+        let flag = |key: &str| row[key].as_bool().unwrap_or(false);
+        let running = live && (row["activity"] == "working" || flag("isSessionActive"));
+        let model = &row["model"];
+        let model = match (model["provider"].as_str(), model["id"].as_str().or(model["modelId"].as_str())) {
+            (Some(provider), Some(id)) => format!("{provider}/{id}"),
+            (None, Some(id)) => id.to_string(),
+            _ => model.as_str().unwrap_or_default().to_string(),
+        };
+        crate::RlmAgentInfo {
+            id: row["rlmChildId"].as_str().or(row["activeSessionId"].as_str()).unwrap_or_default().to_string(),
+            name: text(row, "sessionName"),
+            model,
+            status: if row["workerState"] == "failed" { "error" } else if running { "running" } else { "completed" },
+            activity: live.then(|| {
+                if flag("isStreaming") && flag("isRunningTools") { Some("tool") }
+                else if flag("isStreaming") { Some("model") }
+                else if flag("isCompacting") { Some("compacting") }
+                else if flag("isSessionActive") { Some("busy") }
+                else { None }
+            }).flatten(),
+        }
+    }).collect()
 }
 
 /// Converts Prime events to the existing `AgentEvent` stream so the current chat UI renders RLM turns.
@@ -342,22 +421,25 @@ impl RlmStream {
             PrimeEvent::AssistantText { text } => self.push_text(text, &mut out),
             PrimeEvent::AssistantEnd { text, provider, model, usage } => {
                 self.push_text(text, &mut out);
-                // Prime owns the RLM context window, so the window fields stay unknown (0).
+                // Prime owns the context window: the real size is unknown, Prime compacts at 128K.
                 if let Some(usage) = usage {
-                    out.push(E::TokenUsage { provider, model, context_window: 0, preferred_window: 0,
+                    out.push(E::TokenUsage { provider, model, context_window: 0, preferred_window: RLM_CONTEXT_WINDOW,
                         max_output_tokens: 0, usage });
                 }
             }
-            PrimeEvent::ToolStarted { id, name } => {
+            PrimeEvent::ToolStarted { id, name, args } => {
                 if self.text_open { self.text_open = false; out.push(E::TextFinished); }
                 self.text.clear();
                 self.open_tools.push(id.clone());
-                out.push(E::ToolStarted { id, name });
+                let (summary, args_pretty) = tool_card(&name, &args);
+                out.push(E::ToolStarted { id: id.clone(), name });
+                out.push(E::ToolReady { id, summary, args_pretty });
             }
-            PrimeEvent::ToolFinished { id, is_error, .. } => {
+            PrimeEvent::ToolFinished { id, is_error, output, restarted, .. } => {
                 self.open_tools.retain(|open| open != &id);
                 out.push(E::ToolFinished {
-                    id, output: String::new(), is_error, file_changes: Vec::new(), images: Vec::new(), meta: None,
+                    id, output: cap_text(&output, TOOL_TEXT_CAP), is_error, file_changes: Vec::new(), images: Vec::new(),
+                    meta: restarted.then(|| json!({ "kernelRestarted": true })),
                 });
             }
             PrimeEvent::TurnEnded { error } => {
@@ -1439,6 +1521,7 @@ mod tests {
         let usage = events.iter().find_map(|e| match e { E::TokenUsage { usage, model, .. } if model == "gpt-6.3-astra" => Some(*usage), _ => None })
             .expect("token usage event");
         assert_eq!((usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.total_tokens), (1200, 30, 8800, 10030));
+        assert!(events.iter().any(|e| matches!(e, E::TokenUsage { context_window: 0, preferred_window: 128_000, .. })));
         // A message without usage still renders its text and reports nothing.
         let bare = json!({"role":"assistant","content":[{"type":"text","text":"OK"}]});
         let mapped = map_session_event(&session_event(json!({"type":"message_end","message":bare}))).unwrap();
@@ -1468,6 +1551,76 @@ mod tests {
         assert!(stream.push(env(4, text("Bonjour"))).is_empty());
         assert!(matches!(stream.push(env(5, PrimeEvent::TurnEnded { error: None })).as_slice(),
             [E::TextFinished, E::TurnFinished { .. }]));
+    }
+    fn tool_frames() -> (PrimeEnvelope, PrimeEnvelope) {
+        let start = json!({"type":"tool_execution_start","toolCallId":"c1","toolName":"ipython",
+            "args":{"code":"# load\n\nprint('é')\nx = 1"}});
+        let end = json!({"type":"tool_execution_end","toolCallId":"c1","toolName":"ipython","isError":false,
+            "result":{"content":[{"type":"text","text":"Traceback...\nValueError: x"},{"type":"image"}],
+                "details":{"status":"error","kernelRestarted":true}}});
+        (map_session_event(&session_event(start)).unwrap(), map_session_event(&session_event(end)).unwrap())
+    }
+    #[test]
+    fn python_cell_events_follow_the_chat_contract() {
+        use crate::AgentEvent as E;
+        let (start, end) = tool_frames();
+        let mut stream = RlmStream::default();
+        let events = stream.push(PrimeEnvelope { replayed: false, sequence: Some(1), ..start });
+        match events.as_slice() {
+            [E::ToolStarted { id, name }, E::ToolReady { summary, args_pretty, .. }] => {
+                assert_eq!((id.as_str(), name.as_str(), summary.as_str()), ("c1", "ipython", "print('é')"));
+                assert_eq!(serde_json::from_str::<Value>(args_pretty).unwrap()["code"], "# load\n\nprint('é')\nx = 1");
+            }
+            other => panic!("unexpected events {other:?}"),
+        }
+        let events = stream.push(PrimeEnvelope { replayed: false, sequence: Some(2), ..end });
+        match events.as_slice() {
+            [E::ToolFinished { output, is_error, meta, images, file_changes, .. }] => {
+                // Prime's status says error even though isError is false.
+                assert!(*is_error && output == "Traceback...\nValueError: x");
+                assert_eq!(meta.as_ref().unwrap()["kernelRestarted"], true);
+                assert!(images.is_empty() && file_changes.is_empty());
+            }
+            other => panic!("unexpected events {other:?}"),
+        }
+    }
+    #[test]
+    fn a_python_exception_with_ok_status_is_not_an_error() {
+        let end = json!({"type":"tool_execution_end","toolCallId":"c","toolName":"ipython","isError":false,
+            "result":{"content":[{"type":"text","text":"ValueError: x"}],"details":{"status":"ok","kernelRestarted":false}}});
+        match map_session_event(&session_event(end)).unwrap().event {
+            PrimeEvent::ToolFinished { is_error, restarted, .. } => assert!(!is_error && !restarted),
+            other => panic!("unexpected event {other:?}"),
+        }
+    }
+    #[test]
+    fn long_text_keeps_head_and_tail_without_splitting_characters() {
+        assert_eq!(cap_text("short", 10), "short");
+        let text: String = "é".repeat(30);
+        let capped = cap_text(&text, 10);
+        assert_eq!(capped, format!("{}\n... 20 characters hidden ...\n{}", "é".repeat(5), "é".repeat(5)));
+        assert_eq!(cell_summary("\n# only\n   \n  y = 2  \n").as_deref(), Some("y = 2"));
+        assert_eq!(cell_summary("# nothing"), None);
+        assert_eq!(cell_summary(&"a".repeat(300)).unwrap().chars().count(), 120);
+    }
+    #[test]
+    fn direct_agents_lists_only_children_of_this_session() {
+        let list = json!({"sessions":[
+            {"activeSessionId":"root","sessionName":"main","isSessionActive":true},
+            {"activeSessionId":"a1","rlmChildId":"worker","sessionName":"worker","parentActiveSessionId":"root",
+             "model":{"provider":"anthropic","id":"claude-x"},"activity":"working","isSessionActive":true,
+             "isStreaming":true,"isRunningTools":true},
+            {"id":"p1","rlmChildId":"old","sessionName":"old","parentActiveSessionId":"root","isSessionActive":false},
+            {"activeSessionId":"a2","sessionName":"grandchild","parentActiveSessionId":"a1","activity":"working"},
+            {"activeSessionId":"a3","sessionName":"broken","parentActiveSessionId":"root","workerState":"failed"}]});
+        let agents = direct_agents(&list, "root");
+        let summary: Vec<_> = agents.iter().map(|a| (a.id.as_str(), a.status, a.activity, a.model.as_str())).collect();
+        assert_eq!(summary, vec![
+            ("worker", "running", Some("tool"), "anthropic/claude-x"),
+            ("old", "completed", None, ""),
+            ("a3", "error", None, ""),
+        ]);
+        assert!(direct_agents(&json!({}), "root").is_empty());
     }
     #[test]
     fn stream_maps_abort_and_error_to_non_success() {
@@ -1563,7 +1716,7 @@ mod tests {
         let mut stream = RlmStream::starting_after(3);
         let mut shown = Vec::new();
         shown.extend(stream.push(env(4, PrimeEvent::AssistantText { text: "Hel".into() })));
-        shown.extend(stream.push(env(5, PrimeEvent::ToolStarted { id: "t".into(), name: "python".into() })));
+        shown.extend(stream.push(env(5, PrimeEvent::ToolStarted { id: "t".into(), name: "python".into(), args: Value::Null })));
         let (events, ended) = stream.resync(&snapshot(false, false, 12, "Hello", "stop"));
         assert!(ended);
         // Text after a tool is a new message: the snapshot's "Hello" is a continuation of "".

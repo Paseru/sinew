@@ -585,6 +585,9 @@ pub(super) async fn compact_conversation(
     state: State<'_, DesktopState>,
     input: CompactConversationInput,
 ) -> std::result::Result<(), String> {
+    if state.store.conversation_harness(&input.conversation_id).map_err(error_to_string)?.as_deref() == Some("rlm") {
+        return Err("RLM chats are compacted by Prime itself: this conversation cannot be compacted from here".into());
+    }
     let workspace_root =
         normalize_workspace_root(&input.workspace_path).map_err(error_to_string)?;
     let workspace_id = workspace_root.display().to_string();

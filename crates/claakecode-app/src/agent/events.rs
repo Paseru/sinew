@@ -92,10 +92,26 @@ pub enum AgentEvent {
         event: Box<AgentEvent>,
     },
     AgentSlept,
+    /// Direct sub-agents of an RLM chat, whole list each time it changes.
+    RlmAgents {
+        agents: Vec<RlmAgentInfo>,
+    },
     TurnFinished {
         #[serde(skip_serializing_if = "Option::is_none")]
         duration_ms: Option<i64>,
     },
+}
+
+/// One direct sub-agent of an RLM chat, as Prime lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RlmAgentInfo {
+    pub id: String,
+    pub name: String,
+    /// `provider/model` as resolved by Prime.
+    pub model: String,
+    /// `running`, `completed` or `error`.
+    pub status: &'static str,
+    pub activity: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
