@@ -29,6 +29,8 @@ export type MockOptions = {
   databaseSources?: SeedDatabaseSource[];
   /** When true, test_database_connection reports a failed connection. */
   databaseTestFails?: boolean;
+  /** Lessons learned at start: validated cards of each rarity, one unmeasured, one candidate. */
+  seedLessons?: boolean;
   /** Party state at start; inactive on "github.com/acme/app" with no invites or friends by default. */
   party?: SeedParty;
 };
@@ -398,6 +400,17 @@ export function installTauriMock(options: MockOptions) {
       inputTokens: 1000, outputTokens: 200, reasoningTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
       exact: true, error: null, breakdown: [],
     }),
+    list_lessons: () => {
+      if (!options.seedLessons) return [];
+      const base = { sourceKind: "agent", evidence: "bench run", tags: [], runId: null, conversationId: null, createdAtMs: now, updatedAtMs: now - 86_400_000 };
+      return [
+        { ...base, id: "l1", title: "Epic: list files before editing", content: "Run ls before touching a path.", status: "validated", scoreWithout: 0.33, scoreWith: 0.83, benchRuns: 6 },
+        { ...base, id: "l2", title: "Rare: read the error twice", content: "Read the full stack trace first.", status: "validated", scoreWithout: 0.5, scoreWith: 0.75, benchRuns: 8 },
+        { ...base, id: "l3", title: "Common: name the test file", content: "Put tests next to the source.", status: "validated", scoreWithout: 0.6, scoreWith: 0.7, benchRuns: 10 },
+        { ...base, id: "l4", title: "Imported without a score", content: "Seed lesson.", status: "validated", scoreWithout: null, scoreWith: null, benchRuns: 0 },
+        { ...base, id: "l5", title: "Candidate: batch the edits", content: "Group edits per file.", status: "candidate", scoreWithout: null, scoreWith: null, benchRuns: 0 },
+      ];
+    },
     get_claaky_enabled: () => claakyOn,
     set_claaky_enabled: ({ enabled }) => { claakyOn = enabled; return null; },
     list_rlm_memories: () => memories.map((m) => ({ ...m })),

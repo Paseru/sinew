@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type BenchHarness, type Lesson } from "../lib/ipc";
 import { messages, useT } from "../lib/i18n";
+import { useGameLayer } from "../lib/gameLayer";
+import { lessonGainPoints, lessonRarity } from "../lib/lessonCards";
 
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)} %`);
 
@@ -16,6 +18,7 @@ const statusLabel = (lesson: Lesson) => {
 };
 export function LessonsSection() {
   const t = useT().sections.lessons;
+  const game = useGameLayer();
   const [lessons, setLessons] = useState<Lesson[] | null>(null);
   const [status, setStatus] = useState("all");
   const [error, setError] = useState<string | null>(null);
@@ -145,9 +148,26 @@ export function LessonsSection() {
         </div>
       )}
       {lessons && shown.length === 0 && <p className="python-runtime__muted">{t.empty}</p>}
-      <ul className="rlm-memory__list">
-        {shown.map((lesson) => (
-          <li key={lesson.id} className="rlm-memory__item">
+      <ul className={game ? "rlm-memory__list lesson-cards" : "rlm-memory__list"}>
+        {shown.map((lesson) => {
+          const rarity = game ? lessonRarity(lesson) : null;
+          const gain = lessonGainPoints(lesson);
+          const faceDown = game && lesson.status === "candidate";
+          return (
+          <li
+            key={lesson.id}
+            className={game ? "rlm-memory__item lesson-card" : "rlm-memory__item"}
+            data-rarity={rarity ?? undefined}
+            data-face-down={faceDown ? "true" : undefined}
+          >
+            {game ? (
+              <div className="rlm-memory__meta lesson-card__head">
+                <span className="rlm-memory__badge lesson-card__badge">
+                  {rarity ? t[rarity] : faceDown ? t.toTest : statusLabel(lesson)}
+                </span>
+                <span className="python-runtime__muted">{new Date(lesson.updatedAtMs).toLocaleDateString()}</span>
+              </div>
+            ) : (
             <div className="rlm-memory__meta">
               <span className="rlm-memory__badge">{statusLabel(lesson)}</span>
               <span className="python-runtime__muted">
@@ -156,6 +176,7 @@ export function LessonsSection() {
                   t.benchResult(percent(lesson.scoreWithout), percent(lesson.scoreWith), lesson.benchRuns)}
               </span>
             </div>
+            )}
             {editing === lesson.id ? (
               <div className="rlm-memory__edit">
                 <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label={t.titleField} />
@@ -177,11 +198,24 @@ export function LessonsSection() {
             ) : (
               <>
                 <strong>{lesson.title}</strong>
-                <p>{lesson.content}</p>
-                <details>
-                  <summary className="python-runtime__muted">{t.evidence}</summary>
-                  <pre style={{ whiteSpace: "pre-wrap" }}>{lesson.evidence}</pre>
-                </details>
+                {game && gain !== null && (
+                  <span className="lesson-card__gain">{t.cardGain(gain, lesson.benchRuns)}</span>
+                )}
+                {game ? (
+                  <details>
+                    <summary className="python-runtime__muted">{t.read}</summary>
+                    <p>{lesson.content}</p>
+                    <pre style={{ whiteSpace: "pre-wrap" }}>{lesson.evidence}</pre>
+                  </details>
+                ) : (
+                  <>
+                    <p>{lesson.content}</p>
+                    <details>
+                      <summary className="python-runtime__muted">{t.evidence}</summary>
+                      <pre style={{ whiteSpace: "pre-wrap" }}>{lesson.evidence}</pre>
+                    </details>
+                  </>
+                )}
                 <div className="rlm-memory__tools">
                   <button
                     type="button"
@@ -209,7 +243,8 @@ export function LessonsSection() {
               </>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

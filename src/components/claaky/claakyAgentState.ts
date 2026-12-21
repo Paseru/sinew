@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ClaakyState } from "./Claaky";
 import type { ChatViewState } from "../chat/stream";
+import type { RlmAgentInfo } from "../../types";
 import { latestTestRun, type TestRun } from "./claakyTestRun";
 
 /**
@@ -27,6 +28,32 @@ export function useClaakyAgentState(): ClaakyState {
     };
   }, []);
   return state;
+}
+
+/** Sub-agents of the active RLM chat, shown as visitors in Claaky's room. */
+let roomAgents: RlmAgentInfo[] = [];
+let roomAgentsKey = "";
+const roomAgentListeners = new Set<(agents: RlmAgentInfo[]) => void>();
+
+export function publishRoomAgents(agents: RlmAgentInfo[] | undefined) {
+  const next = agents ?? [];
+  const key = next.map((a) => `${a.id}|${a.name}|${a.status}`).join("\n");
+  if (key === roomAgentsKey) return;
+  roomAgentsKey = key;
+  roomAgents = next;
+  roomAgentListeners.forEach((listener) => listener(next));
+}
+
+export function useRoomAgents(): RlmAgentInfo[] {
+  const [agents, setAgents] = useState(roomAgents);
+  useEffect(() => {
+    roomAgentListeners.add(setAgents);
+    setAgents(roomAgents);
+    return () => {
+      roomAgentListeners.delete(setAgents);
+    };
+  }, []);
+  return agents;
 }
 
 /** Maps the chat stream to a pose. Order matters: an error outranks everything else. */
@@ -134,5 +161,8 @@ export function useClaakyFromView(view: ChatViewState, active: boolean) {
   useEffect(() => {
     if (active) publishClaakyActivity(activityFromView(view, state));
   }, [active, state, view]);
+  useEffect(() => {
+    if (active) publishRoomAgents(view.rlmAgents);
+  }, [active, view.rlmAgents]);
   return state;
 }

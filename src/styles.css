@@ -10642,6 +10642,19 @@ button.settings-pane__about-link:disabled {
 .rlm-memory__badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border, rgba(127,127,127,.3)); }
 .rlm-memory__badge[data-scope="global"] { border-color: #3fb950; color: #3fb950; }
 .rlm-memory__title { font-size: 13px; }
+.rlm-memory .rlm-memory__list.lesson-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+.lesson-card { --card-tint: var(--line-strong); position: relative; background: var(--bg-2); border-radius: var(--r-card); box-shadow: var(--shadow-soft); }
+.python-runtime__packages .lesson-card { padding: 10px 12px; border: 1px solid var(--card-tint); justify-content: flex-start; }
+.lesson-card[data-rarity="common"] { --card-tint: var(--text-3); }
+.lesson-card[data-rarity="rare"] { --card-tint: var(--tone-grep); }
+.lesson-card[data-rarity="epic"] { --card-tint: var(--signal); }
+.lesson-card[data-rarity] { background-image: linear-gradient(180deg, color-mix(in srgb, var(--card-tint) 12%, transparent), transparent 55%); }
+.python-runtime__packages .lesson-card[data-face-down="true"] { border-style: dashed; box-shadow: none; background-image: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 9px); }
+.lesson-card[data-face-down="true"] > strong { color: var(--text-2); }
+.lesson-card__head { justify-content: space-between; }
+.lesson-card[data-rarity] .lesson-card__badge { border-color: var(--card-tint); color: var(--card-tint); }
+.lesson-card__gain { color: var(--text-1); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.lesson-card .rlm-memory__tools { flex-wrap: wrap; }
 .rlm-memory__content { margin: 0; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; max-height: 9em; overflow: auto; }
 .rlm-memory__edit { display: flex; flex-direction: column; gap: 6px; }
 .rlm-memory__row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -10860,7 +10873,17 @@ button.settings-pane__about-link:disabled {
 
 .claaky-loader { width: 26px; height: 26px; margin: -3px 2px -3px 0; }
 .claaky-empty { gap: 10px; }
-.claaky-room { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 100%; }
+.claaky-room { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 100%; }
+.claaky-room__visitors { position: absolute; left: 0; right: 0; bottom: 3%; display: flex; justify-content: center; align-items: flex-end; gap: 6px; pointer-events: none; }
+.claaky-room__visitor { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 68px; padding: 2px 0 3px; border: 0; border-radius: var(--r-card); background: transparent; color: var(--text-1); font: inherit; cursor: pointer; pointer-events: auto; animation: claaky-visitor-in .3s var(--ease-out) both; }
+.claaky-room__visitor:hover { background: var(--bg-3); }
+.claaky-room__visitor:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.claaky-room__visitor-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); font-size: 10.5px; line-height: 1.5; }
+.claaky-room__visitor[data-pose="error"] .claaky-room__visitor-name { color: var(--danger); }
+.claaky-room__more { align-self: center; padding: 1px 8px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); color: var(--text-2); font-size: var(--fs-xs); pointer-events: auto; }
+@keyframes claaky-visitor-in { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .claaky-room__visitor { animation: none; } }
+.rlm-agents__item[data-flash="true"] { background: var(--accent-soft); border-radius: var(--r-card); }
 .claaky-room__canvas { display: block; max-width: 100%; height: auto !important; aspect-ratio: 1; transition: opacity .4s ease; }
 .claaky-room__label { min-height: 1.4em; font-size: var(--fs-xs); color: var(--text-2, var(--text-1)); letter-spacing: .01em; }
 .claaky-empty__actions { display: flex; gap: 8px; margin-top: 8px; }
