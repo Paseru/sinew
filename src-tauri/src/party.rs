@@ -765,6 +765,11 @@ pub(super) async fn ensure_loopback_bridge(
     Some(info)
 }
 
+/// The token of the running loopback bridge, if the bridge was started.
+pub(super) fn loopback_token(state: &DesktopState) -> Option<String> {
+    state.party.lock().ok()?.loopback.as_ref().map(|info| info.token.clone())
+}
+
 /// Compact tool note injected into RLM turns so Prime has a live `/party` tool.
 pub(super) fn rlm_party_tool_note(
     info: &PartyLoopbackInfo,

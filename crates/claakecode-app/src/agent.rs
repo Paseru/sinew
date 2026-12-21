@@ -19,7 +19,7 @@ mod turn;
 pub use cancel::{EngineCommand, QuestionReply, TurnCancel};
 pub use clean_context::clean_context_descriptor;
 pub use context::{AgentMode, RunHandle, TurnContext, TurnOutput};
-pub use events::{AgentEvent, AgentEventScope, ConversationEvent};
+pub use events::{AgentEvent, AgentEventScope, ConversationEvent, RlmAgentInfo};
 pub use mode::{
     record_goal_turn, system_prompt_for_mode, system_prompt_for_mode_with_plan_prompt,
     GOAL_MAX_IDLE_TURNS,

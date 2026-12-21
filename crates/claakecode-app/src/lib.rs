@@ -52,7 +52,7 @@ pub mod write;
 pub use agent::{
     clean_context_descriptor, record_goal_turn, run_turn, system_prompt_for_mode,
     system_prompt_for_mode_with_plan_prompt, AgentEvent, AgentEventScope, AgentMode,
-    ConversationEvent, EngineCommand, QuestionReply, RunHandle, TurnCancel, TurnContext,
+    ConversationEvent, EngineCommand, QuestionReply, RlmAgentInfo, RunHandle, TurnCancel, TurnContext,
     GOAL_MAX_IDLE_TURNS,
 };
 pub use bash::{active_shell_display_name, shell_system_prompt, BashTool};
