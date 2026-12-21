@@ -11,6 +11,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { FileChange, TodoStatus, ToolResultImage } from "../../types";
 import { canonicalToolName } from "../../lib/tools";
 import { FileChangeBlock } from "./FileChangeBlock";
+import { PythonCellCode } from "./PythonCell";
 import { messages, useT } from "../../lib/i18n";
 
 function extractEditFilePaths(argsPretty?: string): string[] {
@@ -1152,6 +1153,7 @@ export function ToolCard({
   }
 
   const isBash = canonicalName === "bash" || canonicalName === "bash_input";
+  const isPython = canonicalName === "ipython";
   const isGlob = canonicalName === "glob";
   const isGrep = canonicalName === "grep";
   const isEditFile = canonicalName === "edit_file";
@@ -1357,6 +1359,8 @@ export function ToolCard({
           <span className="tool-card__glyph">
             {isBash ? (
               <TerminalGlyph />
+            ) : isPython ? (
+              <Icon icon="solar:code-square-linear" width={13} height={13} />
             ) : isGlob || isGrep ? (
               <AsteriskGlyph />
             ) : isEditFile || isWriteFile ? (
@@ -1468,6 +1472,8 @@ export function ToolCard({
             />
           ) : isBash && command ? (
             <pre className="tool-card__code">{command}</pre>
+          ) : isPython ? (
+            <PythonCellCode argsPretty={argsPretty} onOpenFile={onOpenFile} />
           ) : displayArgsPretty ? (
             <pre className="tool-card__code">{displayArgsPretty}</pre>
           ) : null}
@@ -1479,6 +1485,9 @@ export function ToolCard({
             >
               {displayOutput.length ? displayOutput : "—"}
             </pre>
+          )}
+          {isPython && meta?.kernelRestarted === true && (
+            <div className="tool-card__note">{t.chat.toolCard.pythonRestarted}</div>
           )}
           {hasImages && (
             <div className="tool-card__images">

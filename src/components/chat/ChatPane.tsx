@@ -33,7 +33,9 @@ import {
 import { TodoStrip, type QueuedPromptStripItem } from "./TodoStrip";
 import { fileIcon } from "../../lib/fileIcon";
 import { api, getGoalVerifyCommand, setGoalVerifyCommand, type MeasuredModelStats } from "../../lib/ipc";
-import { takeComposerText } from "./ChatSurface";
+import { takeComposerText, type ChatSurface } from "./ChatSurface";
+import { RlmAgentStrip } from "./RlmAgentStrip";
+import { RlmUsageLine } from "./RlmUsageLine";
 import { useVoiceMode } from "../../lib/useVoiceMode";
 import { AssistantMarkdown, DeafenButton, VoiceBar, VoiceMicButton, VoiceReadContext } from "./VoiceBar";
 import { canonicalToolName, isToolName } from "../../lib/tools";
@@ -219,12 +221,15 @@ type Props = {
   headActions?: ReactNode;
   /** Rendered between the header and the transcript (e.g. the RLM trust banner). */
   belowHead?: ReactNode;
+  /** RLM chats: Prime owns the context (gauge from token_usage, automatic compaction). */
+  surface?: ChatSurface;
 };
 
 function preserveTrailingTurnDuration(
   next: ChatViewState,
   current: ChatViewState,
 ): ChatViewState {
+  next = { ...next, turnUsage: current.turnUsage, rlmAgents: current.rlmAgents };
   const trailing = current.blocks[current.blocks.length - 1];
   if (trailing?.kind !== "turn-duration") return next;
   if (next.blocks[next.blocks.length - 1]?.kind === "turn-duration") return next;
@@ -452,8 +457,10 @@ export function ChatPane({
   headTabs,
   headActions,
   belowHead,
+  surface,
 }: Props) {
   const t = useT();
+  const isRlm = surface === "rlm";
   const conversationViewsRef = useRef<Map<string, ChatViewState>>(new Map());
   const composerDraftsRef = useRef<Map<string, ComposerDraft>>(new Map());
   const [view, setView] = useState<ChatViewState>(() => {
@@ -1757,6 +1764,12 @@ export function ChatPane({
     contextEstimateConversationIdRef.current = conversationId;
     contextEstimateSignatureRef.current = null;
 
+    if (isRlm) {
+      if (!sameConversation) {
+        setContextEstimate({ conversationId, status: "loading", estimate: null });
+      }
+      return;
+    }
     if (view.status === "streaming") {
       if (!sameConversation) {
         setContextEstimate({ conversationId, status: "loading", estimate: null });
@@ -1823,6 +1836,7 @@ export function ChatPane({
     effectiveMode,
     rewriteState?.historyIndex,
     view.status,
+    isRlm,
   ]);
 
   const handleSend = useCallback(async () => {
@@ -2023,6 +2037,7 @@ export function ChatPane({
   ]);
 
   const compactDisabled =
+    isRlm ||
     view.status === "streaming" ||
     activeSubAgentId !== null ||
     history.length === 0 ||
@@ -2088,6 +2103,7 @@ export function ChatPane({
   }, [compactDisabled, compactInstructionOpen]);
 
   useEffect(() => {
+    if (isRlm) return;
     if (contextEstimate.conversationId !== conversationId) return;
     if (contextEstimate.status !== "ready") return;
     if (contextEstimateSignatureRef.current !== autoCompactHistorySignature(history)) return;
@@ -2130,6 +2146,7 @@ export function ChatPane({
     contextEstimate,
     conversationId,
     history,
+    isRlm,
     isStreaming,
     model,
     modelEntry,
@@ -2150,12 +2167,15 @@ export function ChatPane({
     if (rewriteState !== null) return;
     if (text.trim() || composerAttachments.length > 0) return;
     if (!hasContentAfterLatestCompaction(history)) return;
-    if (contextEstimate.conversationId !== conversationId) return;
-    if (contextEstimate.status !== "ready") return;
-    if (contextEstimateSignatureRef.current !== autoCompactHistorySignature(history)) return;
+    if (!isRlm) {
+      if (contextEstimate.conversationId !== conversationId) return;
+      if (contextEstimate.status !== "ready") return;
+      if (contextEstimateSignatureRef.current !== autoCompactHistorySignature(history)) return;
+    }
 
-    const estimate = contextEstimate.estimate;
+    const estimate = isRlm ? null : contextEstimate.estimate;
     if (
+      estimate &&
       estimate.exact &&
       autoCompactWindow(estimate) > 0 &&
       estimate.usedTokens >= autoCompactWindow(estimate) &&
@@ -2212,6 +2232,7 @@ export function ChatPane({
     fastServiceTierEnabled,
     goalWorkflow,
     history,
+    isRlm,
     isStreaming,
     modeSelections,
     onSend,
@@ -3414,6 +3435,7 @@ export function ChatPane({
         <span className="chat-head__dot" data-status={displayView.status} />
       </div>
       {belowHead}
+      {isRlm && <RlmUsageLine usage={view.turnUsage} />}
       <div
         className="chat-body"
         ref={bodyRef}
@@ -3531,6 +3553,7 @@ export function ChatPane({
           )}
         </div>
       </div>
+      {isRlm && !viewingSubAgent && <RlmAgentStrip agents={view.rlmAgents} />}
       <TodoStrip
         blocks={displayView.blocks}
         teamBlocks={teamTaskBlocks}
@@ -4133,20 +4156,22 @@ export function ChatPane({
             <div className="composer__actions-right">
               <VoiceMicButton voice={voice} />
               {voice.active && <DeafenButton deafened={voice.deafened} onToggle={voice.toggleDeafen} />}
-              <button
-                type="button"
-                className="composer__iconbtn composer__compact"
-                onClick={handleCompact}
-                disabled={compactDisabled}
-                aria-label={t.chat.composer.compactContext}
-                aria-expanded={compactInstructionOpen}
-              >
-                <Icon icon="solar:archive-linear" width={16} height={16} />
-                <span className="composer__iconbtn-tip" role="tooltip" aria-hidden="true">
-                  {t.chat.composer.compaction}
-                </span>
-              </button>
-              <ContextMeter state={visibleContextEstimate} />
+              {!isRlm && (
+                <button
+                  type="button"
+                  className="composer__iconbtn composer__compact"
+                  onClick={handleCompact}
+                  disabled={compactDisabled}
+                  aria-label={t.chat.composer.compactContext}
+                  aria-expanded={compactInstructionOpen}
+                >
+                  <Icon icon="solar:archive-linear" width={16} height={16} />
+                  <span className="composer__iconbtn-tip" role="tooltip" aria-hidden="true">
+                    {t.chat.composer.compaction}
+                  </span>
+                </button>
+              )}
+              <ContextMeter state={visibleContextEstimate} rlm={isRlm} />
               {view.status === "streaming" ? (
                 <button
                   className="composer__send"
@@ -4280,12 +4305,18 @@ function SubAgentRuntimeCard({
   );
 }
 
-function ContextMeter({ state }: { state: ContextEstimateState }) {
+function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm?: boolean }) {
   const t = useT();
   const estimate = state.estimate;
   const hasEstimate = estimate !== null;
+  // RLM: Prime compacts at the preferred window and does not report the model's full window.
+  const windowSize = estimate
+    ? rlm
+      ? estimate.preferredWindow
+      : estimate.contextWindow
+    : 0;
   const ratio = estimate
-    ? Math.min(1, estimate.usedTokens / Math.max(estimate.contextWindow, 1))
+    ? Math.min(1, estimate.usedTokens / Math.max(windowSize, 1))
     : 0;
   const percent = Math.round(ratio * 100);
   const status =
@@ -4322,12 +4353,17 @@ function ContextMeter({ state }: { state: ContextEstimateState }) {
             <span className="context-meter__token-total">
               {estimate.exact ? "" : "~"}
               {formatFullTokenCount(estimate.usedTokens)} /{" "}
-              {formatFullTokenCount(estimate.contextWindow)}
+              {formatFullTokenCount(windowSize)}
             </span>
           </div>
           <div className="context-meter__summary">
             <span>{t.chat.context.full(percent)}</span>
           </div>
+          {rlm && (
+            <div className="context-meter__summary">
+              <span>{t.chat.context.rlmAuto(formatCompactTokenCount(windowSize))}</span>
+            </div>
+          )}
           {breakdown.length > 0 && (
             <>
               <div className="context-meter__segments" aria-hidden="true">
@@ -4340,7 +4376,7 @@ function ContextMeter({ state }: { state: ContextEstimateState }) {
                         "--segment-color": contextBreakdownColor(item.key),
                         "--segment-width": `${Math.max(
                           1,
-                          (item.tokens / Math.max(estimate.contextWindow, 1)) *
+                          (item.tokens / Math.max(windowSize, 1)) *
                             100,
                         )}%`,
                       } as CSSProperties

@@ -5,12 +5,14 @@ import type {
   ModelRef,
   Part,
   PlanArtifact,
+  RlmAgentInfo,
   ToolCallPart,
   ToolResultImage,
   ToolResultPart,
 } from "../../types";
 import { canonicalToolName, isToolName } from "../../lib/tools";
 import { messages } from "../../lib/i18n";
+import { addTurnUsage, type TurnUsage } from "../../lib/turnUsage";
 
 const MIN_VISIBLE_TURN_DURATION_MS = 90_000;
 const CLEANED_TOOL_OUTPUT =
@@ -128,6 +130,10 @@ export type ChatViewState = {
   turnStartedAtMs: number | null;
   /** Set while the provider is rate limited: when the next attempt starts. */
   rateLimitedUntilMs?: number | null;
+  /** Token counters of the current (or last) turn, summed over its model calls. */
+  turnUsage?: TurnUsage;
+  /** Direct sub-agents of an RLM chat, as last reported by Prime. */
+  rlmAgents?: RlmAgentInfo[];
 };
 
 export function initialStateFromHistory(history: ChatMessage[]): ChatViewState {
@@ -634,6 +640,10 @@ function summaryFromInput(
     }
     if (session !== null) return s.pollShell(session);
   }
+  if (canonicalName === "ipython" && input && typeof input === "object") {
+    const code = (input as Record<string, unknown>).code;
+    if (typeof code === "string") return firstCodeLine(code) ?? s.pendingPython;
+  }
   if (canonicalName === "read" && input && typeof input === "object") {
     const record = input as Record<string, unknown>;
     if (typeof record.path === "string") return s.read(record.path);
@@ -834,11 +844,22 @@ function genericMcpLabel(value: string): string {
   return words.join(" ") || messages().chat.toolSummary.tool;
 }
 
+/** First non-empty, non-comment line of a Python cell, cut to 120 characters. */
+export function firstCodeLine(code: string): string | undefined {
+  const line = code
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith("#"));
+  if (!line) return undefined;
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
+
 function pendingSummary(name: string): string | undefined {
   const s = messages().chat.toolSummary;
   const canonicalName = canonicalToolName(name);
   if (canonicalName === "bash") return s.pendingBash;
   if (canonicalName === "bash_input") return s.pendingBashInput;
+  if (canonicalName === "ipython") return s.pendingPython;
   if (canonicalName === "edit_file") return s.pendingEdit;
   if (canonicalName === "write_file") return s.pendingWrite;
   if (canonicalName === "clean_context") return s.pendingClean;
@@ -1554,7 +1575,10 @@ export function applyEvent(
       return withStreamPhase(state, "waiting", { blocks: next });
     }
     case "token_usage":
-      return state;
+      return { ...state, turnUsage: addTurnUsage(state.turnUsage, event) };
+
+    case "rlm_agents":
+      return { ...state, rlmAgents: event.agents };
 
     case "rate_limited":
       return withStreamPhase(state, "waiting", {
@@ -1646,6 +1670,7 @@ export function beginTurn(state: ChatViewState): ChatViewState {
     status: "streaming",
     lastError: null,
     turnStartedAtMs: state.turnStartedAtMs ?? Date.now(),
+    turnUsage: undefined,
   });
 }
 
