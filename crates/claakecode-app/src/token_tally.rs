@@ -71,6 +71,19 @@ impl UsageTally {
         self.unmeasured += other.unmeasured;
     }
 
+    /// Usage added since `earlier`, an older reading of the same sessions.
+    pub fn since(&self, earlier: &UsageTally) -> Self {
+        Self {
+            input: self.input.saturating_sub(earlier.input),
+            output: self.output.saturating_sub(earlier.output),
+            cache_read: self.cache_read.saturating_sub(earlier.cache_read),
+            cache_write: self.cache_write.saturating_sub(earlier.cache_write),
+            prompt: self.prompt.saturating_sub(earlier.prompt),
+            measured: self.measured.saturating_sub(earlier.measured),
+            unmeasured: self.unmeasured,
+        }
+    }
+
     pub fn coverage(&self) -> UsageCoverage {
         match (self.measured, self.unmeasured) {
             (0, _) => UsageCoverage::Unknown,
@@ -134,6 +147,13 @@ pub async fn family_usage(socket: &Path, root: &str, streamed: UsageTally) -> Us
         Some(read) if read.unmeasured == 0 && (read.output, read.prompt) == (streamed.output, streamed.prompt) => {}
         _ => total.unmeasured += 1,
     }
+    total.merge(&descendants_usage(socket, root).await);
+    total
+}
+
+/// Usage of every descendant of `root` since each one started, without `root` itself.
+pub async fn descendants_usage(socket: &Path, root: &str) -> UsageTally {
+    let mut total = UsageTally::default();
     let mut seen = HashSet::from([root.to_string()]);
     let mut queue = vec![root.to_string()];
     while let Some(session) = queue.pop() {

@@ -880,6 +880,7 @@ async fn ensure_observer(
         let mut measurement: Option<claakecode_app::model_turns::TurnMeasurement> = None;
         // The worktree as the running turn found it, taken in the background for the verify command.
         let mut baseline: Option<tokio::task::JoinHandle<Option<rlm_verify::TurnBaseline>>> = None;
+        let sub_agents = rlm_verify::SubAgentCost::new(&socket, &session_id);
         // Sub-agents are polled only while a turn runs; `agents` is the list the chat last received.
         let mut agents: Vec<claakecode_app::RlmAgentInfo> = Vec::new();
         let mut polling = false;
@@ -919,7 +920,7 @@ async fn ensure_observer(
                     rlm_verify::cancel(&app, &verifications, &workspace_id, &conversation_id);
                     if let Some(previous) = baseline.take() { previous.abort(); }
                     baseline = Some(tokio::spawn(rlm_verify::baseline_for_turn(
-                        state.clone(), workspace_id.clone(), conversation_id.clone())));
+                        state.clone(), workspace_id.clone(), conversation_id.clone(), sub_agents.clone())));
                     state.active_turns.lock().await.insert(conversation_id.clone(), TurnCancel::empty());
                     register_active_turn(&app, &state, &workspace_id, &conversation_id).await;
                     let model = state.store.load_conversation_model_by_id(&conversation_id).ok().flatten()
@@ -950,9 +951,13 @@ async fn ensure_observer(
                         let turn = m.finish();
                         match (state.store.record_model_turn(&turn), turn_baseline) {
                             (Ok(id), Some(task)) if ended_normally => {
-                                rlm_verify::start(&app, &state, &verifications, &workspace_id, &conversation_id, task, id, turn);
+                                rlm_verify::start(&app, &state, &verifications, &workspace_id, &conversation_id, task, id, turn,
+                                    agents.iter().all(|agent| agent.status != "running").then(|| sub_agents.clone()));
                             }
-                            (_, Some(task)) => task.abort(),
+                            (_, Some(task)) => {
+                                task.abort();
+                                tokio::spawn(sub_agents.clone().skip_past());
+                            }
                             _ => {}
                         }
                     }

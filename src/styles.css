@@ -10630,10 +10630,10 @@ button.settings-pane__about-link:disabled {
 .python-runtime__dot[data-on="true"] { background: #3fb950; }
 .python-runtime__muted { color: var(--fg-2, #888); font-size: 12px; margin: 0; }
 .python-runtime__error { color: #f85149; font-size: 12px; margin: 0; }
-.python-runtime__packages-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.python-runtime__packages-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .python-runtime__packages h2 { font-size: 13px; margin: 0; }
 .python-runtime__packages ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; }
-.rlm-memory__tools { display: flex; gap: 8px; align-items: center; }
+.rlm-memory__tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rlm-memory__tools select, .rlm-memory__edit input, .rlm-memory__edit textarea { background: var(--bg-2, rgba(127,127,127,.1)); color: inherit; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; }
 .rlm-memory .rlm-memory__list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .rlm-memory__item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border, rgba(127,127,127,.2)); border-radius: 10px; }
