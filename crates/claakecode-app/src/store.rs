@@ -720,6 +720,8 @@ impl StoredProdSecrets {
 }
 
 const DB_FILE: &str = "desktop-state.sqlite3";
+const SCHEMA_VERSION: i64 = 14;
+const KEPT_BACKUPS: usize = 2;
 
 #[derive(Debug, Clone)]
 pub struct AppStore {
@@ -738,6 +740,23 @@ impl AppStore {
         };
         store.migrate()?;
         Ok(store)
+    }
+
+    /// Directory that holds the database, its backups and the logs.
+    pub fn default_data_dir() -> Result<PathBuf> {
+        let dirs = ProjectDirs::from("dev", "williampeynichou", "claakecode")
+            .context("unable to resolve local data directory")?;
+        Ok(dirs.data_local_dir().to_path_buf())
+    }
+
+    /// Path of the database file `open_default` uses.
+    pub fn default_db_path() -> Result<PathBuf> {
+        Ok(Self::default_data_dir()?.join(DB_FILE))
+    }
+
+    /// Most recent pre-migration backup of the database at `db`, if any.
+    pub fn latest_backup(db: &Path) -> Option<PathBuf> {
+        list_backups(db).into_iter().next().map(|(_, path)| path)
     }
 
     /// Build an in-memory store backed by a unique temporary SQLite file.
@@ -2227,9 +2246,10 @@ impl AppStore {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap_or(0);
 
-        if version >= 14 {
+        if version >= SCHEMA_VERSION {
             return Ok(());
         }
+        backup_before_migration(&conn, &self.path, version)?;
 
         if version < 2 {
             conn.execute_batch(
@@ -2296,7 +2316,7 @@ impl AppStore {
             record_json text not null
         ); create index if not exists idx_model_turns_time on model_turns(started_at_ms);")?;
         conn.execute_batch("CREATE TABLE IF NOT EXISTS factory_runs(id TEXT PRIMARY KEY, workspace TEXT NOT NULL, payload TEXT NOT NULL);")?;
-        conn.pragma_update(None, "user_version", 14)
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)
             .context("unable to set sqlite schema version")?;
         Ok(())
     }
@@ -2307,6 +2327,94 @@ impl AppStore {
             .context("unable to enable foreign keys")?;
         Ok(conn)
     }
+}
+
+/// `<db file name>.v<old version>.bak`; it starts with the database file name, so `sensitive.rs`
+/// hides it from the agent like the database itself.
+fn backup_path(db: &Path, version: i64) -> PathBuf {
+    let name = db.file_name().and_then(|n| n.to_str()).unwrap_or(DB_FILE);
+    db.with_file_name(format!("{name}.v{version}.bak"))
+}
+
+/// Backups next to `db`, newest first (highest old schema version first).
+fn list_backups(db: &Path) -> Vec<(i64, PathBuf)> {
+    let (Some(dir), Some(name)) = (db.parent(), db.file_name().and_then(|n| n.to_str())) else {
+        return Vec::new();
+    };
+    let prefix = format!("{name}.v");
+    let mut backups: Vec<(i64, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.file_name().into_string().ok()?;
+            let version = file.strip_prefix(&prefix)?.strip_suffix(".bak")?.parse().ok()?;
+            Some((version, entry.path()))
+        })
+        .collect();
+    backups.sort_by(|a, b| b.0.cmp(&a.0));
+    backups
+}
+
+/// Writes a consistent private copy of a database that is about to be migrated, then keeps only
+/// the newest backups. A failure is an error: the migration must not start without its backup.
+/// A backup of the same version is kept as is: it predates any half-finished earlier attempt.
+fn backup_before_migration(conn: &Connection, db: &Path, version: i64) -> Result<()> {
+    let has_data: bool = conn
+        .query_row("select exists(select 1 from sqlite_master)", [], |row| row.get(0))
+        .context("unable to inspect the database before migration")?;
+    if !has_data {
+        return Ok(());
+    }
+    let target = backup_path(db, version);
+    if !target.is_file() {
+        write_backup(conn, &target).with_context(|| {
+            format!("unable to back up the database to {} before migration; nothing was changed", target.display())
+        })?;
+    }
+    for (_, stale) in list_backups(db).into_iter().skip(KEPT_BACKUPS) {
+        let _ = std::fs::remove_file(stale);
+    }
+    Ok(())
+}
+
+fn write_backup(conn: &Connection, target: &Path) -> Result<()> {
+    let mut partial = target.as_os_str().to_owned();
+    partial.push(".tmp");
+    let partial = PathBuf::from(partial);
+    let _ = std::fs::remove_file(&partial);
+    // VACUUM INTO accepts an empty file; creating it first makes it private from the start.
+    create_private_file(&partial)?;
+    let copied = conn
+        .execute("vacuum into ?1", [partial.to_string_lossy().as_ref()])
+        .context("sqlite refused to copy the database")
+        .and_then(|_| std::fs::rename(&partial, target).context("unable to finalize the backup"));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    copied
+}
+
+#[cfg(unix)]
+fn create_private_file(path: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .context("unable to create the backup file")?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn create_private_file(path: &Path) -> Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .context("unable to create the backup file")?;
+    Ok(())
 }
 
 fn ensure_conversations_todo_column(conn: &Connection) -> Result<()> {
@@ -2808,8 +2916,83 @@ mod tests {
             assert_eq!(store.conversation_harness(&rlm.id)?.as_deref(), Some(HARNESS_CLASSIC));
             Ok(())
         })();
+        let _ = fs::remove_file(backup_path(&path, 9));
         let _ = fs::remove_file(path);
         result
+    }
+
+    fn backup_test_dir() -> Result<PathBuf> {
+        let dir = std::env::temp_dir().join(format!("claakecode-backup-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    fn old_database(dir: &Path, version: i64) -> Result<AppStore> {
+        let store = AppStore { path: dir.join(DB_FILE) };
+        store.migrate()?;
+        let conn = Connection::open(&store.path)?;
+        conn.execute_batch(&format!(
+            "create table marker(value text); insert into marker values ('kept'); pragma user_version = {version};"
+        ))?;
+        Ok(store)
+    }
+
+    #[test]
+    fn migration_writes_a_private_readable_backup_only_when_needed() -> Result<()> {
+        let dir = backup_test_dir()?;
+        let fresh = AppStore { path: dir.join("fresh.sqlite3") };
+        fresh.migrate()?;
+        assert!(list_backups(&fresh.path).is_empty(), "a new database has nothing to back up");
+        fresh.migrate()?;
+        assert!(list_backups(&fresh.path).is_empty(), "a current database is not copied");
+
+        let store = old_database(&dir, 13)?;
+        store.migrate()?;
+        let backup = AppStore::latest_backup(&store.path).expect("backup written");
+        assert_eq!(backup.file_name().and_then(|n| n.to_str()), Some("desktop-state.sqlite3.v13.bak"));
+        let copy = Connection::open(&backup)?;
+        let value: String = copy.query_row("select value from marker", [], |row| row.get(0))?;
+        let version: i64 = copy.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        assert_eq!((value.as_str(), version), ("kept", 13));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&backup)?.permissions().mode() & 0o777, 0o600);
+        }
+        fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn migration_keeps_only_the_two_newest_backups() -> Result<()> {
+        let dir = backup_test_dir()?;
+        let store = AppStore { path: dir.join(DB_FILE) };
+        for version in [3, 5, 4] {
+            fs::write(backup_path(&store.path, version), "old")?;
+        }
+        let store = old_database(&dir, 13)?;
+        store.migrate()?;
+        let kept: Vec<i64> = list_backups(&store.path).into_iter().map(|(version, _)| version).collect();
+        assert_eq!(kept, vec![13, 5]);
+        fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn failed_backup_stops_the_migration_and_keeps_the_data() -> Result<()> {
+        let dir = backup_test_dir()?;
+        let store = old_database(&dir, 13)?;
+        let mut partial = backup_path(&store.path, 13).into_os_string();
+        partial.push(".tmp");
+        fs::create_dir(&partial)?;
+        let error = store.migrate().expect_err("migration must not run without a backup");
+        assert!(format!("{error:#}").contains("back up"), "{error:#}");
+        let conn = Connection::open(&store.path)?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let value: String = conn.query_row("select value from marker", [], |row| row.get(0))?;
+        assert_eq!((version, value.as_str()), (13, "kept"));
+        fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     #[test]
