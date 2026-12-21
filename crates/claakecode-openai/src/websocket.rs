@@ -3,7 +3,7 @@ use std::sync::Arc;
 use claakecode_core::{AppError, ProviderStream, Result};
 use futures::{stream, SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::{
     net::TcpStream,
     sync::{mpsc, oneshot, Mutex},
@@ -24,6 +24,7 @@ use crate::{
     auth::BearerToken,
     client::{OpenAiConfig, OAUTH_ORIGINATOR, USER_AGENT},
     responses_stream::{event_provider_stream, is_terminal_response_event, STREAM_IDLE_TIMEOUT},
+    turn_state::{TurnState, TURN_STATE_HEADER},
 };
 
 const RESPONSE_STREAM_CHANNEL_CAPACITY: usize = 1600;
@@ -145,7 +146,11 @@ pub(crate) struct ResponsesWebsocketConnection {
 }
 
 impl ResponsesWebsocketConnection {
-    async fn connect(config: &OpenAiConfig, bearer: &BearerToken) -> Result<Self> {
+    async fn connect(
+        config: &OpenAiConfig,
+        bearer: &BearerToken,
+        turn_state: &TurnState,
+    ) -> Result<Self> {
         let ws_url = responses_websocket_url(if bearer.is_oauth {
             &config.codex_base_url
         } else {
@@ -175,12 +180,18 @@ impl ResponsesWebsocketConnection {
             }
         }
 
+        if let Some(token) = turn_state.get() {
+            headers.insert(TURN_STATE_HEADER, header_value(&token, TURN_STATE_HEADER)?);
+        }
+
         tracing::debug!(url = %ws_url, "connecting OpenAI responses websocket");
         let (websocket, response) =
             connect_async_tls_with_config(request, Some(WebSocketConfig::default()), false, None)
                 .await
                 .map_err(|err| map_ws_connect_error(err, &ws_url))?;
         tracing::debug!(status = %response.status(), "OpenAI responses websocket connected");
+        let token = response.headers().get(TURN_STATE_HEADER);
+        turn_state.record(token.and_then(|value| value.to_str().ok()));
 
         Ok(Self {
             stream: Arc::new(Mutex::new(Some(WsStream::new(websocket)))),
@@ -191,13 +202,15 @@ impl ResponsesWebsocketConnection {
         &self,
         request_body: Value,
         default_model: String,
+        turn_state: TurnState,
         on_stream_error: Option<WebsocketErrorCallback>,
     ) -> ProviderStream {
         let (tx_event, rx_event) = mpsc::channel::<Result<Value>>(RESPONSE_STREAM_CHANNEL_CAPACITY);
         let stream = Arc::clone(&self.stream);
         tokio::spawn(async move {
             let result =
-                run_websocket_response_stream(stream, tx_event.clone(), request_body).await;
+                run_websocket_response_stream(stream, tx_event.clone(), request_body, turn_state)
+                    .await;
             if let Err(err) = result {
                 if let Some(on_stream_error) = on_stream_error.as_ref() {
                     on_stream_error();
@@ -217,10 +230,11 @@ pub(crate) async fn stream_websocket_request(
     bearer: &BearerToken,
     request_body: Value,
     default_model: String,
+    turn_state: TurnState,
     on_stream_error: Option<WebsocketErrorCallback>,
 ) -> Result<ProviderStream> {
-    let connection = ResponsesWebsocketConnection::connect(config, bearer).await?;
-    Ok(connection.stream_request(request_body, default_model, on_stream_error))
+    let connection = ResponsesWebsocketConnection::connect(config, bearer, &turn_state).await?;
+    Ok(connection.stream_request(request_body, default_model, turn_state, on_stream_error))
 }
 
 pub(crate) fn responses_websocket_url(base_url: &str) -> Result<Url> {
@@ -254,6 +268,7 @@ async fn run_websocket_response_stream(
     stream: Arc<Mutex<Option<WsStream>>>,
     tx_event: mpsc::Sender<Result<Value>>,
     request_body: Value,
+    turn_state: TurnState,
 ) -> Result<()> {
     let mut envelope = request_body;
     let object = envelope.as_object_mut().ok_or_else(|| {
@@ -263,13 +278,21 @@ async fn run_websocket_response_stream(
         "type".to_string(),
         Value::String("response.create".to_string()),
     );
+    if let Some(token) = turn_state.get() {
+        object.insert(
+            "client_metadata".to_string(),
+            json!({ TURN_STATE_HEADER: token }),
+        );
+    }
     let payload = serde_json::to_string(&envelope).map_err(|err| {
         AppError::Decode(format!("failed to encode OpenAI websocket request: {err}"))
     })?;
 
     let mut guard = stream.lock().await;
     let result = match guard.as_mut() {
-        Some(ws_stream) => run_websocket_response_stream_locked(ws_stream, tx_event, payload).await,
+        Some(ws_stream) => {
+            run_websocket_response_stream_locked(ws_stream, tx_event, payload, &turn_state).await
+        }
         None => Err(AppError::RetryableStream {
             message: "OpenAI websocket connection is closed".to_string(),
             delay_ms: None,
@@ -285,6 +308,7 @@ async fn run_websocket_response_stream_locked(
     ws_stream: &mut WsStream,
     tx_event: mpsc::Sender<Result<Value>>,
     payload: String,
+    turn_state: &TurnState,
 ) -> Result<()> {
     tokio::time::timeout(
         STREAM_IDLE_TIMEOUT,
@@ -326,6 +350,7 @@ async fn run_websocket_response_stream_locked(
         match message {
             Message::Text(text) => {
                 let event = parse_text_event(text.as_ref())?;
+                turn_state.record_event(&event);
                 let terminal = is_terminal_response_event(&event);
                 if tx_event.send(Ok(event)).await.is_err() {
                     return Err(AppError::Stream(
@@ -525,7 +550,10 @@ mod tests {
         for body in ["", "  \n\t"] {
             let error = map_http_status(StatusCode::BAD_REQUEST, body.into());
             assert!(matches!(error, AppError::InvalidRequest(_)));
-            assert_eq!(error.to_string(), "invalid request: OpenAI WebSocket HTTP 400 Bad Request: empty error response");
+            assert_eq!(
+                error.to_string(),
+                "invalid request: OpenAI WebSocket HTTP 400 Bad Request: empty error response"
+            );
         }
     }
 
@@ -540,7 +568,10 @@ mod tests {
             let error = map_http_status(status, "unsupported parameter".into());
             let text = error.to_string();
             assert!(text.starts_with(expected), "{text}");
-            assert!(text.contains(&format!("OpenAI WebSocket HTTP {status}")), "{text}");
+            assert!(
+                text.contains(&format!("OpenAI WebSocket HTTP {status}")),
+                "{text}"
+            );
             assert!(text.ends_with("unsupported parameter"), "{text}");
         }
         assert!(matches!(

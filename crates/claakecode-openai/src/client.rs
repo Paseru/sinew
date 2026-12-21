@@ -14,6 +14,7 @@ use crate::{
     auth::Credential,
     model_info,
     responses_stream::{event_provider_stream, sse_event_stream},
+    turn_state::{TurnState, TurnStates, TURN_STATE_HEADER},
     websocket, wire,
 };
 
@@ -56,6 +57,7 @@ pub struct OpenAiProvider {
     config: OpenAiConfig,
     http: reqwest::Client,
     websocket_fallback_sessions: Arc<Mutex<HashSet<String>>>,
+    turn_states: TurnStates,
 }
 
 impl OpenAiProvider {
@@ -69,6 +71,7 @@ impl OpenAiProvider {
             config,
             http,
             websocket_fallback_sessions: Arc::new(Mutex::new(HashSet::new())),
+            turn_states: TurnStates::default(),
         })
     }
 
@@ -221,6 +224,7 @@ impl Provider for OpenAiProvider {
         stream_responses_request(
             &self.config,
             &self.http,
+            self.turn_states.for_request(&request),
             request,
             Arc::clone(&self.websocket_fallback_sessions),
         )
@@ -231,6 +235,7 @@ impl Provider for OpenAiProvider {
 async fn stream_responses_request(
     config: &OpenAiConfig,
     http: &reqwest::Client,
+    turn_state: TurnState,
     request: ProviderRequest,
     websocket_fallback_sessions: Arc<Mutex<HashSet<String>>>,
 ) -> Result<ProviderStream> {
@@ -261,6 +266,7 @@ async fn stream_responses_request(
             &bearer,
             ws_body,
             default_model.clone(),
+            turn_state.clone(),
             Some(mark_websocket_fallback),
         )
         .await
@@ -277,7 +283,7 @@ async fn stream_responses_request(
         }
     }
 
-    stream_sse_request_with_bearer(config, http, bearer, body, default_model).await
+    stream_sse_request_with_bearer(config, http, bearer, body, default_model, turn_state).await
 }
 
 async fn stream_sse_request_with_bearer(
@@ -286,6 +292,7 @@ async fn stream_sse_request_with_bearer(
     bearer: crate::auth::BearerToken,
     body: wire::ResponsesRequest<'_>,
     default_model: String,
+    turn_state: TurnState,
 ) -> Result<ProviderStream> {
     let base_url = if bearer.is_oauth {
         &config.codex_base_url
@@ -306,6 +313,9 @@ async fn stream_sse_request_with_bearer(
             builder = builder.header("chatgpt-account-id", account_id);
         }
     }
+    if let Some(token) = turn_state.get() {
+        builder = builder.header(TURN_STATE_HEADER, token);
+    }
 
     let response = builder
         .json(&body)
@@ -316,6 +326,7 @@ async fn stream_sse_request_with_bearer(
     if !response.status().is_success() {
         return Err(read_http_error(response).await);
     }
+    turn_state.record(response.headers().get(TURN_STATE_HEADER).and_then(|value| value.to_str().ok()));
 
     Ok(event_provider_stream(
         sse_event_stream(response.bytes_stream()),
