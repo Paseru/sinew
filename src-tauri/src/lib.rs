@@ -182,6 +182,40 @@ use swarm::*;
 use turns::*;
 use workflow::*;
 
+/// Tells the user why the app cannot start, then exits. The database is left untouched.
+fn show_startup_failure(context: tauri::Context, error: &anyhow::Error) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+    let database = AppStore::default_db_path().ok();
+    let backup = database.as_deref().and_then(AppStore::latest_backup);
+    let show_path = |path: Option<&std::path::Path>| {
+        path.map_or_else(|| "none".to_string(), |path| path.display().to_string())
+    };
+    let message = format!(
+        "Claake Code could not open its database, so it cannot start.\n\n\
+         Database: {}\nError: {error:#}\nLatest backup: {}\n\n\
+         Your data was not changed. Close other copies of Claake Code and try again. \
+         If the file is damaged, restore the latest backup by copying it over the database.",
+        show_path(database.as_deref()),
+        show_path(backup.as_deref()),
+    );
+    let started = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            app.dialog()
+                .message(message)
+                .title("Claake Code cannot start")
+                .kind(MessageDialogKind::Error)
+                .show(move |_| handle.exit(1));
+            Ok(())
+        })
+        .run(context);
+    if let Err(error) = started {
+        tracing::error!("unable to show the startup failure dialog: {error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -192,7 +226,16 @@ pub fn run() {
         )
         .try_init();
 
-    let store = AppStore::open_default().expect("unable to open app store");
+    let mut context = tauri::generate_context!();
+    let store = match AppStore::open_default() {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::error!("unable to open app store: {error:#}");
+            context.config_mut().app.windows.clear();
+            show_startup_failure(context, &error);
+            return;
+        }
+    };
     claakecode_app::sandbox::set_enabled(store.sandbox_enabled());
     claakecode_app::model_catalog::load_cached(&store);
     let openrouter_models = store.load_openrouter_models().unwrap_or_default();
@@ -670,7 +713,7 @@ pub fn run() {
             updater::updater_restart,
             updater::updater_current_version,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building claakecode desktop")
         .run(|app, event| {
             // No Prime daemon may outlive the app.
