@@ -239,6 +239,25 @@ test('RLM chat screenshot', async ({ app, browser, screen }) => {
   await surfaceOf(engine)!.page().screenshot({ path: '.e2e/shots/rlm-chat.png' });
 });
 
+test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, browser, screen }) => {
+  await openApp(app);
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  const page = surfaceOf(engine)!.page();
+  await page.screenshot({ path: '.e2e/shots/rlm-activity.png' });
+  await expect(screen.getByText('audit-core', { exact: false })).toBeVisible();
+  await page.getByText("files = list(root.rglob('*.py'))").first().click();
+  await expect(screen.getByText('print(len(files))', { exact: false })).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: '.e2e/shots/rlm-activity-open.png' });
+  // Prime owns the RLM context: the classic estimate and compaction stay out of it.
+  expect(await calls(browser, 'compact_conversation')).toHaveLength(0);
+});
+
 test('RLM chat: Stop interrupts the turn through the RLM command', async ({ app, browser, screen }) => {
   await openApp(app);
   await openRlmTab(browser);

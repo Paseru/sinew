@@ -358,6 +358,22 @@ export function installTauriMock(options: MockOptions) {
       const words = input.text.includes("slow") ? Array.from({ length: 400 }, (_, i) => `w${i}`) : reply.split(" ");
       stopRequested = false;
       agentEvent(input.conversationId, { type: "turn_started" });
+      if (input.text.includes("python")) {
+        const send = (event: Record<string, unknown>) => agentEvent(input.conversationId, event);
+        const cell = (id: string, code: string, output: string, isError: boolean, meta?: object) => {
+          send({ type: "tool_started", id, name: "ipython" });
+          send({ type: "tool_ready", id, summary: code.split("\n")[0], args_pretty: JSON.stringify({ code }) });
+          send({ type: "tool_finished", id, output, is_error: isError, file_changes: [], images: [], ...(meta ? { meta } : {}) });
+        };
+        send({ type: "rlm_agents", agents: [
+          { id: "a1", name: "audit-core", model: "claude-sonnet-5-5", status: "running", activity: "ipython" },
+          { id: "a2", name: "audit-front", model: "claude-sonnet-5-5", status: "completed", activity: null },
+        ] });
+        cell("t1", "files = list(root.rglob('*.py'))\nprint(len(files))", "42", false);
+        cell("t2", "import missing_module", "ModuleNotFoundError: No module named 'missing_module'", true, { kernelRestarted: true });
+        send({ type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
+          usage: { input_tokens: 2000, output_tokens: 900, total_tokens: 64000, cache_read_tokens: 58000, cache_creation_tokens: 3100 } });
+      }
       agentEvent(input.conversationId, { type: "text_started" });
       for (const word of words) {
         await new Promise((r) => setTimeout(r, 20));
