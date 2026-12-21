@@ -749,13 +749,11 @@ async fn ensure_observer(
                         let message = error_to_string(error);
                         let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
                     }
-                    clear_rlm_active(&app, &state, &conversation_id).await;
                     break;
                 }
                 _ = &mut stop_rx => {
                     let message = "The RLM engine stopped: this turn was ended.".to_string();
                     let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
-                    clear_rlm_active(&app, &state, &conversation_id).await;
                     break;
                 }
             };
@@ -781,9 +779,8 @@ async fn ensure_observer(
                 AgentEvent::ToolStarted { .. } => if let Some(m) = measurement.as_mut() { m.record.tool_calls += 1; },
                 AgentEvent::ToolFinished { is_error: true, .. } => if let Some(m) = measurement.as_mut() { m.record.tool_errors += 1; },
                 AgentEvent::TurnFinished { .. } | AgentEvent::Interrupted | AgentEvent::Error { .. } => {
-                    if !reply.is_empty() {
-                        let _ = state.store.append_conversation_message(&workspace_id, &conversation_id,
-                            &claakecode_core::ChatMessage::assistant_text(std::mem::take(&mut reply)));
+                    if let Some(message) = unsaved_reply(&mut reply) {
+                        let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
                     }
                     if let Some(mut m) = measurement.take() {
                         if matches!(&event, AgentEvent::Interrupted) { m.record.status = "interrupted".into(); }
@@ -796,10 +793,24 @@ async fn ensure_observer(
             }
             let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &event);
         }
+        // The observer ended without a terminal event: keep the text the user already saw.
+        if let Some(message) = unsaved_reply(&mut reply) {
+            let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
+        }
+        if let Some(mut m) = measurement.take() {
+            m.record.status = "error".into();
+            let _ = state.store.record_model_turn(&m.finish());
+        }
+        clear_rlm_active(&app, &state, &conversation_id).await;
     });
     runtime.observers.insert(observer_key, Observer { task, stop });
     drop(runtime);
     ready_rx.await.map_err(|_| "RLM observer could not attach".to_string())
+}
+
+/// The assistant text received and not saved yet, taken so that it is saved exactly once.
+fn unsaved_reply(reply: &mut String) -> Option<claakecode_core::ChatMessage> {
+    (!reply.is_empty()).then(|| claakecode_core::ChatMessage::assistant_text(std::mem::take(reply)))
 }
 
 async fn clear_rlm_active(app: &AppHandle, state: &DesktopState, conversation_id: &str) {
@@ -994,6 +1005,14 @@ mod learning_tests {
     fn a_dead_daemon_is_restarted_even_when_turns_look_active() {
         let running = ids(&["anthropic"]);
         assert_eq!(daemon_plan(false, &running, &running, &[], true), DaemonPlan::Restart);
+    }
+
+    #[test]
+    fn the_reply_is_saved_once_whether_or_not_a_terminal_event_came() {
+        let mut reply = String::from("partial answer");
+        assert!(unsaved_reply(&mut reply).is_some());
+        assert!(unsaved_reply(&mut reply).is_none());
+        assert!(unsaved_reply(&mut String::new()).is_none());
     }
 
     #[test]
