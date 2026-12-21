@@ -1,8 +1,10 @@
 name: CI
 
 # Runs the whole test suite on every pull request and on main. Releases (release.yml) are only
-# built from a tag, so this is where a regression must be caught.
+# built from a tag, so this is where a regression must be caught. release.yml also calls this
+# workflow (workflow_call) and builds nothing until it passes on the tagged commit.
 on:
+  workflow_call:
   pull_request:
   push:
     branches:
@@ -78,7 +80,7 @@ jobs:
         run: npx --yes tsx@4 --test src/lib/voice.test.ts src/lib/remoteImage.test.ts
 
       - name: Release script tests
-        run: node --test scripts/verify-updater-release.test.mjs scripts/prepare-prime-sidecar.test.mjs
+        run: node --test scripts/verify-updater-release.test.mjs scripts/prepare-prime-sidecar.test.mjs scripts/release-gate.test.mjs
 
       - name: Model catalog check
         run: node scripts/check-models.mjs
