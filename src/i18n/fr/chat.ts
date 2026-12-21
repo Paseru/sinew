@@ -404,4 +404,19 @@ export const chat: typeof en = {
     compactingContext: "Compactage du contexte…",
     minuteUnit: "min",
   },
+  turnGrade: {
+    verifyRunning: "Vérification",
+    verifyPassed: "Vérification réussie",
+    verifyFailed: "Vérification échouée",
+    verifyStop: "Arrêter",
+    ofMedian: (ratio: string) => `${ratio} ta médiane`,
+    calibration: (done: number, needed: number) => `calibrage ${done}/${needed}`,
+    calibrationHint: (needed: number) =>
+      `Une note demande ${needed} tours vérifiés de même taille avant celui-ci, dans ce type de chat.`,
+    weight: {
+      cache_misses: "L'essentiel du coût vient de tokens absents du cache.",
+      output: "L'essentiel du coût vient du texte écrit par le modèle.",
+      large_context: "L'essentiel du coût vient de la relecture d'un grand contexte.",
+    },
+  },
 };

@@ -116,7 +116,11 @@ export const settings: typeof en = {
   verify: {
     label: "Vérification après édition (ce projet)",
     placeholder: "ex. : cargo check, npx tsc --noEmit",
-    help: "Lancée après chaque série d'outils où l'agent a modifié un fichier (120 s max). Si elle échoue, sa sortie est montrée au modèle. Vide : aucune vérification.",
+    help: "Lancée après chaque série d'outils où l'agent a modifié un fichier (120 s max). Si elle échoue, sa sortie est montrée au modèle. Dans les chats RLM, elle est lancée une fois, à la fin d'un tour qui a modifié des fichiers, et son résultat n'est montré que dans le chat. Vide : aucune vérification.",
+  },
+  gameLayer: {
+    label: "Couche jeu",
+    help: "Affiche une note après un tour vérifié (comparé à la médiane de tes tours vérifiés précédents de même taille) et la répartition des notes dans Performance. La vérification et les notes enregistrées ne dépendent pas de ce réglage.",
   },
   sandbox: {
     label: "Isoler bash, python et les kernels RLM (macOS ; Linux si bwrap est installé)",

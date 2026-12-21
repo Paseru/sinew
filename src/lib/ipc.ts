@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CatalogModel } from "./models";
+import type { GradeCounts } from "./turnGrade";
 import type {
   FactoryEcosystem, FactoryMode, FactoryPolicy, FactoryRun, FactorySettings,
 } from "./factory";
@@ -162,6 +163,8 @@ export type ModelStatsReport = {
   sinceMs: number | null;
   /** Exclusive end of an explicit calendar range; null for rolling/all-time filters. */
   untilMs?: number | null;
+  /** Verified turns of the period by grade. */
+  grades?: GradeCounts;
 };
 
 export type ModelUsageBucket = {

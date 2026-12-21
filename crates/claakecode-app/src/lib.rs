@@ -45,6 +45,7 @@ mod text;
 pub mod todo;
 pub mod tool_names;
 pub mod tool_run;
+pub mod turn_grade;
 pub mod web;
 pub mod workspace;
 pub mod write;

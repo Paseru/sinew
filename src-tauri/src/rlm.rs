@@ -1,6 +1,7 @@
 //! Tauri commands for the RLM (Prime Agent) chat harness. Prime remains the authority for the
 //! session; this layer owns the sidecar lifecycle, credential injection and event relay.
 use crate::*;
+use crate::rlm_verify::{self, Verifications};
 use claakecode_app::prime::{self, Sidecar, SidecarConfig};
 use claakecode_google::gemini_api::PROVIDER_ID as GEMINI_API_PROVIDER;
 
@@ -210,6 +211,8 @@ pub(super) struct RlmRuntime {
     lessons_sent: Arc<std::sync::Mutex<HashMap<String, u64>>>,
     /// conversation id -> RLM worktree as it was when an Ask or Plan turn started.
     mode_baselines: ModeBaselines,
+    /// conversation id -> verify command running after its last turn.
+    verifications: Verifications,
     /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
     factory_turns: usize,
     /// When the last message left: its turn is not active yet, but a restart would lose it.
@@ -765,7 +768,7 @@ pub(super) async fn send_rlm_message(
         return Err(format!("RLM worktree is missing: {}", binding.worktree_path));
     }
     let selection = (input.model.as_ref().map(|model| format!("{}/{}", model.provider, model.name)), input.thinking);
-    let (socket, session_id, credentials, applied) = {
+    let (socket, session_id, credentials, applied, verifications) = {
         let mut runtime = state.rlm.lock().await;
         let busy = daemon_busy(&state, &runtime).await;
         let (socket, credentials) =
@@ -792,8 +795,9 @@ pub(super) async fn send_rlm_message(
         };
         let applied = runtime.sessions[&input.conversation_id].selection.as_ref() == Some(&selection);
         runtime.last_send = Some(std::time::Instant::now());
-        (socket, session_id, credentials, applied)
+        (socket, session_id, credentials, applied, runtime.verifications.clone())
     };
+    rlm_verify::cancel(&app, &verifications, &workspace_id, &input.conversation_id);
     // Prime queues a prompt at once but makes a model switch wait for a running compaction,
     // past the 30 s command timeout: an unchanged selection is not sent again.
     if !applied {
@@ -856,6 +860,7 @@ async fn ensure_observer(
     let (stop, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let lessons_sent = runtime.lessons_sent.clone();
     let baselines = runtime.mode_baselines.clone();
+    let verifications = runtime.verifications.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = app.clone();
     let state = state.clone();
@@ -871,6 +876,8 @@ async fn ensure_observer(
         tokio::pin!(observer);
         let mut record = claakecode_app::rlm_turn::TurnRecord::default();
         let mut measurement: Option<claakecode_app::model_turns::TurnMeasurement> = None;
+        // The worktree as the running turn found it, taken in the background for the verify command.
+        let mut baseline: Option<tokio::task::JoinHandle<Option<rlm_verify::TurnBaseline>>> = None;
         // Sub-agents are polled only while a turn runs; `agents` is the list the chat last received.
         let mut agents: Vec<claakecode_app::RlmAgentInfo> = Vec::new();
         let mut polling = false;
@@ -907,6 +914,10 @@ async fn ensure_observer(
                     }
                     polling = true;
                     poll.reset();
+                    rlm_verify::cancel(&app, &verifications, &workspace_id, &conversation_id);
+                    if let Some(previous) = baseline.take() { previous.abort(); }
+                    baseline = Some(tokio::spawn(rlm_verify::baseline_for_turn(
+                        state.clone(), workspace_id.clone(), conversation_id.clone())));
                     state.active_turns.lock().await.insert(conversation_id.clone(), TurnCancel::empty());
                     register_active_turn(&app, &state, &workspace_id, &conversation_id).await;
                     let model = state.store.load_conversation_model_by_id(&conversation_id).ok().flatten()
@@ -929,10 +940,19 @@ async fn ensure_observer(
                         publish_agents(&app, &workspace_id, &conversation_id, &socket, &session_id, &mut agents).await;
                     }
                     save_turn(&state, &workspace_id, &conversation_id, &mut record);
+                    let turn_baseline = baseline.take();
                     if let Some(mut m) = measurement.take() {
                         if matches!(&event, AgentEvent::Interrupted) { m.record.status = "interrupted".into(); }
                         if matches!(&event, AgentEvent::Error { .. }) { m.record.status = "error".into(); }
-                        let _ = state.store.record_model_turn(&m.finish());
+                        let ended_normally = matches!(&event, AgentEvent::TurnFinished { .. }) && m.record.status == "ok";
+                        let turn = m.finish();
+                        match (state.store.record_model_turn(&turn), turn_baseline) {
+                            (Ok(id), Some(task)) if ended_normally => {
+                                rlm_verify::start(&app, &state, &verifications, &workspace_id, &conversation_id, task, id, turn);
+                            }
+                            (_, Some(task)) => task.abort(),
+                            _ => {}
+                        }
                     }
                     mode_notice = mode_change_after_turn(&baselines, &conversation_id).await;
                     clear_rlm_active(&app, &state, &conversation_id).await;
@@ -945,6 +965,7 @@ async fn ensure_observer(
             }
         }
         // The observer ended without a terminal event: keep what the user already saw.
+        if let Some(task) = baseline.take() { task.abort(); }
         save_turn(&state, &workspace_id, &conversation_id, &mut record);
         if let Some(mut m) = measurement.take() {
             m.record.status = "error".into();
@@ -1007,14 +1028,18 @@ async fn clear_rlm_active(app: &AppHandle, state: &DesktopState, conversation_id
 
 #[tauri::command]
 pub(super) async fn stop_rlm_turn(
+    app: AppHandle,
     state: State<'_, DesktopState>,
     input: ConversationInput,
 ) -> std::result::Result<(), String> {
-    let (socket, session_id) = {
+    let (socket, session_id, verifications) = {
         let runtime = state.rlm.lock().await;
         let socket = runtime.sidecar.as_ref().map(|s| s.socket.clone());
-        (socket, runtime.sessions.get(&input.conversation_id).map(|session| session.id.clone()))
+        (socket, runtime.sessions.get(&input.conversation_id).map(|session| session.id.clone()), runtime.verifications.clone())
     };
+    if let Ok(root) = normalize_workspace_root(&input.workspace_path) {
+        rlm_verify::cancel(&app, &verifications, &root.display().to_string(), &input.conversation_id);
+    }
     let (Some(socket), Some(session_id)) = (socket, session_id) else { return Ok(()) };
     prime::call(&socket, serde_json::json!({"type":"abort_and_clear_queue","activeSessionId":session_id}),
         Duration::from_secs(10), |_| {}).await.map(|_| ()).map_err(error_to_string)

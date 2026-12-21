@@ -31,6 +31,14 @@ pub struct ModelTurn {
     pub tool_calls: u64,
     pub tool_errors: u64,
     pub status: String,
+    /// The turn changed files and the project's verify command passed afterwards.
+    #[serde(default)]
+    pub verified: bool,
+    pub changed_lines: Option<u64>,
+    /// input + 0.1 * cache read + 1.25 * cache creation + 5 * output, sub-agents included when measured.
+    pub cost_units: Option<f64>,
+    /// "S", "A", "B" or "C"; only a verified turn in a calibrated size bucket has one.
+    pub grade: Option<String>,
 }
 
 impl ModelTurn {
@@ -190,12 +198,14 @@ use anyhow::Result;
 use rusqlite::params;
 
 impl AppStore {
-    pub fn record_model_turn(&self, record: &ModelTurn) -> Result<()> {
-        self.connection()?.execute(
+    /// Returns the row id of the stored turn.
+    pub fn record_model_turn(&self, record: &ModelTurn) -> Result<i64> {
+        let conn = self.connection()?;
+        conn.execute(
             "insert into model_turns(conversation_id, started_at_ms, history_index, record_json) values (?1, ?2, ?3, ?4)",
             params![record.conversation_id, record.started_at_ms, record.history_index.map(|n| n as i64), serde_json::to_string(record)?],
         )?;
-        Ok(())
+        Ok(conn.last_insert_rowid())
     }
     pub fn mark_model_turns_rewritten(&self, conversation_id: &str, history_index: usize) -> Result<()> {
         self.connection()?.execute("update model_turns set rewritten = 1 where conversation_id = ?1 and history_index >= ?2", params![conversation_id, history_index as i64])?;

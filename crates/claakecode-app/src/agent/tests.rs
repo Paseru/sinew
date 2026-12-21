@@ -586,6 +586,45 @@ mod run_loop {
         std::fs::remove_dir_all(root).ok();
     }
 
+    /// Runs a turn that writes one file, then returns the events and the verified turns it left.
+    async fn written_file_turn(verify_command: Option<&str>, edit: bool) -> (Vec<crate::AgentEvent>, usize) {
+        let root = std::env::temp_dir().join(format!("claakecode-grade-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let provider = ScriptedProvider::new(if edit {
+            vec![tool_response("w1", "write_file", json!({ "path": "a.txt", "content": "x" })), text_response("Done.")]
+        } else {
+            vec![text_response("Nothing to change.")]
+        });
+        let (mut context, mut events, store) = test_turn_context(provider, &root);
+        context.run = Some(RunHandle {
+            workspace_root: root.clone(),
+            conversation_id: "c1".into(),
+            verify_command: verify_command.map(str::to_string),
+        });
+        run_turn(context).await;
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            seen.push(event);
+        }
+        let verified = store.earlier_verified_costs("classic", 0, i64::MAX).unwrap().len();
+        std::fs::remove_dir_all(root).ok();
+        (seen, verified)
+    }
+
+    #[tokio::test]
+    async fn classic_turn_is_verified_only_when_it_changed_files_and_the_check_passed() {
+        let graded = |events: &[crate::AgentEvent]| events.iter().any(|e| matches!(e, crate::AgentEvent::TurnGrade { calibration: Some(0), .. }));
+        let (events, verified) = written_file_turn(Some("exit 0"), true).await;
+        assert!(graded(&events) && verified == 1);
+        let (events, verified) = written_file_turn(Some("exit 1"), true).await;
+        assert!(!graded(&events) && verified == 0);
+        let (events, verified) = written_file_turn(None, true).await;
+        assert!(!graded(&events) && verified == 0);
+        let (events, verified) = written_file_turn(Some("exit 0"), false).await;
+        assert!(!graded(&events) && verified == 0);
+    }
+
     #[test]
     fn arbitrage_answer_stops_retries_or_adds_a_note() {
         let (graph, sha) = Graph::parse(GRAPH.as_bytes()).unwrap();

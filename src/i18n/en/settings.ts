@@ -115,7 +115,11 @@ export const settings = {
   verify: {
     label: "Check after edit (this project)",
     placeholder: "e.g. cargo check, npx tsc --noEmit",
-    help: "Runs after each series of tools in which the agent modified a file (120 s max). If it fails, its output is shown to the model. Empty: no check.",
+    help: "Runs after each series of tools in which the agent modified a file (120 s max). If it fails, its output is shown to the model. In RLM chats it runs once, when a turn that changed files ends, and its result is shown in the chat only. Empty: no check.",
+  },
+  gameLayer: {
+    label: "Game layer",
+    help: "Shows a grade after a verified turn (compared with the median of your earlier verified turns of the same size) and the grade distribution in Performance. The check itself and the stored grades do not depend on this switch.",
   },
   sandbox: {
     label: "Sandbox bash, python and RLM kernels (macOS; Linux if bwrap is installed)",

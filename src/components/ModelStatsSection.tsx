@@ -7,6 +7,7 @@ import { MeasuredModelTable } from "./MeasuredModelTable";
 import { UsageTimeline } from "./UsageTimeline";
 import { ActiveBenchmarkSection } from "./ActiveBenchmarkSection";
 import { HarnessDuel } from "./HarnessDuel";
+import { GradeDistribution } from "./GradeDistribution";
 import { ModelDashboard } from "./ModelDashboard";
 import { language, messages, useT } from "../lib/i18n";
 import type { Messages } from "../i18n/en";
@@ -280,6 +281,7 @@ export function ModelStatsSection() {
             : period === "all" ? t.allHistory : t.lastDays(period)}
           {t.timezone}{Intl.DateTimeFormat().resolvedOptions().timeZone}
         </p>
+        <GradeDistribution grades={report?.grades} />
         {loading && <p className="python-runtime__muted" role="status">{t.loadingStats}</p>}
         {error && <p className="python-runtime__error" role="alert">{error}</p>}
         {status && <p className="python-runtime__muted" role="status">{status}</p>}

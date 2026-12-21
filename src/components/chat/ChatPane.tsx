@@ -24,6 +24,7 @@ import { Claaky } from "../claaky/Claaky";
 import { useClaakyEnabled } from "../claaky/useClaakyEnabled";
 import { useClaakyFromView } from "../claaky/claakyAgentState";
 import { Questionnaire, type QuestionItem } from "./Questionnaire";
+import { TurnGradeBadge, TurnVerifyBlock } from "./TurnGradeBlocks";
 import {
   AiAgentGlyph,
   subAgentToolTitle,
@@ -225,15 +226,21 @@ type Props = {
   surface?: ChatSurface;
 };
 
-function preserveTrailingTurnDuration(
+/** What a turn shows after its last message; it is not part of the saved history. */
+function isTurnTailBlock(block: ChatBlock | undefined): boolean {
+  return block?.kind === "turn-duration" || block?.kind === "turn-verify" || block?.kind === "turn-grade";
+}
+
+function preserveTrailingTurnTail(
   next: ChatViewState,
   current: ChatViewState,
 ): ChatViewState {
   next = { ...next, turnUsage: current.turnUsage, rlmAgents: current.rlmAgents };
-  const trailing = current.blocks[current.blocks.length - 1];
-  if (trailing?.kind !== "turn-duration") return next;
-  if (next.blocks[next.blocks.length - 1]?.kind === "turn-duration") return next;
-  return { ...next, blocks: [...next.blocks, trailing] };
+  let start = current.blocks.length;
+  while (start > 0 && isTurnTailBlock(current.blocks[start - 1])) start -= 1;
+  if (start === current.blocks.length) return next;
+  if (isTurnTailBlock(next.blocks[next.blocks.length - 1])) return next;
+  return { ...next, blocks: [...next.blocks, ...current.blocks.slice(start)] };
 }
 
 function isHistoryViewBehindCurrentTurn(
@@ -247,7 +254,7 @@ function isHistoryViewBehindCurrentTurn(
 }
 
 function isHistoryComparableBlock(block: ChatBlock): boolean {
-  return block.kind !== "turn-duration" && block.kind !== "plan-writing";
+  return !isTurnTailBlock(block) && block.kind !== "plan-writing";
 }
 
 function hasAssistantContentAfterLatestUser(blocks: ChatBlock[]): boolean {
@@ -925,7 +932,7 @@ export function ChatPane({
   useEffect(() => {
     if (view.status === "streaming" || isStreaming) return;
     if (appliedHistoryRef.current === history) return;
-    const nextFromHistory = preserveTrailingTurnDuration(
+    const nextFromHistory = preserveTrailingTurnTail(
       initialStateFromHistory(history),
       viewRef.current,
     );
@@ -3498,6 +3505,7 @@ export function ChatPane({
                   teamCompletionByTeam={teamCompletionByTeam}
                   activeTeamNames={activeTeamNames}
                   activeAgentName={viewingSubAgent ? activeSubAgent?.name : undefined}
+                  onStopVerify={() => void onStop().catch(() => {})}
                 />
               )}
               {showPlanningNextMove && (
@@ -6196,6 +6204,7 @@ function ChatBlocks({
   teamCompletionByTeam,
   activeTeamNames,
   activeAgentName,
+  onStopVerify,
 }: {
   blocks: ChatBlock[];
   onPreviewImage: (path: string) => void;
@@ -6227,6 +6236,7 @@ function ChatBlocks({
   teamCompletionByTeam?: Record<string, boolean>;
   activeTeamNames?: ReadonlySet<string>;
   activeAgentName?: string;
+  onStopVerify?: () => void;
 }) {
   const deferred = useDeferredValue(blocks);
   const items = useMemo(() => renderItemsFromBlocks(deferred), [deferred]);
@@ -6272,6 +6282,7 @@ function ChatBlocks({
             teamCompletionByTeam={teamCompletionByTeam}
             activeTeamNames={activeTeamNames}
             activeAgentName={activeAgentName}
+            onStopVerify={onStopVerify}
           />
         );
       })}
@@ -6300,6 +6311,7 @@ function BlockView({
   teamCompletionByTeam,
   activeTeamNames,
   activeAgentName,
+  onStopVerify,
 }: {
   block: ChatBlock;
   onPreviewImage: (path: string) => void;
@@ -6324,6 +6336,7 @@ function BlockView({
   teamCompletionByTeam?: Record<string, boolean>;
   activeTeamNames?: ReadonlySet<string>;
   activeAgentName?: string;
+  onStopVerify?: () => void;
 }) {
   const t = useT();
   switch (block.kind) {
@@ -6547,6 +6560,10 @@ function BlockView({
           </div>
         </div>
       );
+    case "turn-verify":
+      return <TurnVerifyBlock block={block} onStop={onStopVerify} />;
+    case "turn-grade":
+      return <TurnGradeBadge block={block} />;
     case "agent-status":
       return (
         <div className="msg" data-role="assistant">

@@ -64,6 +64,7 @@ async fn compute(store: AppStore, input: ModelStatsInput) -> std::result::Result
         let mut report = store.model_stats_in_range(since, until, harness.as_deref())?;
         report.measured = store.measured_model_stats_in_range(since, until, harness.as_deref())?;
         report.prices = store.model_prices()?;
+        report.grades = store.grade_counts(since, until, harness.as_deref())?;
         Ok(report)
     })
         .await

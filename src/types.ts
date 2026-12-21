@@ -975,7 +975,22 @@ export type AgentEvent =
     }
   | { type: "agent_slept" }
   | { type: "rlm_agents"; agents: RlmAgentInfo[] }
-  | { type: "turn_finished"; duration_ms?: number | null };
+  | { type: "turn_finished"; duration_ms?: number | null }
+  | {
+      type: "turn_verification";
+      state: "running" | "passed" | "failed" | "cancelled";
+      command: string;
+      /** End of the output of a failed command. */
+      output: string;
+    }
+  | {
+      type: "turn_grade";
+      /** Null while the size bucket is calibrating. */
+      grade: "S" | "A" | "B" | "C" | null;
+      ratio: number | null;
+      calibration: number | null;
+      weight: "cache_misses" | "output" | "large_context";
+    };
 
 /** Direct sub-agent of an RLM chat, as reported by Prime. */
 export type RlmAgentInfo = {

@@ -403,4 +403,19 @@ export const chat = {
     compactingContext: "Compacting context…",
     minuteUnit: "m",
   },
+  turnGrade: {
+    verifyRunning: "Checking",
+    verifyPassed: "Check passed",
+    verifyFailed: "Check failed",
+    verifyStop: "Stop",
+    ofMedian: (ratio: string) => `${ratio} your median`,
+    calibration: (done: number, needed: number) => `calibration ${done}/${needed}`,
+    calibrationHint: (needed: number) =>
+      `A grade needs ${needed} earlier verified turns of the same size in this chat type.`,
+    weight: {
+      cache_misses: "Most of the cost came from tokens that missed the cache.",
+      output: "Most of the cost came from the text the model wrote.",
+      large_context: "Most of the cost came from re-reading a large context.",
+    },
+  },
 };

@@ -157,6 +157,7 @@ mod factory_git;
 mod party;
 mod party_net;
 mod rlm;
+mod rlm_verify;
 mod state;
 mod stats;
 mod swarm;

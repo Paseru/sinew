@@ -97,6 +97,21 @@ export type ChatBlock =
       kind: "turn-duration";
       id: string;
       durationMs: number;
+    }
+  | {
+      kind: "turn-verify";
+      id: string;
+      state: "running" | "passed" | "failed";
+      command: string;
+      output: string;
+    }
+  | {
+      kind: "turn-grade";
+      id: string;
+      grade: "S" | "A" | "B" | "C" | null;
+      ratio: number | null;
+      calibration: number | null;
+      weight: "cache_misses" | "output" | "large_context";
     };
 
 export type SubAgentBlock = {
@@ -1579,6 +1594,42 @@ export function applyEvent(
 
     case "rlm_agents":
       return { ...state, rlmAgents: event.agents };
+
+    case "turn_verification": {
+      const others = state.blocks.filter(
+        (block) => !(block.kind === "turn-verify" && block.state === "running"),
+      );
+      if (event.state === "cancelled") return { ...state, blocks: others };
+      return {
+        ...state,
+        blocks: [
+          ...others,
+          {
+            kind: "turn-verify",
+            id: `s-v-${Date.now()}`,
+            state: event.state,
+            command: event.command,
+            output: event.output,
+          },
+        ],
+      };
+    }
+
+    case "turn_grade":
+      return {
+        ...state,
+        blocks: [
+          ...state.blocks,
+          {
+            kind: "turn-grade",
+            id: `s-g-${Date.now()}`,
+            grade: event.grade,
+            ratio: event.ratio,
+            calibration: event.calibration,
+            weight: event.weight,
+          },
+        ],
+      };
 
     case "rate_limited":
       return withStreamPhase(state, "waiting", {
