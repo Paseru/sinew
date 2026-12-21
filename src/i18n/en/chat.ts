@@ -77,6 +77,7 @@ export const chat = {
     title: "RLM · local trust",
     isolatedBefore: "The agent works in an isolated worktree: ",
     isolatedAfter: ". With the sandbox on (Tools settings), new kernels cannot read credentials and write only here and in the project's main folder. Otherwise the agent runs with your permissions.",
+    modesNote: " Ask and Plan are an instruction to the agent, not a lock: it can still write files. You are told when it does.",
     noWorktree: "No worktree attached: this conversation cannot start the agent.",
   },
   conversations: {

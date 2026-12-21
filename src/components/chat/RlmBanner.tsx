@@ -31,6 +31,7 @@ export function RlmBanner({
           {t.chat.rlmBanner.isolatedBefore}
           <code title={worktree}>{worktree}</code>
           {t.chat.rlmBanner.isolatedAfter}
+          {t.chat.rlmBanner.modesNote}
         </span>
       ) : (
         <span>{t.chat.rlmBanner.noWorktree}</span>

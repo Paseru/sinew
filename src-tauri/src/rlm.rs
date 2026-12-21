@@ -208,6 +208,8 @@ pub(super) struct RlmRuntime {
     /// or a compaction, which drops the block from the transcript).
     /// Shared with the observers, which forget a conversation's hash when Prime compacts it.
     lessons_sent: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    /// conversation id -> RLM worktree as it was when an Ask or Plan turn started.
+    mode_baselines: ModeBaselines,
     /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
     factory_turns: usize,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
@@ -235,6 +237,77 @@ async fn stop_observers(runtime: &mut RlmRuntime) {
             task.abort();
         }
     }
+}
+
+/// Ask and Plan are only an instruction to the kernel, which can write to its worktree: the
+/// worktree is compared when the turn ends and the user is told about any change.
+struct ModeBaseline {
+    mode: &'static str,
+    worktree: std::path::PathBuf,
+    before: crate::git::WorktreeSnapshot,
+}
+
+type ModeBaselines = Arc<std::sync::Mutex<HashMap<String, ModeBaseline>>>;
+
+const MODE_NOTICE_MAX_FILES: usize = 10;
+
+fn read_only_mode_name(mode: Option<AgentModeInput>) -> Option<&'static str> {
+    match mode {
+        Some(AgentModeInput::Ask) => Some("Ask"),
+        Some(AgentModeInput::Plan) => Some("Plan"),
+        _ => None,
+    }
+}
+
+fn mode_change_notice(mode: &str, files: &[String]) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let shown = files.iter().take(MODE_NOTICE_MAX_FILES).cloned().collect::<Vec<_>>().join(", ");
+    let more = match files.len().saturating_sub(MODE_NOTICE_MAX_FILES) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    Some(format!("The agent changed files in {mode} mode: {shown}{more}. {mode} is an instruction, not a lock. Nothing was reverted."))
+}
+
+/// Starts the comparison for an Ask or Plan turn, or drops a stale one for any other turn. A turn
+/// already running keeps its baseline: the files it touched are not the next message's.
+async fn record_mode_baseline(
+    state: &DesktopState, baselines: &ModeBaselines, conversation_id: &str,
+    worktree: &std::path::Path, mode: Option<&'static str>,
+) {
+    if state.active_turns.lock().await.contains_key(conversation_id) {
+        return;
+    }
+    let baseline = match mode {
+        Some(mode) => {
+            let root = worktree.to_path_buf();
+            tokio::task::spawn_blocking(move || crate::git::worktree_snapshot(&root).map(|before| (root, before)))
+                .await
+                .ok()
+                .and_then(|snapshot| snapshot.ok())
+                .map(|(worktree, before)| ModeBaseline { mode, worktree, before })
+        }
+        None => None,
+    };
+    let mut map = baselines.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match baseline {
+        Some(baseline) => { map.insert(conversation_id.to_string(), baseline); }
+        None => { map.remove(conversation_id); }
+    }
+}
+
+/// At the end of a turn: the notice to show when an Ask or Plan turn changed files.
+async fn mode_change_after_turn(baselines: &ModeBaselines, conversation_id: &str) -> Option<String> {
+    let baseline = baselines.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(conversation_id)?;
+    tokio::task::spawn_blocking(move || {
+        let after = crate::git::worktree_snapshot(&baseline.worktree).ok()?;
+        mode_change_notice(baseline.mode, &crate::git::changed_files(&baseline.before, &after))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// An RLM or Factory turn is using the daemon.
@@ -733,6 +806,8 @@ pub(super) async fn send_rlm_message(
         }
     }
     ensure_observer(&app, state.inner(), &workspace_id, &input.conversation_id, &socket, &session_id).await?;
+    let baselines = state.rlm.lock().await.mode_baselines.clone();
+    record_mode_baseline(&state, &baselines, &input.conversation_id, &worktree, read_only_mode_name(input.mode)).await;
     let learning = state.store.learning_enabled_for(&input.conversation_id);
     let lessons = state.store.lessons_prompt_for(&input.conversation_id, &text);
     let lessons_update = lessons_update(lessons_sent_hash(&state, &input.conversation_id).await, lessons.as_deref());
@@ -777,6 +852,7 @@ async fn ensure_observer(
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let (stop, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let lessons_sent = runtime.lessons_sent.clone();
+    let baselines = runtime.mode_baselines.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = app.clone();
     let state = state.clone();
@@ -808,6 +884,7 @@ async fn ensure_observer(
                     break;
                 }
             };
+            let mut mode_notice = None;
             match &event {
                 AgentEvent::TurnStarted => {
                     state.active_turns.lock().await.insert(conversation_id.clone(), TurnCancel::empty());
@@ -838,11 +915,15 @@ async fn ensure_observer(
                         if matches!(&event, AgentEvent::Error { .. }) { m.record.status = "error".into(); }
                         let _ = state.store.record_model_turn(&m.finish());
                     }
+                    mode_notice = mode_change_after_turn(&baselines, &conversation_id).await;
                     clear_rlm_active(&app, &state, &conversation_id).await;
                 }
                 _ => {}
             }
             let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &event);
+            if let Some(message) = mode_notice {
+                let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
+            }
         }
         // The observer ended without a terminal event: keep the text the user already saw.
         if let Some(message) = unsaved_reply(&mut reply) {
@@ -1056,6 +1137,20 @@ mod learning_tests {
     fn a_dead_daemon_is_restarted_even_when_turns_look_active() {
         let running = ids(&["anthropic"]);
         assert_eq!(daemon_plan(false, &running, &running, &[], true), DaemonPlan::Restart);
+    }
+
+    #[test]
+    fn a_changed_file_in_ask_or_plan_mode_is_reported_with_at_most_ten_names() {
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Ask)), Some("Ask"));
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Plan)), Some("Plan"));
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Goal)), None);
+        assert_eq!(read_only_mode_name(None), None);
+        assert_eq!(mode_change_notice("Ask", &[]), None);
+        let few = mode_change_notice("Ask", &ids(&["a.rs", "b.rs"])).unwrap();
+        assert!(few.starts_with("The agent changed files in Ask mode: a.rs, b.rs.") && few.contains("not a lock"));
+        let many: Vec<String> = (0..13).map(|n| format!("f{n}.rs")).collect();
+        let notice = mode_change_notice("Plan", &many).unwrap();
+        assert!(notice.contains("f9.rs") && !notice.contains("f10.rs") && notice.contains("and 3 more"));
     }
 
     #[test]
