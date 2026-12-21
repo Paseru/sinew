@@ -405,6 +405,20 @@ mod shield_tests {
     }
 
     #[test]
+    fn the_kernel_can_read_the_party_bridge_file() {
+        let base = canonical(&std::env::temp_dir()).join(format!("claakecode-bridge-{}", uuid::Uuid::new_v4()));
+        let (home, data, workspace) = (base.join("home"), base.join("data"), base.join("work"));
+        for dir in [home.clone(), data.join("prime/agent"), workspace.clone()] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let file = crate::prime::party_bridge_file(&data.join("prime"));
+        std::fs::write(&file, "{}").unwrap();
+        let layout = layout(&workspace, &[], &scope(&home, &data, true));
+        assert!(!layout.hidden.iter().any(|hidden| file.starts_with(hidden)));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
     fn kernel_workspace_covering_home_is_not_writable_and_prime_config_is_locked() {
         let base = canonical(&std::env::temp_dir()).join(format!("claakecode-cover-{}", uuid::Uuid::new_v4()));
         let (home, data) = (base.join("home"), base.join("data"));

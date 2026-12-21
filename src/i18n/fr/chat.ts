@@ -78,6 +78,7 @@ export const chat: typeof en = {
     title: "RLM · confiance locale",
     isolatedBefore: "L'agent travaille dans un worktree isolé : ",
     isolatedAfter: ". Avec la sandbox activée (réglages Outils), les nouveaux kernels ne lisent pas les identifiants et n'écrivent qu'ici et dans le dossier principal du projet. Sinon l'agent s'exécute avec vos droits.",
+    modesNote: " Ask et Plan sont une consigne donnée à l'agent, pas un verrou : il peut quand même écrire des fichiers. Vous êtes prévenu quand il le fait.",
     noWorktree: "Aucun worktree associé : cette conversation ne peut pas lancer l'agent.",
   },
   conversations: {

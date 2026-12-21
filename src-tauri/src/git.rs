@@ -1116,6 +1116,48 @@ fn status_files(repo_root: &Path) -> Result<Vec<GitStatusFile>> {
     Ok(parse_status(&output.stdout))
 }
 
+/// What a worktree holds, cheap to take: HEAD, and per changed or untracked file its status, size
+/// and modification time. Two snapshots differ where the agent touched a file.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(super) struct WorktreeSnapshot {
+    head: Option<String>,
+    files: std::collections::BTreeMap<String, String>,
+}
+
+pub(super) fn worktree_snapshot(root: &Path) -> Result<WorktreeSnapshot> {
+    let files = status_files(root)?
+        .into_iter()
+        .map(|file| {
+            let state = match std::fs::metadata(root.join(&file.path)) {
+                Ok(meta) => {
+                    let modified = meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+                    format!("{}:{}", meta.len(), modified.map_or(0, |d| d.as_nanos()))
+                }
+                Err(_) => "gone".to_string(),
+            };
+            (file.path, format!("{}{} {state}", file.index_status, file.worktree_status))
+        })
+        .collect();
+    Ok(WorktreeSnapshot { head: current_head(root), files })
+}
+
+/// Paths that differ between two snapshots, sorted; a moved HEAD adds a `(new commit)` entry.
+pub(super) fn changed_files(before: &WorktreeSnapshot, after: &WorktreeSnapshot) -> Vec<String> {
+    let mut changed: Vec<String> = before
+        .files
+        .keys()
+        .chain(after.files.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|path| before.files.get(*path) != after.files.get(*path))
+        .cloned()
+        .collect();
+    if before.head != after.head {
+        changed.push("(new commit)".to_string());
+    }
+    changed
+}
+
 fn parse_status(raw: &str) -> Vec<GitStatusFile> {
     let mut files = Vec::new();
     let mut parts = raw.split('\0').filter(|part| !part.is_empty()).peekable();
@@ -1821,6 +1863,23 @@ mod tests {
         assert!(!local_branch_exists(&repo, "old").expect("old branch missing"));
         assert!(local_branch_exists(&repo, "new").expect("new branch exists"));
         fs::remove_dir_all(repo).ok();
+    }
+
+    #[test]
+    fn worktree_snapshots_show_what_changed_during_a_turn() {
+        let repo = init_test_repo("snapshot");
+        fs::write(repo.join("README.md"), "dirty before\n").unwrap();
+        let before = worktree_snapshot(&repo).unwrap();
+        assert!(changed_files(&before, &worktree_snapshot(&repo).unwrap()).is_empty());
+        fs::write(repo.join("README.md"), "dirty before and edited\n").unwrap();
+        fs::write(repo.join("new.txt"), "x").unwrap();
+        let after = worktree_snapshot(&repo).unwrap();
+        assert_eq!(changed_files(&before, &after), vec!["README.md".to_string(), "new.txt".to_string()]);
+        run_test_git(&repo, &["add", "-A"]);
+        run_test_git(&repo, &["commit", "-m", "agent commit"]);
+        let committed = worktree_snapshot(&repo).unwrap();
+        assert!(changed_files(&after, &committed).contains(&"(new commit)".to_string()));
+        fs::remove_dir_all(&repo).ok();
     }
 
     #[cfg(not(target_os = "windows"))]

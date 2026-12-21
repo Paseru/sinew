@@ -32,26 +32,70 @@ const MEMORY_DISABLED_TURN_NOTE: &str = "[Claake: memory is disabled for this co
 
 /// Per-turn text sent to Prime: prefixed by the memory-off note when learning is disabled.
 #[cfg(test)]
-fn turn_prompt(text: &str, learning: bool, lessons: Option<&str>) -> String {
+fn turn_prompt(text: &str, learning: bool, lessons: &LessonsUpdate) -> String {
     turn_prompt_with_party(text, learning, lessons, None)
+}
+
+async fn lessons_sent_hash(state: &DesktopState, conversation_id: &str) -> Option<u64> {
+    let sent = state.rlm.lock().await.lessons_sent.clone();
+    let sent = sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    sent.get(conversation_id).copied()
+}
+
+/// What the turn says about lessons. The block stays in Prime's transcript, so it is sent only
+/// when it differs from the one last sent in this conversation.
+#[derive(Debug, PartialEq)]
+enum LessonsUpdate {
+    Unchanged,
+    Replace(String),
+    /// Lessons were sent before and none apply now.
+    Clear,
+}
+
+fn lessons_hash(block: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    block.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// `last_sent`: hash of the block last sent in this conversation since the app started.
+fn lessons_update(last_sent: Option<u64>, lessons: Option<&str>) -> LessonsUpdate {
+    match (last_sent, lessons) {
+        (None, None) => LessonsUpdate::Unchanged,
+        (Some(_), None) => LessonsUpdate::Clear,
+        (Some(hash), Some(block)) if hash == lessons_hash(block) => LessonsUpdate::Unchanged,
+        (_, Some(block)) => LessonsUpdate::Replace(block.to_string()),
+    }
 }
 
 /// Per-turn text sent to Prime including the bounded `<party_context>` digest when active.
 fn turn_prompt_with_party(
     text: &str,
     learning: bool,
-    lessons: Option<&str>,
-    party_digest: Option<&str>,
+    lessons: &LessonsUpdate,
+    party_block: Option<&str>,
 ) -> String {
     let base = if !learning {
         format!("{MEMORY_DISABLED_TURN_NOTE}\n\n{text}")
     } else {
-        let reminder = lessons.unwrap_or("No Claake lessons apply to this turn.");
-        format!("[Claake: learning is enabled. The following lesson selection replaces earlier Claake lesson blocks for this turn.]\n{reminder}\n\n{text}")
+        match lessons {
+            LessonsUpdate::Unchanged => text.to_string(),
+            LessonsUpdate::Replace(block) => format!("[Claake: learning is enabled. This lesson selection replaces earlier Claake lesson blocks.]\n{block}\n\n{text}"),
+            LessonsUpdate::Clear => format!("[Claake: earlier Claake lesson blocks no longer apply.]\n\n{text}"),
+        }
     };
-    match party_digest {
+    match party_block {
         Some(block) if !block.trim().is_empty() => format!("{block}\n\n{base}"),
         _ => base,
+    }
+}
+
+/// Bridge note (only when Party is in use) followed by the bounded party digest.
+fn party_turn_block(bridge_note: Option<String>, digest: Option<String>) -> Option<String> {
+    match (bridge_note, digest) {
+        (Some(note), Some(digest)) => Some(format!("{note}\n\n{digest}")),
+        (note, digest) => note.or(digest),
     }
 }
 
@@ -159,12 +203,145 @@ pub(super) struct RlmRuntime {
     sessions: HashMap<String, RlmSession>,
     /// Prime provider ids the running daemon was started with.
     providers: Vec<String>,
-    observers: HashMap<String, tokio::task::JoinHandle<()>>,
+    observers: HashMap<String, Observer>,
+    /// conversation id -> hash of the lesson block last sent (in memory: sent again after a restart
+    /// or a compaction, which drops the block from the transcript).
+    /// Shared with the observers, which forget a conversation's hash when Prime compacts it.
+    lessons_sent: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    /// conversation id -> RLM worktree as it was when an Ask or Plan turn started.
+    mode_baselines: ModeBaselines,
+    /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
+    factory_turns: usize,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
     auth_sync: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub(super) type SharedRlm = Arc<Mutex<RlmRuntime>>;
+
+/// Relay task of one RLM conversation. `stop` makes it release the conversation itself, so its
+/// reply is saved and the chat never stays "running".
+struct Observer {
+    task: tokio::task::JoinHandle<()>,
+    stop: tokio::sync::oneshot::Sender<()>,
+}
+
+/// Stops every observer and waits until each one released its conversation.
+async fn stop_observers(runtime: &mut RlmRuntime) {
+    let mut tasks = Vec::new();
+    for (_, Observer { task, stop }) in runtime.observers.drain() {
+        let _ = stop.send(());
+        tasks.push(task);
+    }
+    for mut task in tasks {
+        if tokio::time::timeout(Duration::from_secs(3), &mut task).await.is_err() {
+            task.abort();
+        }
+    }
+}
+
+/// Ask and Plan are only an instruction to the kernel, which can write to its worktree: the
+/// worktree is compared when the turn ends and the user is told about any change.
+struct ModeBaseline {
+    mode: &'static str,
+    worktree: std::path::PathBuf,
+    before: crate::git::WorktreeSnapshot,
+}
+
+type ModeBaselines = Arc<std::sync::Mutex<HashMap<String, ModeBaseline>>>;
+
+const MODE_NOTICE_MAX_FILES: usize = 10;
+
+fn read_only_mode_name(mode: Option<AgentModeInput>) -> Option<&'static str> {
+    match mode {
+        Some(AgentModeInput::Ask) => Some("Ask"),
+        Some(AgentModeInput::Plan) => Some("Plan"),
+        _ => None,
+    }
+}
+
+fn mode_change_notice(mode: &str, files: &[String]) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let shown = files.iter().take(MODE_NOTICE_MAX_FILES).cloned().collect::<Vec<_>>().join(", ");
+    let more = match files.len().saturating_sub(MODE_NOTICE_MAX_FILES) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    Some(format!("The agent changed files in {mode} mode: {shown}{more}. {mode} is an instruction, not a lock. Nothing was reverted."))
+}
+
+/// Starts the comparison for an Ask or Plan turn, or drops a stale one for any other turn. A turn
+/// already running keeps its baseline: the files it touched are not the next message's.
+async fn record_mode_baseline(
+    state: &DesktopState, baselines: &ModeBaselines, conversation_id: &str,
+    worktree: &std::path::Path, mode: Option<&'static str>,
+) {
+    if state.active_turns.lock().await.contains_key(conversation_id) {
+        return;
+    }
+    let baseline = match mode {
+        Some(mode) => {
+            let root = worktree.to_path_buf();
+            tokio::task::spawn_blocking(move || crate::git::worktree_snapshot(&root).map(|before| (root, before)))
+                .await
+                .ok()
+                .and_then(|snapshot| snapshot.ok())
+                .map(|(worktree, before)| ModeBaseline { mode, worktree, before })
+        }
+        None => None,
+    };
+    let mut map = baselines.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match baseline {
+        Some(baseline) => { map.insert(conversation_id.to_string(), baseline); }
+        None => { map.remove(conversation_id); }
+    }
+}
+
+/// At the end of a turn: the notice to show when an Ask or Plan turn changed files.
+async fn mode_change_after_turn(baselines: &ModeBaselines, conversation_id: &str) -> Option<String> {
+    let baseline = baselines.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(conversation_id)?;
+    tokio::task::spawn_blocking(move || {
+        let after = crate::git::worktree_snapshot(&baseline.worktree).ok()?;
+        mode_change_notice(baseline.mode, &crate::git::changed_files(&baseline.before, &after))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// An RLM or Factory turn is using the daemon.
+async fn daemon_busy(state: &DesktopState, runtime: &RlmRuntime) -> bool {
+    if runtime.factory_turns > 0 {
+        return true;
+    }
+    let active = state.active_turns.lock().await;
+    runtime.sessions.keys().any(|conversation| active.contains_key(conversation))
+}
+
+#[derive(Debug, PartialEq)]
+enum DaemonPlan {
+    Keep,
+    Restart,
+}
+
+/// Prime only learns a new provider at start, so a changed provider set needs a restart, which
+/// kills every running turn. A provider that is only missing because its token refresh failed is
+/// still signed in. A real change waits for the next send with no active turn.
+fn daemon_plan(alive: bool, running: &[String], wanted: &[String], refresh_failed: &[String], busy: bool) -> DaemonPlan {
+    if !alive {
+        return DaemonPlan::Restart;
+    }
+    let mut expected = wanted.to_vec();
+    expected.extend(refresh_failed.iter().filter(|id| running.contains(id)).cloned());
+    expected.sort();
+    expected.dedup();
+    if expected == running || busy {
+        DaemonPlan::Keep
+    } else {
+        DaemonPlan::Restart
+    }
+}
 
 struct RlmSession {
     /// Prime activeSessionId
@@ -177,21 +354,32 @@ struct RlmSession {
 /// classic chat). Each OAuth token is refreshed by Claake's own provider code first; Prime only
 /// receives the access token. Returns Prime provider id -> credential.
 async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
+    collect_credentials_checked().await.0
+}
+
+/// Same as `collect_credentials`, plus the Prime ids of providers that are signed in but whose
+/// token refresh failed now (network down, server error). Those are missing from the credentials
+/// without the user having signed out.
+async fn collect_credentials_checked() -> (Vec<(String, prime::PrimeCredential)>, Vec<String>) {
     use prime::PrimeCredential;
     let mut credentials = Vec::new();
+    let mut refresh_failed = Vec::new();
     let http = reqwest::Client::new();
     if let Ok(Some(credential)) = claakecode_anthropic::Credential::load_default() {
-        if let Ok(access) = credential.bearer_or_key(&http).await {
-            let expires_ms = claakecode_anthropic::load_default_auth_status()
-                .ok()
-                .and_then(|status| status.expires_at_ms)
-                .unwrap_or(0);
-            credentials.push(("anthropic".to_string(), PrimeCredential::OAuth { access, expires_ms, account_id: None }));
+        match credential.bearer_or_key(&http).await {
+            Ok(access) => {
+                let expires_ms = claakecode_anthropic::load_default_auth_status()
+                    .ok()
+                    .and_then(|status| status.expires_at_ms)
+                    .unwrap_or(0);
+                credentials.push(("anthropic".to_string(), PrimeCredential::OAuth { access, expires_ms, account_id: None }));
+            }
+            Err(_) => refresh_failed.push("anthropic".to_string()),
         }
     }
     if let Ok(Some(credential)) = claakecode_openai::Credential::load_default() {
-        if let Ok(bearer) = credential.bearer(&http).await {
-            if bearer.is_oauth {
+        match credential.bearer(&http).await {
+            Ok(bearer) if bearer.is_oauth => {
                 // ChatGPT login = Prime's Codex subscription provider.
                 let expires_ms = claakecode_openai::load_default_auth_status()
                     .ok()
@@ -201,9 +389,9 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
                     "openai-codex".to_string(),
                     PrimeCredential::OAuth { access: bearer.token, expires_ms, account_id: bearer.account_id },
                 ));
-            } else {
-                credentials.push(("openai".to_string(), PrimeCredential::ApiKey(bearer.token)));
             }
+            Ok(bearer) => credentials.push(("openai".to_string(), PrimeCredential::ApiKey(bearer.token))),
+            Err(_) => refresh_failed.push("openai-codex".to_string()),
         }
     }
     if let Ok(Some(key)) = claakecode_openrouter::load_default_api_key() {
@@ -215,7 +403,7 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
     if let Ok(Some(key)) = claakecode_google::gemini_auth::load_default_api_key() {
         credentials.push((PRIME_GEMINI_PROVIDER.to_string(), PrimeCredential::ApiKey(key)));
     }
-    credentials
+    (credentials, refresh_failed)
 }
 
 /// How often the running daemon's auth.json is compared with Claake's credentials.
@@ -391,32 +579,42 @@ fn sidecar_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Refreshes credentials into Prime's auth.json before every turn, then makes sure a daemon is
-/// running. A daemon is restarted when the set of signed-in providers changed, because Prime
-/// only re-reads auth.json for credentials it already knows; sessions reopen via `sessionPath`.
+/// running. A daemon is restarted when the set of signed-in providers changed (see `daemon_plan`),
+/// because Prime only re-reads auth.json for credentials it already knows; sessions reopen via
+/// `sessionPath`.
 async fn ensure_sidecar(
     runtime: &mut RlmRuntime,
     data_root: &std::path::Path,
+    busy: bool,
 ) -> std::result::Result<(std::path::PathBuf, Vec<(String, prime::PrimeCredential)>), String> {
-    let credentials = collect_credentials().await;
+    let (credentials, refresh_failed) = collect_credentials_checked().await;
     if credentials.is_empty() {
-        return Err("RLM chat needs a signed-in provider: connect Anthropic, OpenAI, OpenRouter, Mistral or Gemini API in Settings".into());
+        return Err(if refresh_failed.is_empty() {
+            "RLM chat needs a signed-in provider: connect Anthropic, OpenAI, OpenRouter, Mistral or Gemini API in Settings"
+        } else {
+            "RLM chat could not refresh your sign-in: check the network and try again"
+        }
+        .into());
     }
     let prime_dir = data_root.join("prime");
     std::fs::create_dir_all(&prime_dir).map_err(|err| err.to_string())?;
     let prime_dir = std::fs::canonicalize(&prime_dir).map_err(|err| err.to_string())?;
     let agent_dir = prime_dir.join("agent");
-    prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
+    // A running daemon keeps the entry of a provider whose refresh failed (`keep_auth_current` merges).
+    if refresh_failed.is_empty() || runtime.sidecar.is_none() {
+        prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
+    }
     let providers = provider_set(&credentials);
     if let Some(sidecar) = &runtime.sidecar {
         let alive = prime::daemon_alive(&sidecar.socket).await;
-        if alive && runtime.providers == providers {
+        if daemon_plan(alive, &runtime.providers, &providers, &refresh_failed, busy) == DaemonPlan::Keep {
             return Ok((sidecar.socket.clone(), credentials));
         }
+        stop_observers(runtime).await;
         if let Some(sidecar) = runtime.sidecar.take() {
             let _ = sidecar.stop().await;
         }
         runtime.sessions.clear();
-        for (_, task) in runtime.observers.drain() { task.abort(); }
         if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     }
     let sidecar = Sidecar::start(&SidecarConfig {
@@ -479,23 +677,31 @@ pub(super) async fn factory_prompt(
     let model = ModelInput { provider: provider.to_string(), name: name.to_string(), use_1m_context: None };
     let (socket, credentials) = {
         let mut runtime = state.rlm.lock().await;
-        ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?
+        let busy = daemon_busy(state, &runtime).await;
+        let daemon = ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
+        runtime.factory_turns += 1;
+        daemon
     };
-    let session_id = match session {
-        Some(id) => id,
-        None => {
-            let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-            prime::create_session(&socket, root, &format!("factory-{role}-{tag:x}"), None)
-                .await.map_err(error_to_string)?
-        }
-    };
-    apply_model(state, &socket, &session_id, &model, None, &credentials).await?;
-    let mut totals = claakecode_app::UsageTotals::default();
-    let started = std::time::Instant::now();
-    prime::run_prompt(&socket, &session_id, prompt, Duration::from_secs(idle), |event| {
-        if let AgentEvent::TokenUsage { usage, .. } = &event { totals.add(usage); }
-    }).await.map_err(error_to_string)?;
-    Ok((session_id, totals.to_json(started.elapsed())))
+    let result = async {
+        let session_id = match session {
+            Some(id) => id,
+            None => {
+                let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                prime::create_session(&socket, root, &format!("factory-{role}-{tag:x}"), None)
+                    .await.map_err(error_to_string)?
+            }
+        };
+        apply_model(state, &socket, &session_id, &model, None, &credentials).await?;
+        let mut totals = claakecode_app::UsageTotals::default();
+        let started = std::time::Instant::now();
+        prime::run_prompt(&socket, &session_id, prompt, Duration::from_secs(idle), |event| {
+            if let AgentEvent::TokenUsage { usage, .. } = &event { totals.add(usage); }
+        }).await.map_err(error_to_string)?;
+        Ok((session_id, totals.to_json(started.elapsed())))
+    }.await;
+    let mut runtime = state.rlm.lock().await;
+    runtime.factory_turns = runtime.factory_turns.saturating_sub(1);
+    result
 }
 
 #[tauri::command]
@@ -559,8 +765,9 @@ pub(super) async fn send_rlm_message(
     let selection = (input.model.as_ref().map(|model| format!("{}/{}", model.provider, model.name)), input.thinking);
     let (socket, session_id, credentials, applied) = {
         let mut runtime = state.rlm.lock().await;
+        let busy = daemon_busy(&state, &runtime).await;
         let (socket, credentials) =
-            ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?;
+            ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
         let session_id = match runtime.sessions.get(&input.conversation_id) {
             Some(session) => session.id.clone(),
             None => {
@@ -599,29 +806,31 @@ pub(super) async fn send_rlm_message(
         }
     }
     ensure_observer(&app, state.inner(), &workspace_id, &input.conversation_id, &socket, &session_id).await?;
+    let baselines = state.rlm.lock().await.mode_baselines.clone();
+    record_mode_baseline(&state, &baselines, &input.conversation_id, &worktree, read_only_mode_name(input.mode)).await;
+    let learning = state.store.learning_enabled_for(&input.conversation_id);
     let lessons = state.store.lessons_prompt_for(&input.conversation_id, &text);
+    let lessons_update = lessons_update(lessons_sent_hash(&state, &input.conversation_id).await, lessons.as_deref());
     let mut text_for_mode = mode_prompt(&text, input.mode);
     if input.voice {
         text_for_mode = format!("{}\n\n{text_for_mode}", crate::voice::VOICE_TURN_NOTE);
     }
     let party_digest = crate::party::context_digest_for_workspace(&state, &root);
-    let party_bridge_note = crate::party::ensure_loopback_bridge(&app, &state)
-        .await
-        .map(|info| crate::party::rlm_party_tool_note(&info, &root, &input.conversation_id));
-    let combined_party = match (party_bridge_note, party_digest) {
-        (Some(note), Some(digest)) => Some(format!("{note}\n\n{digest}")),
-        (Some(note), None) => Some(note),
-        (None, Some(digest)) => Some(digest),
-        (None, None) => None,
-    };
-    let prompt = turn_prompt_with_party(
-        &text_for_mode,
-        state.store.learning_enabled_for(&input.conversation_id),
-        lessons.as_deref(),
-        combined_party.as_deref(),
-    );
+    let bridge_file = prime::party_bridge_file(&state.store.path().parent().ok_or("no data dir")?.join("prime"));
+    let party_bridge_note = crate::party::rlm_party_bridge_note(&app, &state, &root, &bridge_file).await;
+    let party_block = party_turn_block(party_bridge_note, party_digest);
+    let prompt = turn_prompt_with_party(&text_for_mode, learning, &lessons_update, party_block.as_deref());
     prime::call(&socket, serde_json::json!({"type":"prompt","activeSessionId":session_id,"message":prompt,"streamingBehavior":"followUp"}),
         Duration::from_secs(30), |_| {}).await.map_err(error_to_string)?;
+    if learning {
+        let sent = state.rlm.lock().await.lessons_sent.clone();
+        let mut sent = sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match &lessons_update {
+            LessonsUpdate::Replace(block) => { sent.insert(input.conversation_id.clone(), lessons_hash(block)); }
+            LessonsUpdate::Clear => { sent.remove(&input.conversation_id); }
+            LessonsUpdate::Unchanged => {}
+        }
+    }
     if input.mode == Some(AgentModeInput::Goal) {
         // Goal mode: after the user turn, Prime continues natively within this token budget and stops when idle.
         let objective = text.chars().take(3_900).collect::<String>().replace('\n', " ");
@@ -639,8 +848,11 @@ async fn ensure_observer(
     socket: &std::path::Path, session_id: &str,
 ) -> std::result::Result<(), String> {
     let mut runtime = state.rlm.lock().await;
-    if runtime.observers.get(conversation_id).is_some_and(|task| !task.is_finished()) { return Ok(()); }
+    if runtime.observers.get(conversation_id).is_some_and(|observer| !observer.task.is_finished()) { return Ok(()); }
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (stop, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let lessons_sent = runtime.lessons_sent.clone();
+    let baselines = runtime.mode_baselines.clone();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = app.clone();
     let state = state.clone();
@@ -650,7 +862,9 @@ async fn ensure_observer(
     let socket = socket.to_path_buf();
     let session_id = session_id.to_string();
     let task = tokio::spawn(async move {
-        let observer = prime::observe_session(&socket, &session_id, ready_tx, |event| { let _ = tx.send(event); });
+        let observer = prime::observe_session_with_compaction(&socket, &session_id, ready_tx, |event| { let _ = tx.send(event); }, || {
+            lessons_sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&conversation_id);
+        });
         tokio::pin!(observer);
         let mut reply = String::new();
         let mut measurement: Option<claakecode_app::model_turns::TurnMeasurement> = None;
@@ -662,10 +876,15 @@ async fn ensure_observer(
                         let message = error_to_string(error);
                         let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
                     }
-                    clear_rlm_active(&app, &state, &conversation_id).await;
+                    break;
+                }
+                _ = &mut stop_rx => {
+                    let message = "The RLM engine stopped: this turn was ended.".to_string();
+                    let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
                     break;
                 }
             };
+            let mut mode_notice = None;
             match &event {
                 AgentEvent::TurnStarted => {
                     state.active_turns.lock().await.insert(conversation_id.clone(), TurnCancel::empty());
@@ -688,25 +907,42 @@ async fn ensure_observer(
                 AgentEvent::ToolStarted { .. } => if let Some(m) = measurement.as_mut() { m.record.tool_calls += 1; },
                 AgentEvent::ToolFinished { is_error: true, .. } => if let Some(m) = measurement.as_mut() { m.record.tool_errors += 1; },
                 AgentEvent::TurnFinished { .. } | AgentEvent::Interrupted | AgentEvent::Error { .. } => {
-                    if !reply.is_empty() {
-                        let _ = state.store.append_conversation_message(&workspace_id, &conversation_id,
-                            &claakecode_core::ChatMessage::assistant_text(std::mem::take(&mut reply)));
+                    if let Some(message) = unsaved_reply(&mut reply) {
+                        let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
                     }
                     if let Some(mut m) = measurement.take() {
                         if matches!(&event, AgentEvent::Interrupted) { m.record.status = "interrupted".into(); }
                         if matches!(&event, AgentEvent::Error { .. }) { m.record.status = "error".into(); }
                         let _ = state.store.record_model_turn(&m.finish());
                     }
+                    mode_notice = mode_change_after_turn(&baselines, &conversation_id).await;
                     clear_rlm_active(&app, &state, &conversation_id).await;
                 }
                 _ => {}
             }
             let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &event);
+            if let Some(message) = mode_notice {
+                let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
+            }
         }
+        // The observer ended without a terminal event: keep the text the user already saw.
+        if let Some(message) = unsaved_reply(&mut reply) {
+            let _ = state.store.append_conversation_message(&workspace_id, &conversation_id, &message);
+        }
+        if let Some(mut m) = measurement.take() {
+            m.record.status = "error".into();
+            let _ = state.store.record_model_turn(&m.finish());
+        }
+        clear_rlm_active(&app, &state, &conversation_id).await;
     });
-    runtime.observers.insert(observer_key, task);
+    runtime.observers.insert(observer_key, Observer { task, stop });
     drop(runtime);
     ready_rx.await.map_err(|_| "RLM observer could not attach".to_string())
+}
+
+/// The assistant text received and not saved yet, taken so that it is saved exactly once.
+fn unsaved_reply(reply: &mut String) -> Option<claakecode_core::ChatMessage> {
+    (!reply.is_empty()).then(|| claakecode_core::ChatMessage::assistant_text(std::mem::take(reply)))
 }
 
 async fn clear_rlm_active(app: &AppHandle, state: &DesktopState, conversation_id: &str) {
@@ -852,7 +1088,7 @@ pub(super) async fn restart_python_runtime(state: State<'_, DesktopState>) -> st
 /// Stops the sidecar; called on app exit so no daemon outlives Claake Code.
 pub(super) async fn shutdown_rlm(rlm: &SharedRlm) {
     let mut runtime = rlm.lock().await;
-    for (_, task) in runtime.observers.drain() { task.abort(); }
+    stop_observers(&mut runtime).await;
     if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     runtime.sessions.clear();
     runtime.providers.clear();
@@ -871,6 +1107,58 @@ mod learning_tests {
         let credentials = [(PRIME_GEMINI_PROVIDER.into(), prime::PrimeCredential::ApiKey("fake".into()))];
         assert_eq!(prime_provider(GEMINI_API_PROVIDER, &credentials).unwrap(), "google");
         assert!(prime_provider("google", &credentials).is_err());
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_failed_token_refresh_never_restarts_the_daemon() {
+        let running = ids(&["anthropic", "openai-codex"]);
+        let wanted = ids(&["openai-codex"]);
+        assert_eq!(daemon_plan(true, &running, &wanted, &ids(&["anthropic"]), false), DaemonPlan::Keep);
+        // Signed out for real: the daemon restarts when nothing runs.
+        assert_eq!(daemon_plan(true, &running, &wanted, &[], false), DaemonPlan::Restart);
+    }
+
+    #[test]
+    fn a_provider_added_or_removed_waits_for_a_send_without_active_turn() {
+        let running = ids(&["anthropic"]);
+        let added = ids(&["anthropic", "openrouter"]);
+        assert_eq!(daemon_plan(true, &running, &added, &[], true), DaemonPlan::Keep);
+        assert_eq!(daemon_plan(true, &running, &added, &[], false), DaemonPlan::Restart);
+        assert_eq!(daemon_plan(true, &added, &running, &[], true), DaemonPlan::Keep);
+        assert_eq!(daemon_plan(true, &added, &running, &[], false), DaemonPlan::Restart);
+        assert_eq!(daemon_plan(true, &running, &running, &[], true), DaemonPlan::Keep);
+    }
+
+    #[test]
+    fn a_dead_daemon_is_restarted_even_when_turns_look_active() {
+        let running = ids(&["anthropic"]);
+        assert_eq!(daemon_plan(false, &running, &running, &[], true), DaemonPlan::Restart);
+    }
+
+    #[test]
+    fn a_changed_file_in_ask_or_plan_mode_is_reported_with_at_most_ten_names() {
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Ask)), Some("Ask"));
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Plan)), Some("Plan"));
+        assert_eq!(read_only_mode_name(Some(AgentModeInput::Goal)), None);
+        assert_eq!(read_only_mode_name(None), None);
+        assert_eq!(mode_change_notice("Ask", &[]), None);
+        let few = mode_change_notice("Ask", &ids(&["a.rs", "b.rs"])).unwrap();
+        assert!(few.starts_with("The agent changed files in Ask mode: a.rs, b.rs.") && few.contains("not a lock"));
+        let many: Vec<String> = (0..13).map(|n| format!("f{n}.rs")).collect();
+        let notice = mode_change_notice("Plan", &many).unwrap();
+        assert!(notice.contains("f9.rs") && !notice.contains("f10.rs") && notice.contains("and 3 more"));
+    }
+
+    #[test]
+    fn the_reply_is_saved_once_whether_or_not_a_terminal_event_came() {
+        let mut reply = String::from("partial answer");
+        assert!(unsaved_reply(&mut reply).is_some());
+        assert!(unsaved_reply(&mut reply).is_none());
+        assert!(unsaved_reply(&mut String::new()).is_none());
     }
 
     #[test]
@@ -892,21 +1180,43 @@ mod learning_tests {
 
     #[test]
     fn rlm_turn_prompt_carries_learning_switch() {
-        let on = turn_prompt("salut", true, Some("<validated_lessons>new</validated_lessons>"));
+        let block = "<validated_lessons>new</validated_lessons>";
+        let on = turn_prompt("salut", true, &LessonsUpdate::Replace(block.into()));
         assert!(on.contains("learning is enabled") && on.contains("new"));
-        let off = turn_prompt("salut", false, Some("must not appear"));
+        let off = turn_prompt("salut", false, &LessonsUpdate::Replace("must not appear".into()));
         assert!(!off.contains("must not appear"));
         assert!(off.starts_with("[Claake: memory is disabled"));
         assert!(off.ends_with("\n\nsalut"));
+        assert_eq!(turn_prompt("salut", true, &LessonsUpdate::Unchanged), "salut");
+        assert!(!turn_prompt("salut", true, &LessonsUpdate::Unchanged).contains("No Claake lessons"));
+    }
+
+    #[test]
+    fn lessons_are_sent_only_when_their_content_changed() {
+        let block = "<validated_lessons>\n- a: b\n</validated_lessons>";
+        assert_eq!(lessons_update(None, None), LessonsUpdate::Unchanged);
+        assert_eq!(lessons_update(None, Some(block)), LessonsUpdate::Replace(block.into()));
+        assert_eq!(lessons_update(Some(lessons_hash(block)), Some(block)), LessonsUpdate::Unchanged);
+        assert_eq!(lessons_update(Some(lessons_hash(block)), Some("other")), LessonsUpdate::Replace("other".into()));
+        assert_eq!(lessons_update(Some(lessons_hash(block)), None), LessonsUpdate::Clear);
+    }
+
+    #[test]
+    fn the_party_block_is_the_note_when_party_is_in_use_then_the_digest() {
+        let digest = "<party_context untrusted=\"true\">\nMembers: @alice\n</party_context>".to_string();
+        assert_eq!(party_turn_block(None, None), None);
+        assert_eq!(party_turn_block(None, Some(digest.clone())), Some(digest.clone()));
+        let both = party_turn_block(Some("bridge note".into()), Some(digest)).unwrap();
+        assert!(both.starts_with("bridge note\n\n<party_context"));
     }
 
     #[test]
     fn rlm_turn_prompt_carries_bounded_party_context() {
         let digest = "<party_context untrusted=\"true\">\nMembers: @alice(rlm:party/auth/alice)\n</party_context>";
-        let with_party = turn_prompt_with_party("code auth", true, None, Some(digest));
+        let with_party = turn_prompt_with_party("code auth", true, &LessonsUpdate::Unchanged, Some(digest));
         assert!(with_party.starts_with("<party_context untrusted=\"true\">"));
         assert!(with_party.ends_with("\n\ncode auth"));
-        let without_party = turn_prompt_with_party("code auth", true, None, None);
+        let without_party = turn_prompt_with_party("code auth", true, &LessonsUpdate::Unchanged, None);
         assert!(!without_party.contains("<party_context"));
     }
 }
