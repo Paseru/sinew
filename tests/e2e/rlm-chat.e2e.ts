@@ -249,7 +249,8 @@ test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, br
   await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
   const page = surfaceOf(engine)!.page();
   await page.screenshot({ path: '.e2e/shots/rlm-activity.png' });
-  await expect(screen.getByText('audit-core', { exact: false })).toBeVisible();
+  // The sub-agent also visits Claaky's room (game layer): look in the strip.
+  await page.locator('.rlm-agents').getByText('audit-core', { exact: false }).waitFor();
   await page.getByText("files = list(root.rglob('*.py'))").first().click();
   await expect(screen.getByText('print(len(files))', { exact: false })).toBeVisible();
   await page.waitForTimeout(600);
@@ -527,4 +528,109 @@ test('Tickets admin: a fix that cannot link its branch says so and queues nothin
   await page.getByRole('button', { name: 'Corriger' }).click();
   await expect(screen.getByText("le ticket n'est pas lié à cette branche", { exact: false })).toBeVisible();
   expect(await browser.locator('textarea').first().inputValue()).toBe('');
+});
+
+const setTheme = (page: any, theme: 'light' | 'dark') =>
+  page.evaluate((t: string) => document.documentElement.setAttribute('data-theme', t), theme);
+
+test('Game layer: lesson cards get a rarity from the measured gain, candidates lie face down, switch off gives the plain list', async ({ app }) => {
+  await openApp(app, { seedLessons: true });
+  const page = await openSection(/^\s*Python persistant\s*$/);
+  await page.locator('.lesson-card').first().waitFor();
+  const cards: Array<{ title: string; rarity: string | null; faceDown: boolean; gain: string | null; buttons: number }> = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('.lesson-card')).map((el) => ({
+      title: el.querySelector('strong')!.textContent!,
+      rarity: el.getAttribute('data-rarity'),
+      faceDown: el.getAttribute('data-face-down') === 'true',
+      gain: el.querySelector('.lesson-card__gain')?.textContent ?? null,
+      // Edit, validate and delete: native buttons, reachable with Tab.
+      buttons: Array.from(el.querySelectorAll('button')).filter((b) => b.tabIndex >= 0).length,
+    })),
+  );
+  expect(cards.map((c) => c.rarity)).toEqual(['epic', 'rare', 'common', null, null]);
+  expect(cards.map((c) => c.faceDown)).toEqual([false, false, false, false, true]);
+  expect(cards[1].gain).toBe('+25 points, 8 essais');
+  expect(cards[3].gain).toBeNull();
+  expect(cards.every((c) => c.buttons >= 3)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 1500 });
+  await page.evaluate(() => document.getElementById('lessons-title')!.scrollIntoView({ block: 'start' }));
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `.e2e/shots/lesson-cards-${theme}.png` });
+  }
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /^\s*Python persistant\s*$/ }).click();
+  await page.locator('.rlm-memory__item').first().waitFor();
+  expect(await page.locator('.lesson-card').count()).toBe(0);
+  expect(await page.locator('section[aria-labelledby="lessons-title"] .rlm-memory__item').count()).toBe(5);
+  await setTheme(page, 'light');
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('Game layer: sub-agents visit Claaky\'s room, then leave with the switch off', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.claaky-empty canvas.claaky-room__canvas') as HTMLCanvasElement | null;
+    return !!canvas && canvas.style.opacity === '1';
+  });
+  expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  await page.locator('.claaky-room__visitor').first().waitFor();
+  await page.waitForTimeout(900);
+  const visitors: Array<{ name: string; pose: string | null }> = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('.claaky-room__visitor')).map((el) => ({
+      name: el.querySelector('.claaky-room__visitor-name')!.textContent!,
+      pose: el.querySelector('svg.claaky')!.getAttribute('data-state'),
+    })),
+  );
+  expect(visitors).toEqual([{ name: 'audit-core', pose: 'working' }, { name: 'audit-front', pose: 'done' }]);
+  expect(await page.locator('.claaky-empty filter').count()).toBe(0);
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `.e2e/shots/claaky-visitors-${theme}.png` });
+  }
+  await setTheme(page, 'light');
+
+  // Frame pacing with the visitors on screen.
+  const stats: { fps: number; long: number } = await page.evaluate(`new Promise((resolve) => {
+    let frames = 0, long = 0, last = performance.now();
+    const t0 = last;
+    function tick(t) {
+      frames++;
+      if (t - last > 50) long++;
+      last = t;
+      if (t - t0 < 2000) requestAnimationFrame(tick);
+      else resolve({ fps: (frames * 1000) / (t - t0), long });
+    }
+    requestAnimationFrame(tick);
+  })`);
+  console.log('claaky room with visitors, frame pacing', JSON.stringify(stats));
+  expect(stats.fps).toBeGreaterThan(20);
+
+  // Clicking a visitor marks its line in the sub-agent strip.
+  await page.locator('.claaky-room__visitor').first().click();
+  expect(await page.locator('.rlm-agents__item[data-agent-id="a1"]').getAttribute('data-flash')).toBe('true');
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await page.locator('.rlm-agents').getByText('audit-core', { exact: false }).waitFor();
+  await page.waitForTimeout(600);
+  expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
+  expect(await page.locator('.claaky-empty canvas.claaky-room__canvas').count()).toBe(1);
 });

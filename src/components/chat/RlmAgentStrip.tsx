@@ -9,7 +9,7 @@ export function RlmAgentStrip({ agents }: { agents?: RlmAgentInfo[] }) {
   return (
     <div className="rlm-agents" role="list" aria-label={labels.label}>
       {agents.map((agent) => (
-        <div key={agent.id} className="rlm-agents__item" role="listitem" data-status={agent.status}>
+        <div key={agent.id} className="rlm-agents__item" role="listitem" data-status={agent.status} data-agent-id={agent.id}>
           <span className="rlm-agents__dot" aria-hidden="true" />
           <span className="rlm-agents__name">{agent.name}</span>
           <span className="rlm-agents__model" title={agent.model}>
