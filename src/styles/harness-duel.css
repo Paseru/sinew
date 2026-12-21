@@ -1,7 +1,7 @@
 .duel { --classic: #5b8def; --rlm: var(--accent); display: flex; flex-direction: column; gap: 14px; }
 .duel [data-h="classic"] { --side: var(--classic); }
 .duel [data-h="rlm"] { --side: var(--rlm); }
-.duel-form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.duel .duel-form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
 .duel-form label { display: grid; gap: 4px; font-size: 11.5px; color: var(--text-2); }
 .duel-form select, .duel-form input[type="number"], .duel-pick select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-1); color: var(--text-0); }
 .duel-form input[type="number"] { width: 64px; }

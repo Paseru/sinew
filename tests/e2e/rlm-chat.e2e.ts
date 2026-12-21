@@ -177,6 +177,26 @@ test('Settings: persistent Python section shows the Prime environment', async ({
   expect(await calls(browser, 'restart_python_runtime')).toHaveLength(1);
 });
 
+test('Benchmark: compares keeping and dropping reasoning', async ({ app, browser, screen }) => {
+  await openApp(app, { benchRuns: true });
+  await browser.locator('[title="Réglages"]').first().tap();
+  await screen.getByRole('button', 'Performance', { exact: false }).tap();
+  const page = surfaceOf(engine)!.page();
+  const duel = page.locator('.duel').first();
+  await duel.locator('.duel-tags button').nth(1).click();
+  // 3 tasks, 1 repetition, 2 sides: announced before any quota is used.
+  expect(await page.locator('[data-testid="duel-runs"]').innerText()).toContain('6');
+  await duel.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  // The form wraps inside its card, even in a narrow Settings pane.
+  expect(await page.locator('.duel-form').evaluate((form: any) => form.scrollWidth <= form.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1500, height: 1300 });
+  await duel.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/duel-compaction.png' });
+  expect(await calls(browser, 'start_bench_run')).toHaveLength(0);
+});
+
 test('Settings: model performance table, n warning and filters', async ({ app, browser, screen }) => {
   await openApp(app);
   await browser.locator('[title="Réglages"]').first().tap();
@@ -255,6 +275,7 @@ test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, br
   await expect(screen.getByText('print(len(files))', { exact: false })).toBeVisible();
   await page.waitForTimeout(600);
   await page.screenshot({ path: '.e2e/shots/rlm-activity-open.png' });
+  await expect(browser.locator('.turn-grade[data-grade="A"]').first()).toBeVisible();
   // Prime owns the RLM context: the classic estimate and compaction stay out of it.
   expect(await calls(browser, 'compact_conversation')).toHaveLength(0);
 });

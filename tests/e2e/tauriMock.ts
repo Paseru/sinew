@@ -31,6 +31,8 @@ export type MockOptions = {
   databaseTestFails?: boolean;
   /** Lessons learned at start: validated cards of each rarity, one unmeasured, one candidate. */
   seedLessons?: boolean;
+  /** Two finished bench runs of the reasoning comparison. */
+  benchRuns?: boolean;
   /** Party state at start; inactive on "github.com/acme/app" with no invites or friends by default. */
   party?: SeedParty;
 };
@@ -388,6 +390,10 @@ export function installTauriMock(options: MockOptions) {
       }
       agentEvent(input.conversationId, { type: "text_finished" });
       agentEvent(input.conversationId, { type: "turn_finished", duration_ms: 120 });
+      if (input.text.includes("python")) {
+        agentEvent(input.conversationId, { type: "turn_verification", state: "passed", command: "npm test", output: "" });
+        agentEvent(input.conversationId, { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "cache_misses" });
+      }
       c.saved.history.push({ role: "assistant", parts: [{ type: "text", text: reply }] });
       return null;
     },
@@ -457,7 +463,16 @@ export function installTauriMock(options: MockOptions) {
     },
     clear_model_stats: () => { statsCleared = true; return null; },
     get_active_benchmark_runs: () => [],
-    get_bench_runs: () => [],
+    get_bench_runs: () => (options.benchRuns ? [
+      { engine: "earlyDropReasoning", startedAtMs: 1797000600000, input: 31000, passed: [true, true, true, false], compactions: 2 },
+      { engine: "earlyKeepReasoning", startedAtMs: 1797000000000, input: 52000, passed: [true, true, true, false], compactions: 2 },
+    ].map((run) => ({
+      provider: "anthropic", model: "claude-opus-5-6", harness: "rlm", engine: run.engine, tags: ["bug"], startedAtMs: run.startedAtMs,
+      stopped: false, apiCostUsd: run.input / 100000,
+      outcomes: run.passed.map((passed, i) => ({ taskId: `task-${i}`, passed, compactions: run.compactions, toolRounds: 6, inputTokens: run.input,
+        outputTokens: 1800, cacheReadTokens: 0, cacheCreationTokens: 0, promptTokens: run.input, usage: "complete", durationMs: 42000, error: null })),
+    })) : []),
+    compare_bench_runs: () => ({ verdict: "noConclusion", firstCompactions: 8, secondCompactions: 8 }),
     count_bench_tasks: () => 3,
     factory_list: () => factoryRuns,
     factory_start: (input: { workspace: string; mode: "feature" | "bug"; intent: string }) => {

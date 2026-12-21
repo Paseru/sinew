@@ -81,7 +81,7 @@ export const sections = {
     history: "Duel",
     empty: "Aucun duel pour l'instant. Choisissez un modèle et des tâches, puis lancez.",
     classic: "Classique",
-    runs: (n: number) => `${n} essais réussis à lancer`,
+    runs: (n: number) => (n === 1 ? "1 essai" : `${n} essais`),
     tie: "Égalité",
     radarTitle: "Profil",
     axes: ["Réussite", "Vitesse", "Sobriété", "Outils", "Coût"],
