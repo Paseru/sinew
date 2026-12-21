@@ -403,7 +403,18 @@ export type CatalogModel = {
   supportsFast?: boolean;
   contextWindow1m?: number | null;
   hidden?: boolean;
+  /** API list price, USD per million tokens (absent = unknown). */
+  pricing?: CatalogRates | null;
 };
+
+export type CatalogRates = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+
+let catalogRates = new Map<string, CatalogRates>();
+
+/** API list price from the catalog, or null when the catalog does not know the model. */
+export function catalogPricing(provider: string, model: string): CatalogRates | null {
+  return catalogRates.get(`${provider}/${model}`) ?? null;
+}
 
 const BUILTIN_MODELS: readonly ModelEntry[] = [...MODELS];
 export const MODEL_ANNOUNCEMENTS_KEY = "claakecode:model-announcements:v1";
@@ -476,6 +487,9 @@ export function applyModelCatalog(catalog: readonly CatalogModel[] | null | unde
     ...(remote.length
       ? [...fromCatalog, ...BUILTIN_MODELS.filter((m) => !CATALOG_PROVIDERS.has(m.provider))]
       : BUILTIN_MODELS),
+  );
+  catalogRates = new Map(
+    remote.flatMap((m) => (m.pricing ? [[`${m.provider}/${m.id}`, m.pricing] as const] : [])),
   );
   models1mContextBeta = new Set(
     remote.length

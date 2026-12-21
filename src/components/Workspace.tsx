@@ -3173,6 +3173,7 @@ export function Workspace({
             </div>
           ) : (
           <ChatPane
+            surface={activeSurface}
             headTabs={surfaceTabs}
             headActions={autoComputeAction}
             belowHead={

@@ -974,7 +974,18 @@ export type AgentEvent =
       event: AgentEvent;
     }
   | { type: "agent_slept" }
+  | { type: "rlm_agents"; agents: RlmAgentInfo[] }
   | { type: "turn_finished"; duration_ms?: number | null };
+
+/** Direct sub-agent of an RLM chat, as reported by Prime. */
+export type RlmAgentInfo = {
+  id: string;
+  name: string;
+  /** `provider/model` as resolved by Prime. */
+  model: string;
+  status: "running" | "completed" | "error";
+  activity: string | null;
+};
 
 export type StreamTokenUsage = {
   input_tokens: number;

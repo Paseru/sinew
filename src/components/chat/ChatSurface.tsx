@@ -233,20 +233,23 @@ export function RlmLearnActions({
   onLearn: () => void;
 }) {
   const t = useT();
-  const [enabled, setEnabled] = useState(true);
+  // null = not loaded yet (or unreadable): shown off and locked, never "on" by default.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
+    setEnabled(null);
     void api.getConversationLearning(conversationId).then((v) => live && setEnabled(v)).catch(() => {});
     return () => {
       live = false;
     };
   }, [conversationId]);
   const toggle = async (next: boolean) => {
+    const previous = enabled;
     setEnabled(next);
     try {
       await api.setConversationLearning(conversationId, next);
     } catch {
-      setEnabled(!next);
+      setEnabled(previous);
     }
   };
   return (
@@ -255,14 +258,14 @@ export function RlmLearnActions({
         className="chat-head__action"
         title={t.chat.surface.learningToggleHint}
       >
-        <input type="checkbox" checked={enabled} onChange={(e) => void toggle(e.target.checked)} />
+        <input type="checkbox" checked={enabled === true} disabled={enabled === null} onChange={(e) => void toggle(e.target.checked)} />
         <span>{t.chat.surface.learningToggle}</span>
       </label>
       <button
         type="button"
         className="chat-head__action"
         onClick={onLearn}
-        disabled={disabled || !enabled}
+        disabled={disabled || enabled !== true}
         title={t.chat.surface.learnHint}
       >
         <Icon icon="solar:book-bookmark-linear" width={13} height={13} />
