@@ -159,12 +159,68 @@ pub(super) struct RlmRuntime {
     sessions: HashMap<String, RlmSession>,
     /// Prime provider ids the running daemon was started with.
     providers: Vec<String>,
-    observers: HashMap<String, tokio::task::JoinHandle<()>>,
+    observers: HashMap<String, Observer>,
+    /// Factory steps running in the daemon: they are not RLM conversations, yet a restart kills them.
+    factory_turns: usize,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
     auth_sync: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub(super) type SharedRlm = Arc<Mutex<RlmRuntime>>;
+
+/// Relay task of one RLM conversation. `stop` makes it release the conversation itself, so its
+/// reply is saved and the chat never stays "running".
+struct Observer {
+    task: tokio::task::JoinHandle<()>,
+    stop: tokio::sync::oneshot::Sender<()>,
+}
+
+/// Stops every observer and waits until each one released its conversation.
+async fn stop_observers(runtime: &mut RlmRuntime) {
+    let mut tasks = Vec::new();
+    for (_, Observer { task, stop }) in runtime.observers.drain() {
+        let _ = stop.send(());
+        tasks.push(task);
+    }
+    for mut task in tasks {
+        if tokio::time::timeout(Duration::from_secs(3), &mut task).await.is_err() {
+            task.abort();
+        }
+    }
+}
+
+/// An RLM or Factory turn is using the daemon.
+async fn daemon_busy(state: &DesktopState, runtime: &RlmRuntime) -> bool {
+    if runtime.factory_turns > 0 {
+        return true;
+    }
+    let active = state.active_turns.lock().await;
+    runtime.sessions.keys().any(|conversation| active.contains_key(conversation))
+}
+
+#[derive(Debug, PartialEq)]
+enum DaemonPlan {
+    Keep,
+    Restart,
+}
+
+/// Prime only learns a new provider at start, so a changed provider set needs a restart, which
+/// kills every running turn. A provider that is only missing because its token refresh failed is
+/// still signed in. A real change waits for the next send with no active turn.
+fn daemon_plan(alive: bool, running: &[String], wanted: &[String], refresh_failed: &[String], busy: bool) -> DaemonPlan {
+    if !alive {
+        return DaemonPlan::Restart;
+    }
+    let mut expected = wanted.to_vec();
+    expected.extend(refresh_failed.iter().filter(|id| running.contains(id)).cloned());
+    expected.sort();
+    expected.dedup();
+    if expected == running || busy {
+        DaemonPlan::Keep
+    } else {
+        DaemonPlan::Restart
+    }
+}
 
 struct RlmSession {
     /// Prime activeSessionId
@@ -177,21 +233,32 @@ struct RlmSession {
 /// classic chat). Each OAuth token is refreshed by Claake's own provider code first; Prime only
 /// receives the access token. Returns Prime provider id -> credential.
 async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
+    collect_credentials_checked().await.0
+}
+
+/// Same as `collect_credentials`, plus the Prime ids of providers that are signed in but whose
+/// token refresh failed now (network down, server error). Those are missing from the credentials
+/// without the user having signed out.
+async fn collect_credentials_checked() -> (Vec<(String, prime::PrimeCredential)>, Vec<String>) {
     use prime::PrimeCredential;
     let mut credentials = Vec::new();
+    let mut refresh_failed = Vec::new();
     let http = reqwest::Client::new();
     if let Ok(Some(credential)) = claakecode_anthropic::Credential::load_default() {
-        if let Ok(access) = credential.bearer_or_key(&http).await {
-            let expires_ms = claakecode_anthropic::load_default_auth_status()
-                .ok()
-                .and_then(|status| status.expires_at_ms)
-                .unwrap_or(0);
-            credentials.push(("anthropic".to_string(), PrimeCredential::OAuth { access, expires_ms, account_id: None }));
+        match credential.bearer_or_key(&http).await {
+            Ok(access) => {
+                let expires_ms = claakecode_anthropic::load_default_auth_status()
+                    .ok()
+                    .and_then(|status| status.expires_at_ms)
+                    .unwrap_or(0);
+                credentials.push(("anthropic".to_string(), PrimeCredential::OAuth { access, expires_ms, account_id: None }));
+            }
+            Err(_) => refresh_failed.push("anthropic".to_string()),
         }
     }
     if let Ok(Some(credential)) = claakecode_openai::Credential::load_default() {
-        if let Ok(bearer) = credential.bearer(&http).await {
-            if bearer.is_oauth {
+        match credential.bearer(&http).await {
+            Ok(bearer) if bearer.is_oauth => {
                 // ChatGPT login = Prime's Codex subscription provider.
                 let expires_ms = claakecode_openai::load_default_auth_status()
                     .ok()
@@ -201,9 +268,9 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
                     "openai-codex".to_string(),
                     PrimeCredential::OAuth { access: bearer.token, expires_ms, account_id: bearer.account_id },
                 ));
-            } else {
-                credentials.push(("openai".to_string(), PrimeCredential::ApiKey(bearer.token)));
             }
+            Ok(bearer) => credentials.push(("openai".to_string(), PrimeCredential::ApiKey(bearer.token))),
+            Err(_) => refresh_failed.push("openai-codex".to_string()),
         }
     }
     if let Ok(Some(key)) = claakecode_openrouter::load_default_api_key() {
@@ -215,7 +282,7 @@ async fn collect_credentials() -> Vec<(String, prime::PrimeCredential)> {
     if let Ok(Some(key)) = claakecode_google::gemini_auth::load_default_api_key() {
         credentials.push((PRIME_GEMINI_PROVIDER.to_string(), PrimeCredential::ApiKey(key)));
     }
-    credentials
+    (credentials, refresh_failed)
 }
 
 /// How often the running daemon's auth.json is compared with Claake's credentials.
@@ -391,32 +458,42 @@ fn sidecar_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Refreshes credentials into Prime's auth.json before every turn, then makes sure a daemon is
-/// running. A daemon is restarted when the set of signed-in providers changed, because Prime
-/// only re-reads auth.json for credentials it already knows; sessions reopen via `sessionPath`.
+/// running. A daemon is restarted when the set of signed-in providers changed (see `daemon_plan`),
+/// because Prime only re-reads auth.json for credentials it already knows; sessions reopen via
+/// `sessionPath`.
 async fn ensure_sidecar(
     runtime: &mut RlmRuntime,
     data_root: &std::path::Path,
+    busy: bool,
 ) -> std::result::Result<(std::path::PathBuf, Vec<(String, prime::PrimeCredential)>), String> {
-    let credentials = collect_credentials().await;
+    let (credentials, refresh_failed) = collect_credentials_checked().await;
     if credentials.is_empty() {
-        return Err("RLM chat needs a signed-in provider: connect Anthropic, OpenAI, OpenRouter, Mistral or Gemini API in Settings".into());
+        return Err(if refresh_failed.is_empty() {
+            "RLM chat needs a signed-in provider: connect Anthropic, OpenAI, OpenRouter, Mistral or Gemini API in Settings"
+        } else {
+            "RLM chat could not refresh your sign-in: check the network and try again"
+        }
+        .into());
     }
     let prime_dir = data_root.join("prime");
     std::fs::create_dir_all(&prime_dir).map_err(|err| err.to_string())?;
     let prime_dir = std::fs::canonicalize(&prime_dir).map_err(|err| err.to_string())?;
     let agent_dir = prime_dir.join("agent");
-    prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
+    // A running daemon keeps the entry of a provider whose refresh failed (`keep_auth_current` merges).
+    if refresh_failed.is_empty() || runtime.sidecar.is_none() {
+        prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
+    }
     let providers = provider_set(&credentials);
     if let Some(sidecar) = &runtime.sidecar {
         let alive = prime::daemon_alive(&sidecar.socket).await;
-        if alive && runtime.providers == providers {
+        if daemon_plan(alive, &runtime.providers, &providers, &refresh_failed, busy) == DaemonPlan::Keep {
             return Ok((sidecar.socket.clone(), credentials));
         }
+        stop_observers(runtime).await;
         if let Some(sidecar) = runtime.sidecar.take() {
             let _ = sidecar.stop().await;
         }
         runtime.sessions.clear();
-        for (_, task) in runtime.observers.drain() { task.abort(); }
         if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     }
     let sidecar = Sidecar::start(&SidecarConfig {
@@ -479,23 +556,31 @@ pub(super) async fn factory_prompt(
     let model = ModelInput { provider: provider.to_string(), name: name.to_string(), use_1m_context: None };
     let (socket, credentials) = {
         let mut runtime = state.rlm.lock().await;
-        ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?
+        let busy = daemon_busy(state, &runtime).await;
+        let daemon = ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
+        runtime.factory_turns += 1;
+        daemon
     };
-    let session_id = match session {
-        Some(id) => id,
-        None => {
-            let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-            prime::create_session(&socket, root, &format!("factory-{role}-{tag:x}"), None)
-                .await.map_err(error_to_string)?
-        }
-    };
-    apply_model(state, &socket, &session_id, &model, None, &credentials).await?;
-    let mut totals = claakecode_app::UsageTotals::default();
-    let started = std::time::Instant::now();
-    prime::run_prompt(&socket, &session_id, prompt, Duration::from_secs(idle), |event| {
-        if let AgentEvent::TokenUsage { usage, .. } = &event { totals.add(usage); }
-    }).await.map_err(error_to_string)?;
-    Ok((session_id, totals.to_json(started.elapsed())))
+    let result = async {
+        let session_id = match session {
+            Some(id) => id,
+            None => {
+                let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                prime::create_session(&socket, root, &format!("factory-{role}-{tag:x}"), None)
+                    .await.map_err(error_to_string)?
+            }
+        };
+        apply_model(state, &socket, &session_id, &model, None, &credentials).await?;
+        let mut totals = claakecode_app::UsageTotals::default();
+        let started = std::time::Instant::now();
+        prime::run_prompt(&socket, &session_id, prompt, Duration::from_secs(idle), |event| {
+            if let AgentEvent::TokenUsage { usage, .. } = &event { totals.add(usage); }
+        }).await.map_err(error_to_string)?;
+        Ok((session_id, totals.to_json(started.elapsed())))
+    }.await;
+    let mut runtime = state.rlm.lock().await;
+    runtime.factory_turns = runtime.factory_turns.saturating_sub(1);
+    result
 }
 
 #[tauri::command]
@@ -559,8 +644,9 @@ pub(super) async fn send_rlm_message(
     let selection = (input.model.as_ref().map(|model| format!("{}/{}", model.provider, model.name)), input.thinking);
     let (socket, session_id, credentials, applied) = {
         let mut runtime = state.rlm.lock().await;
+        let busy = daemon_busy(&state, &runtime).await;
         let (socket, credentials) =
-            ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?).await?;
+            ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
         let session_id = match runtime.sessions.get(&input.conversation_id) {
             Some(session) => session.id.clone(),
             None => {
@@ -639,8 +725,9 @@ async fn ensure_observer(
     socket: &std::path::Path, session_id: &str,
 ) -> std::result::Result<(), String> {
     let mut runtime = state.rlm.lock().await;
-    if runtime.observers.get(conversation_id).is_some_and(|task| !task.is_finished()) { return Ok(()); }
+    if runtime.observers.get(conversation_id).is_some_and(|observer| !observer.task.is_finished()) { return Ok(()); }
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (stop, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let app = app.clone();
     let state = state.clone();
@@ -662,6 +749,12 @@ async fn ensure_observer(
                         let message = error_to_string(error);
                         let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
                     }
+                    clear_rlm_active(&app, &state, &conversation_id).await;
+                    break;
+                }
+                _ = &mut stop_rx => {
+                    let message = "The RLM engine stopped: this turn was ended.".to_string();
+                    let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
                     clear_rlm_active(&app, &state, &conversation_id).await;
                     break;
                 }
@@ -704,7 +797,7 @@ async fn ensure_observer(
             let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &event);
         }
     });
-    runtime.observers.insert(observer_key, task);
+    runtime.observers.insert(observer_key, Observer { task, stop });
     drop(runtime);
     ready_rx.await.map_err(|_| "RLM observer could not attach".to_string())
 }
@@ -852,7 +945,7 @@ pub(super) async fn restart_python_runtime(state: State<'_, DesktopState>) -> st
 /// Stops the sidecar; called on app exit so no daemon outlives Claake Code.
 pub(super) async fn shutdown_rlm(rlm: &SharedRlm) {
     let mut runtime = rlm.lock().await;
-    for (_, task) in runtime.observers.drain() { task.abort(); }
+    stop_observers(&mut runtime).await;
     if let Some(task) = runtime.auth_sync.take() { task.abort(); }
     runtime.sessions.clear();
     runtime.providers.clear();
@@ -871,6 +964,36 @@ mod learning_tests {
         let credentials = [(PRIME_GEMINI_PROVIDER.into(), prime::PrimeCredential::ApiKey("fake".into()))];
         assert_eq!(prime_provider(GEMINI_API_PROVIDER, &credentials).unwrap(), "google");
         assert!(prime_provider("google", &credentials).is_err());
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_failed_token_refresh_never_restarts_the_daemon() {
+        let running = ids(&["anthropic", "openai-codex"]);
+        let wanted = ids(&["openai-codex"]);
+        assert_eq!(daemon_plan(true, &running, &wanted, &ids(&["anthropic"]), false), DaemonPlan::Keep);
+        // Signed out for real: the daemon restarts when nothing runs.
+        assert_eq!(daemon_plan(true, &running, &wanted, &[], false), DaemonPlan::Restart);
+    }
+
+    #[test]
+    fn a_provider_added_or_removed_waits_for_a_send_without_active_turn() {
+        let running = ids(&["anthropic"]);
+        let added = ids(&["anthropic", "openrouter"]);
+        assert_eq!(daemon_plan(true, &running, &added, &[], true), DaemonPlan::Keep);
+        assert_eq!(daemon_plan(true, &running, &added, &[], false), DaemonPlan::Restart);
+        assert_eq!(daemon_plan(true, &added, &running, &[], true), DaemonPlan::Keep);
+        assert_eq!(daemon_plan(true, &added, &running, &[], false), DaemonPlan::Restart);
+        assert_eq!(daemon_plan(true, &running, &running, &[], true), DaemonPlan::Keep);
+    }
+
+    #[test]
+    fn a_dead_daemon_is_restarted_even_when_turns_look_active() {
+        let running = ids(&["anthropic"]);
+        assert_eq!(daemon_plan(false, &running, &running, &[], true), DaemonPlan::Restart);
     }
 
     #[test]
