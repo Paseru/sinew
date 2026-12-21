@@ -111,17 +111,17 @@ export const THINKING_LEVELS: { value: ThinkingLevel; label: string }[] = [
 
 export const MODELS: ModelEntry[] = [
   {
-    value: "anthropic:claude-opus-5-5",
-    provider: "anthropic",
-    label: "Opus 5.5",
-    thinking: ["off", "low", "medium", "high", "xhigh", "max"],
-    defaultThinking: "medium",
-  },
-  {
     value: "anthropic:claude-opus-5-6",
     provider: "anthropic",
     label: "Opus 5.6",
     thinking: ["low", "medium", "high", "xhigh", "max"],
+    defaultThinking: "medium",
+  },
+  {
+    value: "anthropic:claude-opus-5-5",
+    provider: "anthropic",
+    label: "Opus 5.5",
+    thinking: ["off", "low", "medium", "high", "xhigh", "max"],
     defaultThinking: "medium",
   },
   {
