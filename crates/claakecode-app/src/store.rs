@@ -1190,6 +1190,16 @@ impl AppStore {
         conversation_id: &str,
         message: &ChatMessage,
     ) -> Result<()> {
+        self.append_conversation_messages(workspace_id, conversation_id, std::slice::from_ref(message))
+    }
+
+    /// Appends all messages in one transaction: a turn is saved whole or not at all.
+    pub fn append_conversation_messages(
+        &self,
+        workspace_id: &str,
+        conversation_id: &str,
+        messages: &[ChatMessage],
+    ) -> Result<()> {
         let now = now_ms();
         let mut conn = self.connection()?;
         let tx = conn
@@ -1202,15 +1212,17 @@ impl AppStore {
                 |row| row.get(0),
             )
             .context("unable to read next message ordinal")?;
-        tx.execute(
-            "insert into messages (conversation_id, ordinal, message_json) values (?1, ?2, ?3)",
-            params![
-                conversation_id,
-                next_ordinal,
-                serde_json::to_string(message)?
-            ],
-        )
-        .context("unable to append conversation message")?;
+        for (offset, message) in (0_i64..).zip(messages) {
+            tx.execute(
+                "insert into messages (conversation_id, ordinal, message_json) values (?1, ?2, ?3)",
+                params![
+                    conversation_id,
+                    next_ordinal + offset,
+                    serde_json::to_string(message)?
+                ],
+            )
+            .context("unable to append conversation message")?;
+        }
         tx.execute(
             "update conversations set updated_at_ms = ?3 where workspace_id = ?1 and id = ?2",
             params![workspace_id, conversation_id, now],
@@ -2810,6 +2822,29 @@ mod tests {
         })();
         let _ = fs::remove_file(path);
         result
+    }
+
+    #[test]
+    fn a_saved_rlm_turn_reloads_in_order_with_its_tool_parts() -> Result<()> {
+        let store = AppStore::in_memory()?;
+        let rlm = store.create_rlm_conversation("w", &ModelRef::new("test", "model"), "system")?;
+        store.append_conversation_message("w", &rlm.id, &message(Role::User, "go", None))?;
+        let call = Part::ToolCall { id: "c1".into(), name: "ipython".into(), input: json!({ "code": "1+1" }), meta: None };
+        let result = Part::ToolResult {
+            tool_call_id: "c1".into(), content: "2".into(), images: Vec::new(), is_error: false, meta: None,
+        };
+        let turn = [
+            ChatMessage { role: Role::Assistant, parts: vec![call] },
+            ChatMessage { role: Role::User, parts: vec![result] },
+            message(Role::Assistant, "done", None),
+        ];
+        store.append_conversation_messages("w", &rlm.id, &turn)?;
+        let history = store.load_conversation("w", &rlm.id)?.unwrap().history;
+        let roles: Vec<_> = history.iter().map(|m| m.role).collect();
+        assert_eq!(roles, vec![Role::User, Role::Assistant, Role::User, Role::Assistant]);
+        assert!(matches!(&history[1].parts[0], Part::ToolCall { name, input, .. } if name == "ipython" && input["code"] == "1+1"));
+        assert!(matches!(&history[2].parts[0], Part::ToolResult { tool_call_id, content, .. } if tool_call_id == "c1" && content == "2"));
+        Ok(())
     }
 
     #[test]

@@ -27,6 +27,7 @@ pub mod prime;
 pub mod prime_memory;
 pub mod token_tally;
 pub mod python;
+pub mod rlm_turn;
 pub mod question;
 pub mod read;
 pub mod run_engine;
