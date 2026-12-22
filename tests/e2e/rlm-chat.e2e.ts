@@ -21,6 +21,10 @@ async function openApp(app: { open: (path: string) => Promise<unknown> }, option
 
 // The RLM chat opens from the "RLM" tab next to "Chat" in the chat header.
 const openRlmTab = (browser: any) => browser.locator('.chat-surface-tab[data-surface="rlm"]').first().tap();
+const showRlmDetails = async () => {
+  const page = surfaceOf(engine)!.page();
+  await page.evaluate(() => { localStorage.setItem('claake.rlmDetails', 'on'); window.dispatchEvent(new Event('storage')); });
+};
 const openChatTab = (browser: any) => browser.locator('.chat-surface-tab[data-surface="chat"]').first().tap();
 
 // The title bar also has a "Claaky" button (desktop companion): target the Settings section.
@@ -68,7 +72,8 @@ test('RLM chat: create, isolation banner, streamed reply, same model as classic 
   await browser.locator('.rlm-empty__cta').tap();
 
   // The isolation banner is shown and the RLM history only lists RLM conversations.
-  await expect(screen.getByText('RLM · confiance locale')).toBeVisible();
+  await expect(screen.getByText('/tmp/e2e-workspace-claakecode-rlm-c-rlm-1')).not.toBeVisible();
+  await screen.getByText('RLM · confiance locale').tap();
   await expect(screen.getByText('/tmp/e2e-workspace-claakecode-rlm-c-rlm-1')).toBeVisible();
   await expect(screen.getByText('Classic chat')).not.toBeVisible();
 
@@ -305,8 +310,65 @@ test('RLM chat screenshot', async ({ app, browser, screen }) => {
   await surfaceOf(engine)!.page().screenshot({ path: '.e2e/shots/rlm-chat.png' });
 });
 
+test('RLM chat stays quiet by default: finished work folds, failures and progress stay visible', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('count python files, long cell');
+  await composer.press('Enter');
+  // A hidden cell that is still running must not look like a frozen chat.
+  await expect(screen.getByText('Travail en Python')).toBeVisible();
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  await expect(screen.getByText('Travail en Python')).not.toBeVisible();
+
+  expect(await page.locator('.rlm-usage').count()).toBe(0);
+  expect(await page.getByText("files = list(root.rglob('*.py'))").count()).toBe(0);
+  await expect(screen.getByText('import missing_module', { exact: false })).toBeVisible();
+  await expect(browser.locator('.turn-grade[data-grade="A"]').first()).toBeVisible();
+
+  const names = () => page.locator('.rlm-agents__name').allInnerTexts();
+  expect(await names()).toEqual(['audit-core']);
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `.e2e/shots/rlm-quiet-${theme}.png` });
+  }
+  await setTheme(page, 'light');
+
+  // A finished sub-agent picked in Claaky's room opens the folded lines.
+  await page.locator('.claaky-room__visitor', { hasText: 'audit-front' }).click();
+  expect(await page.locator('.rlm-agents__item[data-agent-id="a2"]').getAttribute('data-flash')).toBe('true');
+  await screen.getByText('Sous-agents · 1 terminé').tap();
+  expect(await names()).toEqual(['audit-core']);
+});
+
+test('Settings: RLM details brings cells, usage and finished sub-agents back, and survives a reload', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.locator('[title="Réglages"]').first().click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /^\s*Outils\s*$/ }).click();
+  const toggle = page.getByLabel('Détails RLM');
+  expect(await toggle.isChecked()).toBe(false);
+  await toggle.click();
+  await page.screenshot({ path: '.e2e/shots/rlm-details-setting.png' });
+  await page.reload();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await expect(screen.getByText('/tmp/e2e-workspace-claakecode-rlm-c-rlm-1')).toBeVisible();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  await page.locator('.rlm-usage').waitFor();
+  await page.getByText("files = list(root.rglob('*.py'))").first().waitFor();
+  expect(await page.locator('.rlm-agents__name').allInnerTexts()).toEqual(['audit-core', 'audit-front']);
+});
+
 test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, browser, screen }) => {
   await openApp(app);
+  await showRlmDetails();
   await openRlmTab(browser);
   await browser.locator('.rlm-empty__cta').tap();
   const composer = browser.locator('textarea').first();
@@ -359,7 +421,7 @@ test('RLM chat: reopening a saved conversation restores history and banner', asy
   await expect(screen.getByText("réponse persistée d'hier")).toBeVisible();
   // The Ask/Plan warning saved with the chat is still there after a restart.
   await expect(screen.getByText('The agent changed files in Ask mode: notes.md', { exact: false })).toBeVisible();
-  await expect(screen.getByText('RLM · confiance locale')).toBeVisible();
+  await screen.getByText('RLM · confiance locale').tap();
   await expect(screen.getByText('/tmp/e2e-workspace-claakecode-rlm-old')).toBeVisible();
   // Switching back to the Chat tab restores the classic conversation, without the RLM banner.
   await openChatTab(browser);
@@ -777,7 +839,7 @@ test('Game layer: sub-agents share one goal and the room celebrates only a verif
   await browser.locator('.rlm-empty__cta').tap();
   await composer.fill('count python files together');
   await composer.press('Enter');
-  await page.locator('.rlm-agents').getByText('audit-core', { exact: false }).waitFor();
+  await page.locator('.rlm-agents').getByText('2 terminés · 1 échec', { exact: false }).waitFor();
   await page.waitForTimeout(600);
   expect(await page.locator('.claaky-room__team').count()).toBe(0);
   expect(await page.locator('.claaky-room__coop').count()).toBe(0);

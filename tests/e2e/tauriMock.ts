@@ -394,6 +394,12 @@ export function installTauriMock(options: MockOptions) {
           ...(input.text.includes("together") ? [{ id: "a3", name: "audit-docs", model: "claude-sonnet-5-5", status: "error", activity: null }] : []),
         ] });
         cell("t1", "files = list(root.rglob('*.py'))\nprint(len(files))", "42", false);
+        if (input.text.includes("long cell")) {
+          send({ type: "tool_started", id: "t0", name: "ipython" });
+          send({ type: "tool_ready", id: "t0", summary: "train()", args_pretty: JSON.stringify({ code: "train()" }) });
+          await new Promise((r) => setTimeout(r, 1500));
+          send({ type: "tool_finished", id: "t0", output: "ok", is_error: false, file_changes: [], images: [] });
+        }
         cell("t2", "import missing_module", "ModuleNotFoundError: No module named 'missing_module'", true, { kernelRestarted: true });
         send({ type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
           usage: { input_tokens: 2000, output_tokens: 900, total_tokens: 64000, cache_read_tokens: 58000, cache_creation_tokens: 3100 } });

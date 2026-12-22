@@ -37,6 +37,7 @@ import { api, getGoalVerifyCommand, setGoalVerifyCommand, type MeasuredModelStat
 import { takeComposerText, type ChatSurface } from "./ChatSurface";
 import { RlmAgentStrip } from "./RlmAgentStrip";
 import { RlmUsageLine } from "./RlmUsageLine";
+import { isQuietPythonCell, useRlmDetails } from "../../lib/rlmDetails";
 import { useVoiceMode } from "../../lib/useVoiceMode";
 import { AssistantMarkdown, DeafenButton, VoiceBar, VoiceMicButton, VoiceReadContext } from "./VoiceBar";
 import { canonicalToolName, isToolName } from "../../lib/tools";
@@ -3237,7 +3238,12 @@ export function ChatPane({
     rewriteRestoreCheck.status === "ready" &&
     rewriteRestoreCheck.restorable;
 
-  const showPlanningNextMove = shouldShowPlanningNextMove(displayView);
+  const showRlmDetails = useRlmDetails();
+  const hiddenPythonRunning =
+    !showRlmDetails &&
+    displayView.status === "streaming" &&
+    displayView.blocks.some((block) => block.kind === "tool" && block.status === "running" && isQuietPythonCell(block));
+  const showPlanningNextMove = hiddenPythonRunning || shouldShowPlanningNextMove(displayView);
   const claakyOn = useClaakyEnabled();
   const claakyState = useClaakyFromView(displayView, true);
   usePublishDungeon(conversationId, view.blocks, true);
@@ -3443,7 +3449,7 @@ export function ChatPane({
         <span className="chat-head__dot" data-status={displayView.status} />
       </div>
       {belowHead}
-      {isRlm && <RlmUsageLine usage={view.turnUsage} />}
+      {isRlm && showRlmDetails && <RlmUsageLine usage={view.turnUsage} />}
       <div
         className="chat-body"
         ref={bodyRef}
@@ -3515,7 +3521,9 @@ export function ChatPane({
                     label={
                       displayView.rateLimitedUntilMs
                         ? t.chat.composer.rateLimited(new Date(displayView.rateLimitedUntilMs).toLocaleTimeString())
-                        : undefined
+                        : hiddenPythonRunning
+                          ? t.chat.planning.python
+                          : undefined
                     }
                   />
                 </div>
@@ -6151,9 +6159,9 @@ type RenderItem =
   | { kind: "block"; block: ChatBlock }
   | { kind: "questionnaire"; id: string; question: QuestionToolBlock };
 
-function renderItemsFromBlocks(blocks: ChatBlock[]): RenderItem[] {
+function renderItemsFromBlocks(blocks: ChatBlock[], showRlmDetails: boolean): RenderItem[] {
   return blocks.flatMap((block): RenderItem[] => {
-    if (block.kind === "tool" && block.hidden) return [];
+    if (block.kind === "tool" && (block.hidden || (!showRlmDetails && isQuietPythonCell(block)))) return [];
     if (
       block.kind === "tool" &&
       isToolName(block.name, "question") &&
@@ -6240,7 +6248,8 @@ function ChatBlocks({
   onStopVerify?: () => void;
 }) {
   const deferred = useDeferredValue(blocks);
-  const items = useMemo(() => renderItemsFromBlocks(deferred), [deferred]);
+  const showRlmDetails = useRlmDetails();
+  const items = useMemo(() => renderItemsFromBlocks(deferred, showRlmDetails), [deferred, showRlmDetails]);
   return (
     <>
       {items.map((item, index) => {

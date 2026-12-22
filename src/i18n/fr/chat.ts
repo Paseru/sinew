@@ -41,6 +41,7 @@ export const chat: typeof en = {
   },
   planning: {
     label: "Planification des prochaines étapes",
+    python: "Travail en Python",
   },
   factory: {
     title: "Factory",
@@ -87,6 +88,8 @@ export const chat: typeof en = {
     running: "en cours",
     completed: "terminé",
     error: "échec",
+    completedCount: (n: number) => `${n} terminé${n > 1 ? "s" : ""}`,
+    errorCount: (n: number) => `${n} échec${n > 1 ? "s" : ""}`,
     coop: "Même objectif",
     coopVerified: "Résultat vérifié. La part de chaque agent n'est pas mesurée.",
   },

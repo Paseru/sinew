@@ -40,6 +40,7 @@ export const chat = {
   },
   planning: {
     label: "Planning next moves",
+    python: "Working in Python",
   },
   factory: {
     title: "Factory",
@@ -86,6 +87,8 @@ export const chat = {
     running: "running",
     completed: "done",
     error: "failed",
+    completedCount: (n: number) => `${n} done`,
+    errorCount: (n: number) => `${n} failed`,
     coop: "Same goal",
     coopVerified: "Verified result. Each agent's share is not measured.",
   },

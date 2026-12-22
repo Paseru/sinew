@@ -118,6 +118,10 @@ export const settings: typeof en = {
     placeholder: "ex. : cargo check, npx tsc --noEmit",
     help: "Lancée après chaque série d'outils où l'agent a modifié un fichier (120 s max). Si elle échoue, sa sortie est montrée au modèle. Dans les chats RLM, elle est lancée une fois, à la fin d'un tour qui a modifié des fichiers, et son résultat n'est montré que dans le chat. Vide : aucune vérification.",
   },
+  rlmDetails: {
+    label: "Détails RLM",
+    help: "Affiche dans les chats RLM les cellules Python, les tokens et le coût du tour, la liste complète des sous-agents et la note de confiance dépliée. Désactivé, le chat ne garde que l'essentiel ; une cellule en échec reste visible. Les mesures sont enregistrées dans les deux cas.",
+  },
   gameLayer: {
     label: "Couche jeu",
     help: "Affiche une note après un tour vérifié (comparé à la médiane de tes tours vérifiés précédents de même taille) et la répartition des notes dans Performance. La vérification et les notes enregistrées ne dépendent pas de ce réglage.",

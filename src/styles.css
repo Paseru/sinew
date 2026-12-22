@@ -10442,6 +10442,15 @@ button.settings-pane__about-link:disabled {
 .rlm-banner code {
   word-break: break-all;
 }
+details.rlm-banner {
+  display: block;
+}
+.rlm-banner summary {
+  cursor: pointer;
+}
+.rlm-banner[open] summary {
+  margin-bottom: 2px;
+}
 
 .rlm-usage {
   flex: none;
@@ -10476,6 +10485,23 @@ button.settings-pane__about-link:disabled {
   font-family: var(--font-ui);
   font-size: var(--fs-xs);
   color: var(--text-1);
+}
+.rlm-agents__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rlm-agents__finished {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.rlm-agents__finished:hover {
+  color: var(--text-0);
 }
 .rlm-agents__item {
   display: flex;

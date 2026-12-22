@@ -8,6 +8,7 @@ import { Icon } from "@iconify/react";
 import { Wrench } from "lucide-react";
 import { api } from "../lib/ipc";
 import { useGameLayer, setGameLayer } from "../lib/gameLayer";
+import { useRlmDetails, setRlmDetails } from "../lib/rlmDetails";
 import { messages, useT } from "../lib/i18n";
 import {
   createDatabaseSource,
@@ -3730,6 +3731,20 @@ function VerifyCommandField({ workspacePath }: { workspacePath: string }) {
   );
 }
 
+function RlmDetailsToggle() {
+  const t = useT();
+  const enabled = useRlmDetails();
+  return (
+    <section className="settings-pane__tool-group">
+      <label>
+        <input type="checkbox" checked={enabled} onChange={(e) => setRlmDetails(e.target.checked)} />{" "}
+        {t.settings.rlmDetails.label}
+      </label>
+      <p className="settings-pane__subtitle">{t.settings.rlmDetails.help}</p>
+    </section>
+  );
+}
+
 /** Grade badge and grade distribution; the verify command and the stored grades do not depend on it. */
 function GameLayerToggle() {
   const t = useT();
@@ -3873,6 +3888,7 @@ function ToolsSection({
         <div className="settings-pane__tool-settings-list">
           <SandboxToggle />
           <VerifyCommandField workspacePath={workspacePath} />
+          <RlmDetailsToggle />
           <GameLayerToggle />
           <section className="settings-pane__tool-group">
             <div className="settings-pane__tool-group-head">

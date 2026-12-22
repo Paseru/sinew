@@ -6,6 +6,7 @@ import { useGameLayer } from "../../lib/gameLayer";
 import { useT } from "../../lib/i18n";
 import { roomVisitors } from "../../lib/roomVisitors";
 import { shownRooms } from "../../lib/dungeon";
+import { showRlmAgent } from "../chat/RlmAgentStrip";
 import { FADE_MS, RoomDirector, type ClipManifest, type MachineAnchor } from "./roomDirector";
 
 /** Exported by sinew/docs/Claaky3D/export_ide.sh (Blender). */
@@ -334,17 +335,6 @@ export function ClaakyRoom({ size = 420 }: { size?: number }) {
   );
 }
 
-/** Brings the sub-agent's line in RlmAgentStrip into view and marks it for a moment. */
-function showAgentLine(id: string) {
-  const line = Array.from(document.querySelectorAll<HTMLElement>(".rlm-agents__item")).find(
-    (el) => el.dataset.agentId === id,
-  );
-  if (!line) return;
-  line.scrollIntoView({ block: "nearest" });
-  line.dataset.flash = "true";
-  window.setTimeout(() => delete line.dataset.flash, 1400);
-}
-
 /** Each sub-agent of the active RLM chat, as a small Claaky with its name (game layer only). */
 function RoomVisitors() {
   const game = useGameLayer();
@@ -379,7 +369,7 @@ function RoomVisitors() {
             className="claaky-room__visitor"
             data-pose={v.pose}
             aria-label={`${v.name}, ${labels[v.status]}`}
-            onClick={() => showAgentLine(v.id)}
+            onClick={() => showRlmAgent(v.id)}
           >
             <Claaky state={v.pose} size={34} decorative textured={false} />
             <span className="claaky-room__visitor-name">{v.name}</span>

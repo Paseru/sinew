@@ -117,6 +117,10 @@ export const settings = {
     placeholder: "e.g. cargo check, npx tsc --noEmit",
     help: "Runs after each series of tools in which the agent modified a file (120 s max). If it fails, its output is shown to the model. In RLM chats it runs once, when a turn that changed files ends, and its result is shown in the chat only. Empty: no check.",
   },
+  rlmDetails: {
+    label: "RLM details",
+    help: "Shows Python cells, turn tokens and cost, the full sub-agent list and the open trust notice in RLM chats. When off, the chat keeps only the essentials; a failed cell stays visible. Measurements are recorded either way.",
+  },
   gameLayer: {
     label: "Game layer",
     help: "Shows a grade after a verified turn (compared with the median of your earlier verified turns of the same size) and the grade distribution in Performance. The check itself and the stored grades do not depend on this switch.",
