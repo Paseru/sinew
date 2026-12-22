@@ -138,6 +138,11 @@ pub(super) async fn run_tool(
             return ToolRunResult::err("create_image is unavailable in Plan mode", Vec::new());
         }
         create_image.run(input).await
+    } else if crate::office::is_office_tool(canonical_name) {
+        if policy.is_none() || (mode == AgentMode::Plan && canonical_name == tool_names::CREATE_DOCUMENT) {
+            return ToolRunResult::err(format!("{canonical_name} is unavailable here"), Vec::new());
+        }
+        crate::office::run(read.workspace_root(), canonical_name, input).await
     } else if canonical_name == tool_names::TODO_LIST {
         let Some(todo_list_tool) = todo_list_tool else {
             return ToolRunResult::err("todo_list is unavailable in this context", Vec::new());
@@ -231,6 +236,7 @@ fn ask_mode_tool_allowed(name: &str) -> bool {
             | "mgrep"
             | tool_names::GREP
             | tool_names::READ
+            | tool_names::READ_DOCUMENT
             | tool_names::WEB_SEARCH
             | tool_names::WEB_FETCH
             | crate::DATABASE_LIST_SOURCES_TOOL

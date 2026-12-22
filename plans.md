@@ -20,7 +20,7 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Socle | `work/taff-shell` | Bouton Code/Taff, projets, conversations, chat simple, prompt de Claaky | fusionné |
 | Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | fusionné |
 | Documents | `work/taff-documents` | Onglets Documents et Créations, import, aperçu, cartes dans le chat | fusionné |
-| Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | en cours |
+| Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | fusionné |
 | Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | fusionné |
 | Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | fusionné |
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | fusionné |
@@ -76,10 +76,15 @@ Les conversations restent dans la base SQLite, rangées par chemin de dossier. U
   cd /tmp/claake-wt/taff && touch crates/*/src/lib.rs && CARGO_TARGET_DIR=~/ClaakeCode/sinew/target cargo test -p claakecode-app --lib confined -- --nocapture
   ```
 - **Bac à sable Linux de Taff** : seuls les arguments de `bwrap` sont testés, jamais une vraie commande.
-- **Vraie app** : créer un projet, demander un petit calcul en Python, joindre un document.
+- **Vraie app** : créer un projet, demander un petit calcul en Python, joindre un document, voir l'aperçu d'un PDF, supprimer
+  un document et le retrouver dans la corbeille.
+- **Bureautique** : ouvrir dans Word, Excel et Aperçu un fichier créé par Claaky (seul LibreOffice a été essayé).
+- **Automatisations** : en laisser une se déclencher à l'heure prévue.
 
 Limites connues : un serveur MCP installé sur l'ordinateur tourne hors du bac à sable (l'accord est sa seule limite), le réseau
 reste ouvert aux commandes, et les dossiers temporaires sont partagés entre les projets.
+Un PDF créé par Claaky ne contient que les lettres d'Europe de l'Ouest (les autres deviennent `?`, et Claaky le dit). Un CSV est écrit
+avec `;`, comme l'attend Excel en français. L'aperçu d'un PDF passe par un `blob:` : une page web nommée `.pdf` ne peut pas s'exécuter.
 
 ## Vérifier
 

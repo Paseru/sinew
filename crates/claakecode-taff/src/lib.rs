@@ -8,6 +8,7 @@ pub mod automations;
 pub mod documents;
 pub mod memory;
 pub mod methods;
+pub mod office;
 pub mod policy;
 pub mod prompt;
 pub mod spaces;

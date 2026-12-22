@@ -25,6 +25,7 @@ pub(super) fn system_prompt(workspace: &Path) -> Option<String> {
     }
     let mut sections = vec![claakecode_taff::prompt::SYSTEM_PROMPT.to_string()];
     sections.extend(claakecode_taff::methods::prompt_section(&root, workspace));
+    sections.push(claakecode_taff::office::PROMPT.to_string());
     sections.extend(claakecode_taff::memory::personal_prompt(&root));
     Some(sections.join("\n\n"))
 }

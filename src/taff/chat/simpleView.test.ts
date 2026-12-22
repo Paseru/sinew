@@ -16,6 +16,8 @@ test("Taff hides tools but keeps what needs the user", () => {
 test("the step names the tool still running, and falls back to thinking", () => {
   assert.equal(currentStep([tool("read"), tool("python")]), "compute");
   assert.equal(currentStep([tool("read"), tool("python", { status: "done" })]), "read");
+  assert.equal(currentStep([tool("read_document")]), "read");
+  assert.equal(currentStep([tool("create_document")]), "write");
   assert.equal(currentStep([tool("unknown_tool")]), "think");
   assert.equal(currentStep([]), "think");
 });
