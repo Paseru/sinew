@@ -18,7 +18,7 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Tranche | Branche | Contenu | État |
 |---|---|---|---|
 | Socle | `work/taff-shell` | Bouton Code/Taff, projets, conversations, chat simple, prompt de Claaky | fusionné |
-| Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | en cours |
+| Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | fusionné |
 | Documents | `work/taff-documents` | Onglets Documents et Créations, import, aperçu, cartes dans le chat | en cours |
 | Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | en cours |
 | Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | en cours |
