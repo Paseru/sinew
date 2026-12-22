@@ -15,6 +15,7 @@ claakecode-openai = { workspace = true }
 
 anyhow = { workspace = true }
 base64 = { workspace = true }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 directories = { workspace = true }
 eventsource-stream = { workspace = true }
 flate2 = { workspace = true }

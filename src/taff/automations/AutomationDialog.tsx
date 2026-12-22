@@ -9,6 +9,7 @@ import { AUTOMATIONS_TEXT } from "./text";
 
 const WEEK = [1, 2, 3, 4, 5, 6, 7];
 const MONTH = Array.from({ length: 31 }, (_, i) => i + 1);
+const tomorrow = () => new Date(Date.now() + 86_400_000).toLocaleDateString("sv");
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export function AutomationDialog({ automation, home, defaultSpacePath, onSave, onClose }: {
@@ -30,13 +31,13 @@ export function AutomationDialog({ automation, home, defaultSpacePath, onSave, o
 
   const kind = repeat.kind;
   const pickKind = (next: Repeat["kind"]) =>
-    setRepeat(next === "daily" ? { kind: "daily" } : next === "weekly" ? { kind: "weekly", days: [1] } : { kind: "monthly", day: 1 });
+    setRepeat(next === "once" ? { kind: "once", date: tomorrow() } : next === "daily" ? { kind: "daily" } : next === "weekly" ? { kind: "weekly", days: [1] } : { kind: "monthly", day: 1 });
   const toggleDay = (day: number) =>
     setRepeat((current) =>
       current.kind !== "weekly" ? current
         : { kind: "weekly", days: current.days.includes(day) ? current.days.filter((d) => d !== day) : [...current.days, day] });
   const valid = title.trim() !== "" && request.trim() !== "" && /^\d\d:\d\d$/.test(time)
-    && (repeat.kind !== "weekly" || repeat.days.length > 0);
+    && (repeat.kind !== "weekly" || repeat.days.length > 0) && (repeat.kind !== "once" || repeat.date !== "");
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -66,6 +67,7 @@ export function AutomationDialog({ automation, home, defaultSpacePath, onSave, o
         <label>
           {t.where}
           <select value={spacePath} onChange={(e) => setSpacePath(e.target.value)}>
+            <option value={home.companionPath}>{t.withClaaky}</option>
             <option value={home.freePath}>{t.noProject}</option>
             {home.projects.map((project) => <option key={project.id} value={project.path}>{project.name}</option>)}
           </select>
@@ -73,10 +75,17 @@ export function AutomationDialog({ automation, home, defaultSpacePath, onSave, o
         <fieldset>
           <legend>{t.when}</legend>
           <select aria-label={t.when} value={kind} onChange={(e) => pickKind(e.target.value as Repeat["kind"])}>
+            <option value="once">{t.once}</option>
             <option value="daily">{t.daily}</option>
             <option value="weekly">{t.weekly}</option>
             <option value="monthly">{t.monthly}</option>
           </select>
+          {repeat.kind === "once" && (
+            <label>
+              {t.date}
+              <input type="date" value={repeat.date} onChange={(e) => setRepeat({ kind: "once", date: e.target.value })} required />
+            </label>
+          )}
           {repeat.kind === "weekly" && (
             <div className="taff-auto__days">
               {WEEK.map((day) => (

@@ -12,6 +12,7 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{bail, Context, Result};
 use chrono::{Datelike, Duration, NaiveDate, TimeZone};
@@ -29,6 +30,10 @@ const MAX_TITLE_CHARS: usize = 80;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Repeat {
+    /// Only on this day; the automation is removed afterwards.
+    Once {
+        date: NaiveDate,
+    },
     Daily,
     /// Days of the week, 1 = Monday … 7 = Sunday.
     Weekly {
@@ -106,10 +111,33 @@ pub struct Store {
     today: DayCount,
 }
 
+/// Changes of the file, one at a time: the screen, the runner and the agent all write it.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+/// Loads the file, applies `edit` and saves it. Nothing is saved when `edit` fails.
+pub fn change<T>(root: &Path, edit: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    let _guard = CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut store = Store::load(root)?;
+    let value = edit(&mut store)?;
+    store.save(root)?;
+    Ok(value)
+}
+
+/// Adds an automation. Fails when its moment is already past.
+pub fn plan<Tz: TimeZone>(root: &Path, draft: Draft, now_ms: u64, tz: &Tz) -> Result<Automation> {
+    change(root, |store| {
+        let added = store.add(root, draft, now_ms)?.clone();
+        added.next_run(tz).context("this moment is already past")?;
+        Ok(added)
+    })
+}
+
 impl Schedule {
     fn validate(&self) -> Result<()> {
         let day_ok = match &self.repeat {
-            Repeat::Daily => true,
+            Repeat::Daily | Repeat::Once { .. } => true,
             Repeat::Weekly { days } => {
                 !days.is_empty() && days.iter().all(|day| (1..=7).contains(day))
             }
@@ -123,6 +151,7 @@ impl Schedule {
 
     fn matches(&self, date: NaiveDate) -> bool {
         match &self.repeat {
+            Repeat::Once { date: day } => date == *day,
             Repeat::Daily => true,
             Repeat::Weekly { days } => days.contains(&(date.weekday().number_from_monday() as u8)),
             Repeat::Monthly { day } => date.day() == u32::from(*day).min(days_in_month(date)),
@@ -147,7 +176,10 @@ pub fn next_run<Tz: TimeZone>(schedule: &Schedule, after_ms: u64, tz: &Tz) -> Op
     let after = tz
         .timestamp_millis_opt(i64::try_from(after_ms).ok()?)
         .single()?;
-    let first_day = after.date_naive();
+    let first_day = match schedule.repeat {
+        Repeat::Once { date } => date.max(after.date_naive()),
+        _ => after.date_naive(),
+    };
     (0..=32).find_map(|offset| {
         let date = first_day + Duration::days(offset);
         if !schedule.matches(date) {
@@ -299,8 +331,13 @@ impl Store {
         Ok(())
     }
 
+    /// A request made for one day leaves the list once it is done.
     pub fn finish(&mut self, id: &str, done: bool, conversation: Option<String>) -> Result<()> {
         let automation = self.find_mut(id)?;
+        if done && matches!(automation.schedule.repeat, Repeat::Once { .. }) {
+            self.remove(id);
+            return Ok(());
+        }
         automation.last_conversation = conversation;
         if done {
             automation.last_result = Some(RunResult::Done);
@@ -455,6 +492,47 @@ mod tests {
             next_run(&monthly, february, &Utc),
             Some(utc(2026, 3, 31, 8, 0))
         );
+    }
+
+    #[test]
+    fn a_reminder_happens_once_then_leaves_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let space_path = spaces::free_space(root).unwrap();
+        let draft = |month, day| Draft {
+            title: "Appeler Paul".into(),
+            request: "Rappelle-moi d'appeler Paul.".into(),
+            space_path: space_path.clone(),
+            schedule: schedule(
+                Repeat::Once {
+                    date: NaiveDate::from_ymd_opt(2027, month, day).unwrap(),
+                },
+                10,
+                0,
+            ),
+        };
+        let now = utc(2027, 1, 10, 10, 0);
+        // Further than a month away; and already past, by a minute or by a day.
+        let far = plan(root, draft(6, 3), now, &Utc).unwrap();
+        assert_eq!(far.next_run(&Utc), Some(utc(2027, 6, 3, 10, 0)));
+        assert!(
+            plan(root, draft(1, 10), now, &Utc).is_err()
+                && plan(root, draft(1, 9), now, &Utc).is_err()
+        );
+        assert_eq!(Store::load(root).unwrap().automations.len(), 1);
+
+        let then = utc(2027, 6, 3, 10, 1);
+        change(root, |store| {
+            assert_eq!(
+                store.due(then, &Utc).map(|due| due.id.clone()),
+                Some(far.id.clone())
+            );
+            store.start(&far.id, then, &Utc)?;
+            assert!(store.due(then + 1000, &Utc).is_none());
+            store.finish(&far.id, true, None)
+        })
+        .unwrap();
+        assert!(Store::load(root).unwrap().automations.is_empty());
     }
 
     #[test]

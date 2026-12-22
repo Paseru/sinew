@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type Repeat = { kind: "daily" } | { kind: "weekly"; days: number[] } | { kind: "monthly"; day: number };
+export type Repeat = { kind: "once"; date: string } | { kind: "daily" } | { kind: "weekly"; days: number[] } | { kind: "monthly"; day: number };
 export type Schedule = { repeat: Repeat; hour: number; minute: number };
 
 export type Automation = {

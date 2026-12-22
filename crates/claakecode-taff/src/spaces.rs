@@ -26,6 +26,7 @@ pub const MEMORY_HEADING: &str = "## À retenir";
 
 const FREE_DIR: &str = "Conversations";
 const RESEARCH_DIR: &str = "Recherche";
+const COMPANION_DIR: &str = "Claaky";
 const PROJECTS_DIR: &str = "Projets";
 const ARCHIVES_DIR: &str = "Archives";
 const META_FILE: &str = ".claake.json";
@@ -38,6 +39,8 @@ pub enum Kind {
     #[default]
     Everyday,
     Research,
+    /// The conversation the user keeps with Claaky.
+    Companion,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -78,7 +81,9 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 
 pub(crate) fn is_free_space(root: &Path, workspace: &Path) -> bool {
     let (root, workspace) = (real_path(root), real_path(workspace));
-    workspace == root.join(FREE_DIR) || workspace == root.join(RESEARCH_DIR)
+    [FREE_DIR, RESEARCH_DIR, COMPANION_DIR]
+        .iter()
+        .any(|dir| workspace == root.join(dir))
 }
 
 /// What `workspace` is for, or `None` when it belongs to Claake Code.
@@ -86,8 +91,13 @@ pub fn kind_of(root: &Path, workspace: &Path) -> Option<Kind> {
     if !is_space(root, workspace) {
         return None;
     }
-    if real_path(workspace) == real_path(root).join(RESEARCH_DIR) {
-        return Some(Kind::Research);
+    for (dir, kind) in [
+        (RESEARCH_DIR, Kind::Research),
+        (COMPANION_DIR, Kind::Companion),
+    ] {
+        if real_path(workspace) == real_path(root).join(dir) {
+            return Some(kind);
+        }
     }
     Some(load(workspace).map_or(Kind::Everyday, |project| project.kind))
 }
@@ -96,6 +106,18 @@ pub fn kind_of(root: &Path, workspace: &Path) -> Option<Kind> {
 pub fn research_space(root: &Path) -> Result<PathBuf> {
     let path = root.join(RESEARCH_DIR);
     create_layout(&path)?;
+    Ok(path)
+}
+
+/// Folder of the conversation with Claaky, created on first use with its memory.
+pub fn companion_space(root: &Path) -> Result<PathBuf> {
+    let path = root.join(COMPANION_DIR);
+    create_layout(&path)?;
+    let memory = path.join(MEMORY_FILE);
+    if !memory.exists() {
+        fs::write(memory, format!("# Claaky\n\n{MEMORY_HEADING}\n"))
+            .context("unable to create the memory")?;
+    }
     Ok(path)
 }
 
@@ -298,6 +320,7 @@ mod tests {
         assert_eq!(kind(&class.path), Some(Kind::Everyday));
         assert_eq!(kind(&research_space(root).unwrap()), Some(Kind::Research));
         assert_eq!(kind(&free_space(root).unwrap()), Some(Kind::Everyday));
+        assert_eq!(kind(&companion_space(root).unwrap()), Some(Kind::Companion));
         assert_eq!(kind(root), None);
     }
 

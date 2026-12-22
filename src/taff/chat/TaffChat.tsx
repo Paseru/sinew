@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { queueComposerText } from "../../components/chat/ChatSurface";
 import { ChatPane, type ExternalDropFeed, type SimpleChat } from "../../components/chat/ChatPane";
 import { Claaky } from "../../components/claaky/Claaky";
 import { RememberMethod } from "../methods/RememberMethod";
@@ -7,7 +6,6 @@ import { documentsApi } from "../documents/api";
 import { DOCUMENTS_TEXT } from "../documents/text";
 import { TurnFiles } from "../documents/TurnFiles";
 import { Dialog } from "../ui/Dialog";
-import { RESEARCH_TEXT } from "../research/text";
 import { ApprovalCard } from "../safety/ApprovalCard";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
@@ -16,41 +14,42 @@ import type { SpaceChat } from "./useSpaceChat";
 
 const NO_DROPS: ExternalDropFeed = { subscribe: () => () => {}, subscribeDrag: () => () => {} };
 
+/** What an empty conversation says, and the ways to start it. */
+export type Welcome = { title: string; sub: string; placeholder: string; starts: { label: string; run: () => void }[] };
+
 /** The shared chat of Claake Code, without anything technical. */
-export function TaffChat({ research, spacePath, projectId, chat, onOpenSettings }: {
-  research: boolean;
+export function TaffChat({ welcome, spacePath, projectId, chat, onOpenSettings, methods }: {
+  welcome: Welcome;
   spacePath: string;
   projectId: string | null;
   chat: SpaceChat;
   onOpenSettings: () => void;
+  /** Offers to keep a way of working after a turn. Off where the conversation is not about one task. */
+  methods: boolean;
 }) {
   const t = useText(CHAT_TEXT);
-  const r = useText(RESEARCH_TEXT);
-  const active = chat.boot?.activeConversation.id;
   const docs = useText(DOCUMENTS_TEXT);
   const [cannotOpen, setCannotOpen] = useState(false);
   const dropZone = useRef<HTMLDivElement>(null);
   const simple = useMemo<SimpleChat>(() => ({
     shows: showsInTaff,
     step: (blocks) => t.steps[currentStep(blocks)],
-    placeholder: research ? r.placeholder : t.placeholder,
+    placeholder: welcome.placeholder,
     turnEnd: (startedAtMs) => <TurnFiles spacePath={spacePath} startedAtMs={startedAtMs} />,
     approval: (block, onDecide) => <ApprovalCard block={block} onDecide={onDecide} />,
     empty: (
       <div className="taff-welcome">
         <Claaky state="idle" size={72} decorative />
-        <h1>{research ? r.title : t.title}</h1>
-        <p>{research ? r.sub : t.sub}</p>
-        {research && active && (
+        <h1>{welcome.title}</h1>
+        <p>{welcome.sub}</p>
+        {welcome.starts.length > 0 && (
           <div className="taff-welcome__starts">
-            {r.starts.map((start) => (
-              <button key={start.label} type="button" className="taff-btn" onClick={() => queueComposerText(active, start.text)}>{start.label}</button>
-            ))}
+            {welcome.starts.map((start) => <button key={start.label} type="button" className="taff-btn" onClick={start.run}>{start.label}</button>)}
           </div>
         )}
       </div>
     ),
-  }), [t, r, research, spacePath, active]);
+  }), [t, welcome, spacePath]);
   if (!chat.boot) return null;
   const conversation = chat.boot.activeConversation;
   return (
@@ -77,7 +76,7 @@ export function TaffChat({ research, spacePath, projectId, chat, onOpenSettings 
         onOpenSettings={onOpenSettings}
         externalDrops={NO_DROPS}
         dropZoneRef={dropZone}
-        belowHead={<RememberMethod chat={chat} projectId={projectId} />}
+        belowHead={methods && <RememberMethod chat={chat} projectId={projectId} />}
       />
       {cannotOpen && (
         <Dialog title={docs.noticeTitle} onClose={() => setCannotOpen(false)}>

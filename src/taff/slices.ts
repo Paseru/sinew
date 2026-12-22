@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import { ApplicationsPage } from "./apps/ApplicationsPage";
 import { AutomationsPage } from "./automations/AutomationsPage";
 import { CreationsTab, DocumentsTab } from "./documents/FolderView";
+import { FollowTab } from "./companion/FollowTab";
+import { COMPANION_TEXT } from "./companion/text";
 import { DOCUMENTS_TEXT } from "./documents/text";
 import { PersonalMemory } from "./memory/PersonalMemory";
 import { ProjectMemory } from "./memory/ProjectMemory";
@@ -17,6 +19,8 @@ export type SliceProps = {
   startChat: (text: string) => void;
   /** Opens a conversation of any space, for example one made by an automation. */
   openConversation: (spacePath: string, id: string) => void;
+  /** Opens a page of the sidebar. */
+  openPage: (id: string) => void;
 };
 
 export type Slice = {
@@ -35,6 +39,11 @@ export const PROJECT_TABS: Slice[] = [
   { id: "documents", icon: "solar:folder-linear", label: { fr: DOCUMENTS_TEXT.fr.documents, en: DOCUMENTS_TEXT.en.documents }, Component: DocumentsTab },
   { id: "creations", icon: "solar:magic-stick-3-linear", label: { fr: DOCUMENTS_TEXT.fr.creations, en: DOCUMENTS_TEXT.en.creations }, Component: CreationsTab },
   { id: "memory", icon: "solar:notebook-linear", label: { fr: "Mémoire", en: "Memory" }, Component: ProjectMemory, projectOnly: true },
+];
+
+/** Tabs of the conversation with Claaky, after the conversation itself. */
+export const COMPANION_TABS: Slice[] = [
+  { id: "follow", icon: "solar:eye-linear", label: { fr: COMPANION_TEXT.fr.tab, en: COMPANION_TEXT.en.tab }, Component: FollowTab },
 ];
 
 /** Pages of the sidebar, above the settings. One line per slice. */

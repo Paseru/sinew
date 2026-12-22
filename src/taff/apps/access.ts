@@ -1,7 +1,8 @@
-import { FREE_SPACE, type Access, type SpaceChoice } from "./api";
+import { COMPANION_SPACE, FREE_SPACE, type Access, type SpaceChoice } from "./api";
 import type { AppsText } from "./text";
 
 export function spaceName(t: AppsText, space: SpaceChoice): string {
+  if (space.id === COMPANION_SPACE) return t.companionSpace;
   return space.id === FREE_SPACE ? t.freeSpace : space.name;
 }
 

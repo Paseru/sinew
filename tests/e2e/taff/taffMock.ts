@@ -34,6 +34,7 @@ function installTaffMock(options: TaffMockOptions) {
 
   const ROOT = '/home/e2e/Claake Taff';
   const FREE = `${ROOT}/Conversations`;
+  const CLAAKY = `${ROOT}/Claaky`;
   const model = { provider: 'anthropic', name: 'claude-sonnet-5' };
   const modes = { act: model, ask: model, plan: model, goal: model };
   let counter = 0;
@@ -96,8 +97,29 @@ function installTaffMock(options: TaffMockOptions) {
       return null;
     },
   };
+  const companion = { settings: { morning: null, everyHours: 0, follow: '', english: false }, unread: false, lastLookMs: null };
+  const companionChanged = () => emit('taff-companion-changed', null);
+  /** Claaky adds something by itself to the conversation that never ends. */
+  const claakySays = (text: string) => {
+    chats(CLAAKY)[0].history.push(
+      { role: 'user', parts: [{ type: 'text', text: '[Vérification]', meta: { system_reminder: true } }] },
+      { role: 'assistant', parts: [{ type: 'text', text }] },
+    );
+    companion.unread = true;
+    companionChanged();
+  };
   const handlers: Record<string, (args: any) => unknown> = {
-    taff_home: () => ({ freePath: FREE, researchPath: `${ROOT}/Recherche`, projects: structuredClone(projects) }),
+    taff_companion: () => ({ spacePath: CLAAKY, conversation: chats(CLAAKY)[0].id, ...structuredClone(companion) }),
+    taff_companion_set: ({ settings }) => {
+      companion.settings = settings;
+      companionChanged();
+    },
+    taff_companion_seen: () => {
+      companion.unread = false;
+      companionChanged();
+    },
+    taff_companion_look: () => true,
+    taff_home: () => ({ freePath: FREE, researchPath: `${ROOT}/Recherche`, companionPath: CLAAKY, projects: structuredClone(projects) }),
     taff_create_project: ({ kind, name }) => {
       const project = { id: `p-${++counter}`, kind, name, path: `${ROOT}/Projets/${name}`, createdAtMs: 1000 + counter };
       projects.unshift(project);
@@ -109,7 +131,7 @@ function installTaffMock(options: TaffMockOptions) {
     taff_archive_project: ({ id }) => void projects.splice(projects.findIndex((p) => p.id === id), 1),
   };
   /** `finish()` ends the running turn: a test can look at the chat while the agent works. `stop()` ends it with no answer. */
-  w.__taff = { handlers, calls: [], emit, finish: () => w.__taff.pending() };
+  w.__taff = { handlers, calls: [], emit, claakySays, finish: () => w.__taff.pending() };
 
   base.invoke = async (cmd: string, args: any) => {
     if (cmd === 'plugin:event|listen') listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);

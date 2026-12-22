@@ -30,6 +30,8 @@ struct TurnCancelState {
     questions: HashMap<String, oneshot::Sender<QuestionReply>>,
     approved_tools: HashSet<String>,
     cancelled: bool,
+    /// Nobody is in front of the screen: every question is refused at once.
+    unattended: bool,
 }
 
 impl TurnCancel {
@@ -41,6 +43,12 @@ impl TurnCancel {
 
     pub fn empty() -> Self {
         Self::default()
+    }
+
+    pub fn set_unattended(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.unattended = true;
+        }
     }
 
     /// Vrai une fois l'annulation demandée. Lu entre deux continuations d'un swarm.
@@ -102,7 +110,7 @@ impl TurnCancel {
         let (sender, receiver) = oneshot::channel();
         let previous = match self.state.lock() {
             Ok(mut state) => {
-                if state.cancelled {
+                if state.cancelled || state.unattended {
                     return Err(());
                 }
                 state.questions.insert(tool_call_id.into(), sender)

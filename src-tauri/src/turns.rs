@@ -1744,6 +1744,9 @@ pub(super) fn tool_descriptors_for_workspace(
                 .into_iter()
                 .filter(|tool| can_write || tool.name == claakecode_app::tool_names::READ_DOCUMENT),
         );
+        if can_write {
+            tools.push(claakecode_app::planning::descriptor());
+        }
     }
     if claakecode_app::research::is_research_space(workspace_root) {
         tools.extend(claakecode_app::research::descriptors());

@@ -22,7 +22,7 @@ export function ApprovalCard({ block, onDecide }: {
       <h3>{t.title}</h3>
       <p>{approvalSentence(block.name, block.summary, t)}</p>
       {/* What goes out to an application must be read before saying yes. */}
-      <details open={block.name.startsWith("mcp__")}>
+      <details open={block.name.startsWith("mcp__") || block.name === "plan_request"}>
         <summary>{t.detail}</summary>
         {details.length === 0 ? <p>{t.noDetail}</p> : (
           <dl>

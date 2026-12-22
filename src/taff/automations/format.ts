@@ -21,6 +21,10 @@ export const timeText = (schedule: Schedule) => `${pad(schedule.hour)}:${pad(sch
 export function describeSchedule(schedule: Schedule, lang: Lang): string {
   const time = timeText(schedule);
   const { repeat } = schedule;
+  if (repeat.kind === "once") {
+    const day = new Date(`${repeat.date}T12:00`).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" });
+    return lang === "fr" ? `Une fois, ${day} à ${time}` : `Once, ${day} at ${time}`;
+  }
   if (repeat.kind === "daily") return lang === "fr" ? `Chaque jour à ${time}` : `Every day at ${time}`;
   if (repeat.kind === "monthly") {
     return lang === "fr"

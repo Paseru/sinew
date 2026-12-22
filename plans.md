@@ -43,7 +43,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 | 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
 | 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | à faire |
 | 6 | Voix adaptée à Taff | à faire |
-| 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | à faire |
+| 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | fait sur ordinateur, avec alerte sur le téléphone ; l'écran mobile vient avec le point 4 |
 | 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | fait : troisième mode « Recherche » |
 
 **Dots / Duet, en bref** : une seule conversation continue (texte ou voix), un point du matin tiré des applications connectées,
@@ -75,6 +75,13 @@ l'affichage d'une page, car le cadre isolé n'existe pas dans les tests e2e.
 `spaces::kind_of` décide du prompt (`research::PROMPT`) et des outils. `search_papers` réunit arXiv et Semantic Scholar sans clé ;
 `read_paper` donne d'abord la liste des sections, puis seulement celles demandées, et note la source dans `.sources.json`.
 Essai réel : `cargo test -p claakecode-app --lib research:: -- --ignored --nocapture`.
+
+**Claaky, l'assistant.** Dossier `Claaky/`, une seule conversation, réglages dans `.claaky.json`. Un regard (`Look`) est une
+conversation jetable (`src-tauri/src/taff/alone.rs`) où toute action est refusée d'office ; `companion::tell` n'ajoute à la
+grande conversation que ce qui compte. Il répond `RIEN` sinon. Rien n'est actif tant que l'utilisateur ne l'a pas choisi.
+Au plus 6 regards par jour, plus le point du matin. L'alerte envoyée au téléphone ne contient rien de privé, car le relais peut la
+lire. L'outil `plan_request` crée un rappel ou une automatisation depuis n'importe quelle conversation, avec accord.
+**À voir dans la vraie app** : un point du matin réel avec un agenda connecté, et la pastille sur l'icône.
 
 Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
 

@@ -593,6 +593,7 @@ fn default_tool_display_name(name: &str) -> String {
         "read_document" => "Read document".to_string(),
         "search_papers" => "Search papers".to_string(),
         "read_paper" => "Read paper".to_string(),
+        "plan_request" => "Plan request".to_string(),
         "create_document" => "Create document".to_string(),
         "database_list_sources" => "List database sources".to_string(),
         "database_describe_schema" => "Describe database schema".to_string(),

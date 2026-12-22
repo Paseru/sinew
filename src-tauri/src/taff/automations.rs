@@ -1,47 +1,33 @@
 //! Runner of the automations: one background task starts what is due, one automation at a time.
 //! The rules (schedule, catch-up, limits) are in `claakecode_taff::automations`.
 
-use super::root;
+use super::alone::{self, Alone};
+use super::{companion, now_ms, root};
 use crate::*;
 use chrono::Local;
-use claakecode_taff::automations::{Automation, Draft, Store};
-use claakecode_taff::spaces;
-use std::time::Instant;
+use claakecode_taff::automations::{self, Automation, Draft, Store};
 
 const CHANGED_EVENT: &str = "taff-automations-changed";
 const CHECK_EVERY: Duration = Duration::from_secs(30);
-const POLL_EVERY: Duration = Duration::from_secs(2);
 /// A run that is still going after this long is stopped. It is most likely waiting for an approval
 /// that nobody gave: the answer stays "no".
 const MAX_RUN: Duration = Duration::from_secs(30 * 60);
 
-/// The runner is one task of this process, so two windows never start a run twice. Files are
-/// changed one command at a time; the gate keeps one run at a time.
-static FILE_LOCK: StdMutex<()> = StdMutex::new(());
-static RUN_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
+/// The runner is one task of this process, so two windows never start a run twice. The gate keeps one
+/// run at a time, looks of Claaky included.
+pub(super) static RUN_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn read_store() -> std::result::Result<Store, String> {
     Store::load(&root()?).map_err(error_to_string)
 }
 
-/// Loads the file, applies `change`, saves it, and tells the windows.
+/// Changes the file and tells the windows.
 fn edit_store<T>(
     app: &AppHandle,
-    change: impl FnOnce(&Path, &mut Store) -> Result<T>,
+    edit: impl FnOnce(&Path, &mut Store) -> Result<T>,
 ) -> std::result::Result<T, String> {
     let root = root()?;
-    let _guard = FILE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut store = Store::load(&root).map_err(error_to_string)?;
-    let value = change(&root, &mut store).map_err(error_to_string)?;
-    store.save(&root).map_err(error_to_string)?;
+    let value = automations::change(&root, |store| edit(&root, store)).map_err(error_to_string)?;
     let _ = app.emit(CHANGED_EVENT, ());
     Ok(value)
 }
@@ -71,10 +57,9 @@ pub(crate) async fn taff_create_automation(
     app: AppHandle,
     draft: Draft,
 ) -> std::result::Result<AutomationView, String> {
-    edit_store(&app, |root, store| {
-        store.add(root, draft, now_ms()).cloned()
-    })
-    .map(view)
+    let planned = automations::plan(&root()?, draft, now_ms(), &Local).map_err(error_to_string)?;
+    let _ = app.emit(CHANGED_EVENT, ());
+    Ok(view(planned))
 }
 
 #[tauri::command]
@@ -160,80 +145,28 @@ async fn finish(app: &AppHandle, automation: Automation) {
     }
 }
 
-/// Runs the request in a new conversation of its space and waits for the end of the turn.
-/// Returns the conversation and whether Claaky answered.
+/// Runs the request in a new conversation of its space. Returns the conversation and whether Claaky answered.
+/// An approval request is never answered here: the turn waits for the user, who finds it in the conversation.
 async fn conduct(app: &AppHandle, automation: &Automation) -> (Option<String>, bool) {
-    let state = app.state::<DesktopState>();
-    let Ok(root) = root() else {
-        return (None, false);
-    };
-    if !spaces::is_space(&root, &automation.space_path) {
-        return (None, false);
-    }
-    let Ok(workspace_root) = normalize_workspace_root(&automation.space_path) else {
-        return (None, false);
-    };
-    let workspace_id = workspace_root.display().to_string();
-    let Ok(conversation) =
-        state
-            .store
-            .create_conversation(&workspace_id, &state.default_model, &state.system_prompt)
-    else {
-        return (None, false);
-    };
-    let id = conversation.id;
     let title = format!("{} · {}", automation.title, Local::now().format("%d/%m/%Y"));
-    let _ = state.store.rename_conversation(&workspace_id, &id, &title);
-    let _ = app.emit(
-        remote::CONVERSATIONS_CHANGED_EVENT_NAME,
-        json!({ "workspaceId": workspace_id }),
-    );
-
-    // The same path as `send_message` for the user. An approval request is never answered here:
-    // the turn waits for the user, who finds it in the conversation.
-    let sent = turns::send_message(
-        app.clone(),
-        app.state::<DesktopState>(),
-        SendMessageInput {
-            workspace_path: workspace_id.clone(),
-            conversation_id: id.clone(),
-            text: automation.request.clone(),
-            attachments: Vec::new(),
-            model: None,
-            thinking: None,
-            use_1m_context: None,
-            mode: None,
-            service_tier: None,
-            plan_control: None,
-            message_visibility: None,
-            verify_command: None,
-            rewrite_from_history_index: None,
-            revert_workspace_changes: false,
-            voice: false,
-        },
-    )
-    .await;
-    if sent.is_err() {
-        return (Some(id), false);
-    }
-
-    let started = Instant::now();
-    while state.active_turns.lock().await.contains_key(&id) {
-        if started.elapsed() > MAX_RUN {
-            let input = ConversationInput {
-                workspace_path: workspace_id,
-                conversation_id: id.clone(),
-            };
-            let _ = turns::cancel_turn(app.state::<DesktopState>(), input).await;
-            return (Some(id), false);
+    let alone = Alone {
+        space: &automation.space_path,
+        title: &title,
+        request: &automation.request,
+        refuse_actions: false,
+        at_most: MAX_RUN,
+    };
+    let (conversation, answer) = alone::ask(app, alone).await;
+    let done = answer.is_some();
+    // Asked in the conversation with Claaky: the answer comes back there.
+    if let (Some(text), true) = (answer, companion::owns(&automation.space_path)) {
+        let told = companion::tell(app, &automation.title, &text).await;
+        if let (Some(main), Some(own)) = (told, &conversation) {
+            companion::discard(app, own);
+            return (Some(main), done);
         }
-        tokio::time::sleep(POLL_EVERY).await;
     }
-    let answered = matches!(
-        state.store.load_conversation(&workspace_id, &id),
-        Ok(Some(saved)) if saved.history.last().is_some_and(|message| message.role == Role::Assistant)
-    );
-    (Some(id), answered)
+    (conversation, done)
 }
 
 /// Checks every 30 seconds what is due. After a sleep or a closed app, an automation that is
@@ -242,6 +175,7 @@ pub(crate) fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             while run_next_due(&app).await {}
+            companion::look_if_due(&app).await;
             tokio::time::sleep(CHECK_EVERY).await;
         }
     });

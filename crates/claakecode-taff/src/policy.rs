@@ -87,7 +87,8 @@ impl SpacePolicy {
             "bash_input" => input["input"].as_str().is_some_and(|text| !text.is_empty()),
             _ => false,
         };
-        unsafe_app_action || (runs_code && !sandboxed)
+        // A planned request will use the subscription without the user in front of the screen.
+        unsafe_app_action || tool == "plan_request" || (runs_code && !sandboxed)
     }
 
     /// A document picked by the user elsewhere on the computer is copied to the project, because the

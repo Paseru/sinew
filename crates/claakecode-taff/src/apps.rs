@@ -16,10 +16,12 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::spaces;
+use crate::spaces::{self, Kind};
 
 /// Id of the free conversations in an access list.
 pub const FREE_SPACE: &str = "free";
+/// Id of the conversation with Claaky in an access list.
+pub const COMPANION_SPACE: &str = "claaky";
 
 const FILE: &str = ".applications.json";
 const SERVER_PREFIX: &str = "app-";
@@ -280,7 +282,7 @@ pub fn allow(root: &Path, server_id: &str, everywhere: bool, chosen: &[String]) 
     let known: HashSet<String> = spaces::list(root)?
         .into_iter()
         .map(|project| project.id)
-        .chain([FREE_SPACE.to_string()])
+        .chain([FREE_SPACE.to_string(), COMPANION_SPACE.to_string()])
         .collect();
     let mut spaces: Vec<String> = chosen
         .iter()
@@ -313,6 +315,9 @@ pub fn forget(root: &Path, server_id: &str) -> Result<()> {
 /// Id of a Taff space, or `None` for a project that cannot be read.
 fn space_id(root: &Path, workspace: &Path) -> Option<String> {
     let workspace = spaces::real_path(workspace);
+    if spaces::kind_of(root, &workspace) == Some(Kind::Companion) {
+        return Some(COMPANION_SPACE.to_string());
+    }
     if spaces::is_free_space(root, &workspace) {
         return Some(FREE_SPACE.to_string());
     }

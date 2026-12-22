@@ -3,7 +3,11 @@ import { Icon } from "@iconify/react";
 import { BlobAvatar, shortRelativeTime } from "../../components/BlobAvatar";
 import { useT } from "../../lib/i18n";
 import type { ConversationSummary } from "../../types";
+import { Claaky } from "../../components/claaky/Claaky";
 import type { SpaceChat } from "../chat/useSpaceChat";
+import type { Companion } from "../companion/api";
+import { COMPANION_TEXT } from "../companion/text";
+import "../companion/companion.css";
 import { APP_PAGES } from "../slices";
 import { useText } from "../useText";
 import type { TaffHome, TaffProject } from "./api";
@@ -17,11 +21,12 @@ type OpenDialog =
   | { kind: "rename-chat" | "remove-chat"; conversation: ConversationSummary };
 
 /** Same look as the conversation list of Claake Code (`conv-row`), with real buttons for the keyboard. */
-function Row({ avatar, label, kind, time, active, busy, onOpen, actions }: {
+function Row({ avatar, label, kind, time, news, active, busy, onOpen, actions }: {
   avatar: ReactNode;
   label: string;
   kind?: string;
   time?: string;
+  news?: string;
   active: boolean;
   busy?: boolean;
   onOpen: () => void;
@@ -36,7 +41,7 @@ function Row({ avatar, label, kind, time, active, busy, onOpen, actions }: {
       <button type="button" className="conv-row__text taff-row__open" aria-current={active || undefined} onClick={onOpen}>
         <span className="conv-row__line">
           <span className="conv-row__title">{label}</span>
-          {time && <span className="conv-row__time">{time}</span>}
+          {(news ?? time) && <span className="conv-row__time" data-news={news !== undefined || undefined}>{news ?? time}</span>}
         </span>
         {kind && <span className="conv-row__sub">{kind}</span>}
       </button>
@@ -54,12 +59,14 @@ function Row({ avatar, label, kind, time, active, busy, onOpen, actions }: {
   );
 }
 
-export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, onNewChat, onOpenChat, projectActions }: {
+export function Sidebar({ home, spacePath, page, chat, companion, onOpenSpace, onOpenPage, onNewChat, onOpenChat, projectActions }: {
   home: TaffHome;
   spacePath: string;
   /** Open sidebar page, or null while a space is shown. */
   page: string | null;
   chat: SpaceChat;
+  /** Null where the conversation with Claaky is not offered. */
+  companion: Companion | null;
   onOpenSpace: (path: string) => void;
   onOpenPage: (id: string) => void;
   onNewChat: () => void;
@@ -76,12 +83,21 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
   const close = () => setDialog(null);
   const then = (action: Promise<void>) => action.then(close);
   const activeChat = chat.boot?.activeConversation.id;
+  const claaky = useText(COMPANION_TEXT);
+  const withClaaky = spacePath === home.companionPath;
   return (
     <nav className="taff-side" aria-label="Claake Taff">
       <button type="button" className="taff-btn taff-btn--main" onClick={onNewChat}>
         <Icon icon="solar:pen-new-square-linear" width={16} height={16} />
         {t.newChat}
       </button>
+
+      {companion && (
+        <div className="sidebar__body taff-side__claaky"><ul className="conv-list">
+          <Row avatar={<Claaky state="idle" size={26} decorative />} label="Claaky" kind={claaky.role} news={companion.unread ? claaky.news : undefined}
+            active={!page && withClaaky} onOpen={() => onOpenSpace(home.companionPath)} />
+        </ul></div>
+      )}
 
       <header className="sidebar__head">
         <h2 className="sidebar__head-title">{t.projects}</h2>
@@ -103,9 +119,9 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
         ))}
       </ul></div>
 
-      <header className="sidebar__head"><h2 className="sidebar__head-title">{t.conversations}</h2></header>
+      {!withClaaky && <header className="sidebar__head"><h2 className="sidebar__head-title">{t.conversations}</h2></header>}
       <div className="sidebar__body taff-side__chats"><ul className="conv-list">
-        {chat.boot?.conversations.map((conversation) => {
+        {!withClaaky && chat.boot?.conversations.map((conversation) => {
           const busy = chat.running.has(conversation.id);
           return (
             <Row key={conversation.id} avatar={<BlobAvatar seed={conversation.id} size={22} />} label={conversation.title}
