@@ -546,11 +546,21 @@ pub async fn compact_session(socket: &std::path::Path, session_id: &str, instruc
     let mut command = json!({"type":"compact","activeSessionId":session_id});
     if let Some(instruction) = instruction { command["customInstructions"] = json!(instruction); }
     let command = connection.send(command).await?;
+    let mut refused: Option<String> = None;
     loop {
-        let frame = connection.receive().await?;
+        // Prime also answers "nothing to compact" and "stopped" with a refusal, sometimes before the
+        // event that says which one it is.
+        let frame = match &refused {
+            None => connection.receive().await?,
+            Some(reason) => match tokio::time::timeout(Duration::from_secs(5), connection.receive()).await {
+                Ok(Ok(frame)) => frame,
+                _ => bail!("{reason}"),
+            },
+        };
         if frame["type"] == "response" && frame["id"] == command {
-            if frame["success"] != true { bail!("{}", rejection("compact", &frame)); }
-            return Ok(ManualCompaction::Done);
+            if frame["success"] == true { return Ok(ManualCompaction::Done); }
+            refused = Some(rejection("compact", &frame));
+            continue;
         }
         let event = &frame["event"];
         if event["type"] != "compaction_end" || frame["activeSessionId"] != session_id || frame["meta"]["replayed"] == true { continue; }
@@ -1913,9 +1923,10 @@ mod tests {
         assert_eq!(compacts_at(&Value::Null), 900_000);
     }
 
-    /// A daemon that never answers `compact` itself: Prime does so only after its memory review.
+    /// A daemon that sends the end event of `compact`, with Prime's refusal before it or no answer yet:
+    /// a success is answered only after the memory review.
     #[cfg(unix)]
-    async fn compact_with(end: Value) -> (Result<ManualCompaction>, Vec<Value>) {
+    async fn compact_with(end: Value, refusal_first: bool) -> (Result<ManualCompaction>, Vec<Value>) {
         use tokio::net::UnixListener;
         let path = std::env::temp_dir().join(format!("cc-prime-{}.sock", uuid::Uuid::new_v4()));
         let listener = UnixListener::bind(&path).unwrap();
@@ -1933,7 +1944,9 @@ mod tests {
                         let answer = if command["type"] == "compact" {
                             let event = |session: &str, event: &Value| json!({"type":"session_event","activeSessionId":session,"event":event});
                             let done = json!({"type":"compaction_end","reason":"manual","result":{"summary":"other"}});
-                            format!("{}\n{}\n{}\n", event("other", &done), event("s", &json!({"type":"compaction_start"})), event("s", &end))
+                            let refusal = json!({"type":"response","id":frame["id"],"success":false,"error":"Already compacted"});
+                            let refusal = if refusal_first { format!("{refusal}\n") } else { String::new() };
+                            format!("{refusal}{}\n{}\n{}\n", event("other", &done), event("s", &json!({"type":"compaction_start"})), event("s", &end))
                         } else {
                             format!("{}\n", json!({"type":"response","id":frame["id"],"success":command["type"] == "attach","data":{}}))
                         };
@@ -1954,18 +1967,19 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_manual_compaction_ends_with_its_event() {
-        let (outcome, sent) = compact_with(json!({"type":"compaction_end","reason":"manual","aborted":false,"result":{"summary":"s"}})).await;
+        let (outcome, sent) = compact_with(json!({"type":"compaction_end","reason":"manual","aborted":false,"result":{"summary":"s"}}), false).await;
         assert_eq!(outcome.unwrap(), ManualCompaction::Done);
         assert_eq!(sent.iter().map(|command| command["type"].as_str().unwrap()).collect::<Vec<_>>(), ["attach", "compact"]);
         assert_eq!(sent[1]["customInstructions"], "keep the names");
 
         let skipped = json!({"type":"compaction_end","reason":"manual","aborted":false,"errorMessage":"Nothing to compact","errorSeverity":"warning"});
-        assert_eq!(compact_with(skipped).await.0.unwrap(), ManualCompaction::NothingToCompact);
         let stopped = json!({"type":"compaction_end","reason":"manual","aborted":true,"errorSeverity":"error"});
-        assert_eq!(compact_with(stopped).await.0.unwrap(), ManualCompaction::Stopped);
-
         let failed = json!({"type":"compaction_end","reason":"manual","aborted":false,"errorMessage":"Compaction failed: 400","errorSeverity":"error"});
-        assert_eq!(compact_with(failed.clone()).await.0.unwrap_err().to_string(), "Compaction failed: 400");
+        for refusal_first in [false, true] {
+            assert_eq!(compact_with(skipped.clone(), refusal_first).await.0.unwrap(), ManualCompaction::NothingToCompact);
+            assert_eq!(compact_with(stopped.clone(), refusal_first).await.0.unwrap(), ManualCompaction::Stopped);
+            assert_eq!(compact_with(failed.clone(), refusal_first).await.0.unwrap_err().to_string(), "Compaction failed: 400");
+        }
         let shown = map_session_event(&json!({"type":"session_event","activeSessionId":"s","event":failed})).unwrap();
         assert_eq!(shown.event, PrimeEvent::CompactionEnded { compacted: false, failure: None }, "the command already reports it");
     }
