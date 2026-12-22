@@ -9,10 +9,10 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 
-# Create it once with `npx wrangler kv namespace create FILES -c pages/wrangler.toml`, then put its id here.
+# Created once with `npx wrangler kv namespace create FILES -c pages/wrangler.toml`.
 [[kv_namespaces]]
 binding = "FILES"
-id = "to-create"
+id = "1966dd3f71304339967f2e224d49260c"
 
 [[durable_objects.bindings]]
 name = "ROOMS"
