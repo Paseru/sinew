@@ -26,8 +26,12 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | fusionné |
 | Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | fusionné |
 
-Série complète verte le 22 décembre 2026 sur `8668a65` : types, 113 tests unitaires, 771 tests Rust, clippy, 84 e2e.
+Série complète verte le 22 décembre 2026 sur `cc9de83` : types, 113 tests unitaires, 771 tests Rust, clippy, 84 e2e.
 **Prochaine étape : l'essai de la vraie app par William, puis son accord avant `main`.**
+
+À publier avec Taff (choix de William) : la compaction de Sonnet 5.5 et 5.6 dans les chats RLM. Correctif `517636ba`, branche
+locale `claake/sonnet-thinking-off` du moteur (`/tmp/claake-audit/prime`), 313 tests verts, ni poussé ni épinglé, pas encore vu
+dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 
 Après la v1 : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, espaces partagés
 (Party), modèles locaux, réglages réduits à l'essentiel, RLM dans Taff.
