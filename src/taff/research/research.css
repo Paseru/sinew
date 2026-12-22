@@ -1,0 +1,14 @@
+.taff-sources { overflow-y: auto; padding: 24px 32px; }
+.taff-sources > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; margin-bottom: 16px; }
+.taff-sources > header p { margin: 0; color: var(--text-2); font-size: 14px; }
+.taff-sources > header .taff-btn { flex: none; }
+.taff-sources > p[role="alert"] { margin: 0 0 12px; color: var(--danger); font-size: 14px; }
+.taff-sources__empty { margin: 48px 0; text-align: center; color: var(--text-2); font-size: 15px; line-height: 1.5; }
+.taff-sources ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.taff-sources li { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.taff-sources__open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 12px 8px; text-align: left; }
+.taff-sources__open strong { color: var(--text-0); font-weight: 500; font-size: 15px; line-height: 1.4; }
+.taff-sources__open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.taff-sources__open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13px; }
+.taff-welcome__starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.taff-welcome__starts .taff-btn { height: 34px; border-radius: var(--r-pill); font-size: 13px; }

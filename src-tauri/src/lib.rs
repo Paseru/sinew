@@ -489,6 +489,8 @@ pub fn run() {
             taff::documents::taff_trash_document,
             taff::documents::taff_open_document,
             taff::documents::taff_reveal_document,
+            taff::research::taff_sources,
+            taff::research::taff_remove_source,
             taff::pages::taff_links,
             taff::pages::taff_share,
             taff::pages::taff_unshare,

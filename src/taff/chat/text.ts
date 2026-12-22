@@ -11,6 +11,8 @@ export const CHAT_TEXT = {
       compute: "Je travaille sur le résultat…",
       web: "Je cherche sur Internet…",
       image: "Je crée une image…",
+      papers: "Je cherche dans les articles…",
+      source: "Je lis une source…",
     },
   },
   en: {
@@ -25,6 +27,8 @@ export const CHAT_TEXT = {
       compute: "Working on the result…",
       web: "Searching the web…",
       image: "Creating an image…",
+      papers: "Searching the papers…",
+      source: "Reading a source…",
     },
   },
 };

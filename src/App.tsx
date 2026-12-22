@@ -5,7 +5,7 @@ import { TicketResolvedToast } from "./components/TicketResolvedToast";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
 import { TaffApp } from "./taff/TaffApp";
-import { useTaffMode } from "./taff/appMode";
+import { useAppMode } from "./taff/appMode";
 import { UpdaterLockScreen } from "./components/UpdaterLockScreen";
 import { loadLastWorkspace, recordRecent, deriveName } from "./lib/recents";
 import { api } from "./lib/ipc";
@@ -54,7 +54,8 @@ async function bootUpdateCheck(): Promise<UpdateInfo | null> {
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: "boot" });
   const [bootError, setBootError] = useState<string | null>(null);
-  const taff = useTaffMode();
+  const mode = useAppMode();
+  const taff = mode !== "code";
   const [codeShown, setCodeShown] = useState(!taff);
   const codePath = state.kind === "workspace" ? state.bootstrap.workspace.path : null;
 
@@ -184,7 +185,7 @@ export default function App() {
     <>
       <NewModelsPopup />
       <TicketResolvedToast />
-      {taff && <TaffApp />}
+      {mode !== "code" && <TaffApp mode={mode} />}
       {(codeShown || !taff) && (
         <div className="app-code" hidden={taff}>
           {state.kind === "welcome" ? (

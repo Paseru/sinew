@@ -25,16 +25,27 @@ pub const GOAL_HEADING: &str = "## Objectif";
 pub const MEMORY_HEADING: &str = "## À retenir";
 
 const FREE_DIR: &str = "Conversations";
+const RESEARCH_DIR: &str = "Recherche";
 const PROJECTS_DIR: &str = "Projets";
 const ARCHIVES_DIR: &str = "Archives";
 const META_FILE: &str = ".claake.json";
 const MAX_NAME_CHARS: usize = 80;
+
+/// What a space is for. It decides the instructions and the tools of its conversations.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Everyday,
+    Research,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: String,
     pub name: String,
+    pub kind: Kind,
     pub path: PathBuf,
     pub created_at_ms: u64,
 }
@@ -44,6 +55,8 @@ pub struct Project {
 struct Meta {
     id: String,
     name: String,
+    #[serde(default)]
+    kind: Kind,
     created_at_ms: u64,
 }
 
@@ -64,7 +77,26 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 }
 
 pub(crate) fn is_free_space(root: &Path, workspace: &Path) -> bool {
-    real_path(workspace) == real_path(root).join(FREE_DIR)
+    let (root, workspace) = (real_path(root), real_path(workspace));
+    workspace == root.join(FREE_DIR) || workspace == root.join(RESEARCH_DIR)
+}
+
+/// What `workspace` is for, or `None` when it belongs to Claake Code.
+pub fn kind_of(root: &Path, workspace: &Path) -> Option<Kind> {
+    if !is_space(root, workspace) {
+        return None;
+    }
+    if real_path(workspace) == real_path(root).join(RESEARCH_DIR) {
+        return Some(Kind::Research);
+    }
+    Some(load(workspace).map_or(Kind::Everyday, |project| project.kind))
+}
+
+/// Folder of the research conversations that belong to no topic, created on first use.
+pub fn research_space(root: &Path) -> Result<PathBuf> {
+    let path = root.join(RESEARCH_DIR);
+    create_layout(&path)?;
+    Ok(path)
 }
 
 /// Folder of the free conversations, created on first use.
@@ -101,6 +133,16 @@ pub fn find(root: &Path, id: &str) -> Result<Project> {
 }
 
 pub fn create(root: &Path, name: &str, goal: &str, now_ms: u64) -> Result<Project> {
+    create_kind(root, Kind::Everyday, name, goal, now_ms)
+}
+
+pub fn create_kind(
+    root: &Path,
+    kind: Kind,
+    name: &str,
+    goal: &str,
+    now_ms: u64,
+) -> Result<Project> {
     let name = clean_name(name)?;
     let projects = root.join(PROJECTS_DIR);
     fs::create_dir_all(&projects).context("unable to create the projects folder")?;
@@ -120,6 +162,7 @@ pub fn create(root: &Path, name: &str, goal: &str, now_ms: u64) -> Result<Projec
     let meta = Meta {
         id: uuid::Uuid::new_v4().to_string(),
         name,
+        kind,
         created_at_ms: now_ms,
     };
     save_meta(&path, &meta)?;
@@ -131,6 +174,7 @@ pub fn rename(root: &Path, id: &str, name: &str) -> Result<Project> {
     let meta = Meta {
         id: current.id,
         name: clean_name(name)?,
+        kind: current.kind,
         created_at_ms: current.created_at_ms,
     };
     save_meta(&current.path, &meta)?;
@@ -157,6 +201,7 @@ fn project(path: PathBuf, meta: Meta) -> Project {
     Project {
         id: meta.id,
         name: meta.name,
+        kind: meta.kind,
         path,
         created_at_ms: meta.created_at_ms,
     }
@@ -237,6 +282,24 @@ fn claim_folder(parent: &Path, name: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_topic_stays_a_research_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let topic = create_kind(root, Kind::Research, "Agents", "", 1).unwrap();
+        let class = create(root, "Classe", "", 2).unwrap();
+        // Projects made before research existed have no kind on disk.
+        let old = r#"{"id":"x","name":"Vieux","createdAtMs":3}"#;
+        fs::write(class.path.join(META_FILE), old).unwrap();
+        rename(root, &topic.id, "Agents de code").unwrap();
+        let kind = |path: &Path| kind_of(root, path);
+        assert_eq!(kind(&topic.path), Some(Kind::Research));
+        assert_eq!(kind(&class.path), Some(Kind::Everyday));
+        assert_eq!(kind(&research_space(root).unwrap()), Some(Kind::Research));
+        assert_eq!(kind(&free_space(root).unwrap()), Some(Kind::Everyday));
+        assert_eq!(kind(root), None);
+    }
 
     #[test]
     fn a_new_project_gets_its_folders_and_a_memory_the_agent_reads() {

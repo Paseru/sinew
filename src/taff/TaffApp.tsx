@@ -12,22 +12,25 @@ import { APP_PAGES, PROJECT_TABS } from "./slices";
 import { spacesApi, type TaffHome } from "./spaces/api";
 import { Sidebar } from "./spaces/Sidebar";
 import { SPACES_TEXT } from "./spaces/text";
+import { useSpacesText } from "./spaces/useSpacesText";
+import { setAppMode, type AppMode } from "./appMode";
 import { useText } from "./useText";
 import "./taff.css";
 
-/** Claake Taff: projects and conversations for everyday work, on the backend of Claake Code. */
-export function TaffApp() {
+type SpacesMode = Exclude<AppMode, "code">;
+
+/** Projects and conversations for everyday work or for research, on the backend of Claake Code. */
+export function TaffApp({ mode }: { mode: SpacesMode }) {
   const t = useText(SPACES_TEXT);
-  const [home, setHome] = useState<TaffHome | null>(null);
-  const [spacePath, setSpacePath] = useState<string | null>(null);
+  const [all, setAll] = useState<TaffHome | null>(null);
+  /** Open space of each mode. */
+  const [paths, setPaths] = useState<Partial<Record<SpacesMode, string>>>({});
   const [error, setError] = useState(false);
   const [pendingChat, setPendingChat] = useState<string | null>(null);
 
   const loadHome = useCallback(async () => {
     try {
-      const next = await spacesApi.home();
-      setHome(next);
-      setSpacePath((current) => current ?? next.freePath);
+      setAll(await spacesApi.home());
       setError(false);
     } catch (err) {
       console.error(err);
@@ -35,6 +38,23 @@ export function TaffApp() {
     }
   }, []);
   useEffect(() => void loadHome(), [loadHome]);
+
+  const modeOf = (path: string): SpacesMode =>
+    path === all?.researchPath || all?.projects.some((project) => project.path === path && project.kind === "research") ? "research" : "taff";
+  const home = all && {
+    ...all,
+    freePath: mode === "research" ? all.researchPath : all.freePath,
+    projects: all.projects.filter((project) => (project.kind === "research") === (mode === "research")),
+  };
+  const spacePath = paths[mode] ?? home?.freePath;
+  const setSpacePath = (path: string) => setPaths((current) => ({ ...current, [mode]: path }));
+  /** From an automation, the conversation can be in the other mode. */
+  const openChat = (path: string, id: string) => {
+    const target = modeOf(path);
+    setPendingChat(id);
+    setPaths((current) => ({ ...current, [target]: path }));
+    setAppMode(target);
+  };
 
   return (
     <div className="taff">
@@ -54,15 +74,16 @@ export function TaffApp() {
         </div>
       )}
       {home && spacePath && (
-        <Space key={spacePath} home={home} spacePath={spacePath} onOpenSpace={setSpacePath} reloadHome={loadHome}
-          pendingChat={pendingChat} onOpenChat={(path, id) => { setPendingChat(id); setSpacePath(path); }}
+        <Space key={spacePath} mode={mode} home={home} spacePath={spacePath} onOpenSpace={setSpacePath} reloadHome={loadHome}
+          pendingChat={pendingChat} onOpenChat={openChat}
           onChatOpened={() => setPendingChat(null)} />
       )}
     </div>
   );
 }
 
-function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenChat, onChatOpened }: {
+function Space({ mode, home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenChat, onChatOpened }: {
+  mode: SpacesMode;
   home: TaffHome;
   spacePath: string;
   onOpenSpace: (path: string) => void;
@@ -72,12 +93,16 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
   onOpenChat: (spacePath: string, id: string) => void;
   onChatOpened: () => void;
 }) {
-  const t = useText(SPACES_TEXT);
+  const t = useSpacesText();
   const chat = useSpaceChat(spacePath);
   const language = useLanguage();
   const [page, setPage] = useState<string | null>(null);
   const [tab, setTab] = useState("chat");
   const project = home.projects.find((entry) => entry.path === spacePath) ?? null;
+  const research = mode === "research";
+  // The quick questions of the research have tabs too: their sources must be visible.
+  const title = project?.name ?? (research ? t.noProject : null);
+  const tabs = PROJECT_TABS.filter((entry) => (!entry.researchOnly || research) && (!entry.projectOnly || project));
 
   const showChat = () => {
     setPage(null);
@@ -97,7 +122,7 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
   };
   const slice = page
     ? APP_PAGES.find((entry) => entry.id === page)
-    : PROJECT_TABS.find((entry) => entry.id === tab);
+    : tabs.find((entry) => entry.id === tab);
   const sliceProps = {
     spacePath,
     projectId: project?.id ?? null,
@@ -121,7 +146,7 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
         }}
         projectActions={{
           create: async (name, goal, pack) => {
-            const created = await spacesApi.create(name, goal);
+            const created = await spacesApi.create(research ? "research" : "everyday", name, goal);
             if (pack) await methodsApi.installPack(pack, language, created.id).catch(console.error);
             await reloadHome();
             onOpenSpace(created.path);
@@ -138,17 +163,15 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
         }}
       />
       <main className="taff-main">
-        {project && !page && (
+        {title && !page && (
           <header className="taff-project">
-            <h1>{project.name}</h1>
-            {PROJECT_TABS.length > 0 && (
-              <div role="tablist" aria-label={project.name}>
-                <Tab label={{ fr: SPACES_TEXT.fr.conversations, en: SPACES_TEXT.en.conversations }} selected={tab === "chat"} onSelect={() => setTab("chat")} />
-                {PROJECT_TABS.map((entry) => (
-                  <Tab key={entry.id} label={entry.label} selected={tab === entry.id} onSelect={() => setTab(entry.id)} />
-                ))}
-              </div>
-            )}
+            <h1>{title}</h1>
+            <div role="tablist" aria-label={title}>
+              <Tab label={{ fr: SPACES_TEXT.fr.conversations, en: SPACES_TEXT.en.conversations }} selected={tab === "chat"} onSelect={() => setTab("chat")} />
+              {tabs.map((entry) => (
+                <Tab key={entry.id} label={entry.label} selected={tab === entry.id} onSelect={() => setTab(entry.id)} />
+              ))}
+            </div>
           </header>
         )}
         {chat.error && (
@@ -158,8 +181,8 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
           </div>
         )}
         {/* The chat stays mounted: a draft or a running turn survives a visit to another page. */}
-        <div className="taff-chat" hidden={page !== null || (project !== null && tab !== "chat")}>
-          <TaffChat spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")} />
+        <div className="taff-chat" hidden={page !== null || tab !== "chat"}>
+          <TaffChat research={research} spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")} />
         </div>
         {page === "settings" ? <SettingsPane workspacePath={spacePath} /> : slice && <slice.Component {...sliceProps} />}
       </main>

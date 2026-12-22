@@ -385,7 +385,7 @@ struct WebFetchInput {
     url: String,
 }
 
-fn web_client() -> reqwest::Client {
+pub(crate) fn web_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .user_agent(USER_AGENT)
@@ -394,7 +394,7 @@ fn web_client() -> reqwest::Client {
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
-fn parse_http_url(raw: &str) -> Result<Url> {
+pub(crate) fn parse_http_url(raw: &str) -> Result<Url> {
     let raw = raw.trim();
     if raw.is_empty() {
         bail!("url is required");
@@ -597,7 +597,7 @@ fn clip_chars(input: &str, max_chars: usize) -> (String, bool) {
     (input.chars().take(max_chars).collect(), true)
 }
 
-fn html_to_markdown(html: &str, base_url: &str) -> String {
+pub(crate) fn html_to_markdown(html: &str, base_url: &str) -> String {
     let document = kuchikiki::parse_html().one(html).document_node;
     let root = content_root(&document);
     let base = Url::parse(base_url).ok();
@@ -658,6 +658,10 @@ fn render_node(node: &NodeRef, output: &mut String, base: Option<&Url>, list_dep
                 "pre" => render_code_block(node, output),
                 "a" => render_link(node, output, base),
                 "img" => render_image(node, output, base),
+                "math" => match attr(node, "alttext") {
+                    Some(formula) => push_text(output, &format!("${formula}$")),
+                    None => render_children(node, output, base, list_depth),
+                },
                 "ul" => render_list(node, output, base, list_depth, false),
                 "ol" => render_list(node, output, base, list_depth, true),
                 "blockquote" => render_blockquote(node, output, base, list_depth),
@@ -1062,6 +1066,12 @@ mod tests {
         assert!(markdown.contains("World & **friends**"));
         assert!(markdown.contains("[Docs](https://example.com/docs)"));
         assert!(!markdown.contains("alert"));
+    }
+
+    #[test]
+    fn html_to_markdown_keeps_formulas_readable() {
+        let html = r#"<p>With <math alttext="O(n^2)"><mi>O</mi><mo>(</mo></math> steps</p>"#;
+        assert_eq!(html_to_markdown(html, "https://example.com").trim(), "With $O(n^2)$ steps");
     }
 
     #[test]

@@ -9,6 +9,7 @@ import { useText } from "../useText";
 import type { TaffHome, TaffProject } from "./api";
 import { ConfirmDialog, NewProjectDialog, RenameDialog } from "./SpaceDialogs";
 import { SPACES_TEXT } from "./text";
+import { useSpacesText } from "./useSpacesText";
 
 type OpenDialog =
   | { kind: "new-project" }
@@ -69,7 +70,7 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
     archive: (project: TaffProject) => Promise<void>;
   };
 }) {
-  const t = useText(SPACES_TEXT);
+  const t = useSpacesText();
   const shared = useT().chat.conversations;
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const close = () => setDialog(null);

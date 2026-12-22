@@ -198,7 +198,10 @@ mod tests {
     fn the_format_is_the_one_the_viewer_opens() {
         let key = URL_SAFE_NO_PAD.encode([1u8; 32]);
         let bytes = seal("Quiz été.html", b"<p>ok</p>", &key, [2; NONCE_LEN]).unwrap();
-        assert_eq!(URL_SAFE_NO_PAD.encode(bytes), "AgICAgICAgICAgICB9bJRhsiqIfzDxW8nw7s2tbYvdObj-Ia4aiQxRBEyH6qsBwSyoOhfuWRL3Y");
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(bytes),
+            "AgICAgICAgICAgICB9bJRhsiqIfzDxW8nw7s2tbYvdObj-Ia4aiQxRBEyH6qsBwSyoOhfuWRL3Y"
+        );
     }
 
     #[test]
