@@ -411,7 +411,9 @@ export const chat = {
     ofMedian: (ratio: string) => `${ratio} your median`,
     calibration: (done: number, needed: number) => `calibration ${done}/${needed}`,
     calibrationHint: (needed: number) =>
-      `A grade needs ${needed} earlier verified turns of the same size in this chat type.`,
+      `A grade and its ghost need ${needed} earlier verified turns of the same size in this chat type.`,
+    ghost: (ratio: string) =>
+      `Compared with the ghost of your earlier verified turns of this size: ${ratio} your median.`,
     weight: {
       cache_misses: "Most of the cost came from tokens that missed the cache.",
       output: "Most of the cost came from the text the model wrote.",
