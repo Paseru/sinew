@@ -1,5 +1,6 @@
 .app-mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--bg-3); }
 .app-mode button {
+  position: relative;
   height: 20px;
   padding: 0 9px;
   border-radius: var(--r-pill);
@@ -9,13 +10,13 @@
 .app-mode button[aria-pressed="true"] { background: var(--bg-float); color: var(--text-0); }
 .app-mode button[data-news]::after {
   content: "";
-  display: inline-block;
+  position: absolute;
+  top: 3px;
+  right: 2px;
   width: 6px;
   height: 6px;
-  margin-left: 5px;
   border-radius: 50%;
   background: var(--accent);
-  vertical-align: 1px;
 }
 .app-code { height: 100%; }
 .app-code[hidden] { display: none; }
