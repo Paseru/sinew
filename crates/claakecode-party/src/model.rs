@@ -100,7 +100,10 @@ pub enum PublishMode {
 #[serde(rename_all = "snake_case")]
 pub enum MessageOrigin {
     Human,
+    /// An agent draft that the user explicitly approved with a click in the Party panel.
     AgentDraftApproved,
+    /// Posted by an agent tool call (`party_post` or the RLM loopback). Nobody approved this text.
+    AgentPosted,
     AgentAuto,
 }
 

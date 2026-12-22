@@ -251,6 +251,18 @@ impl PartyRuntime {
         Ok((entry.view(), msg))
     }
 
+    /// Agent tool posts carry no user approval, so they are never marked as approved.
+    pub(super) fn post_from_agent(
+        &mut self,
+        workspace_key: &str,
+        kind: MessageKind,
+        body: String,
+        claimed_files: Vec<String>,
+        now_ms: i64,
+    ) -> std::result::Result<(PartyStateView, PartyMessage), String> {
+        self.post_message(workspace_key, kind, body, claimed_files, MessageOrigin::AgentPosted, now_ms)
+    }
+
     pub(super) fn set_policy(
         &mut self,
         workspace_key: &str,
@@ -442,12 +454,11 @@ impl claakecode_app::PartyToolBridge for DesktopPartyBridge {
                 .party
                 .lock()
                 .map_err(|_| "party lock poisoned".to_string())?;
-            let (view, msg) = rt.post_message(
+            let (view, msg) = rt.post_from_agent(
                 &self.workspace_key,
                 parsed_kind,
                 full_body,
                 claimed_files,
-                MessageOrigin::AgentDraftApproved,
                 now_ms(),
             )?;
             let channel = view
@@ -616,14 +627,7 @@ fn handle_loopback_request(
             .lock()
             .map_err(|_| "party lock poisoned".to_string())
             .and_then(|mut rt| {
-                rt.post_message(
-                    &key,
-                    kind,
-                    full_body,
-                    parsed.claimed_files,
-                    MessageOrigin::AgentDraftApproved,
-                    now_ms(),
-                )
+                rt.post_from_agent(&key, kind, full_body, parsed.claimed_files, now_ms())
             });
 
         return match posted {
@@ -1274,6 +1278,16 @@ pub(super) fn party_leave(
     Ok(view)
 }
 
+/// The panel only sends what the user clicked: their own text, or an agent draft they approved.
+fn ensure_ui_origin(origin: MessageOrigin) -> std::result::Result<(), String> {
+    match origin {
+        MessageOrigin::Human | MessageOrigin::AgentDraftApproved => Ok(()),
+        MessageOrigin::AgentPosted | MessageOrigin::AgentAuto => {
+            Err("le panneau Party ne publie que du texte humain ou un brouillon approuvé".to_string())
+        }
+    }
+}
+
 #[tauri::command]
 pub(super) fn party_post_message(
     app: AppHandle,
@@ -1284,6 +1298,7 @@ pub(super) fn party_post_message(
     claimed_files: Vec<String>,
     origin: MessageOrigin,
 ) -> std::result::Result<PartyStateView, String> {
+    ensure_ui_origin(origin)?;
     let root = normalize_workspace_root(&workspace_path).map_err(error_to_string)?;
     let key = root.display().to_string();
     let view = {
@@ -1707,6 +1722,24 @@ mod tests {
     }
 
     #[test]
+    fn agent_posts_are_not_marked_approved_and_the_panel_cannot_forge_agent_origins() {
+        let mut rt = PartyRuntime::default();
+        new_party(&mut rt, "/w", "demo", &"a".repeat(64), "alice", HarnessKind::Classic, 100).unwrap();
+
+        let (_, posted) = rt
+            .post_from_agent("/w", MessageKind::Intent, "status: API ready".into(), vec![], 200)
+            .unwrap();
+        assert_eq!(posted.origin, MessageOrigin::AgentPosted);
+        // Still published under the default Manual mode: status posts keep working.
+        assert_eq!(rt.workspaces["/w"].session.messages.len(), 1);
+
+        assert!(ensure_ui_origin(MessageOrigin::Human).is_ok());
+        assert!(ensure_ui_origin(MessageOrigin::AgentDraftApproved).is_ok());
+        assert!(ensure_ui_origin(MessageOrigin::AgentPosted).is_err());
+        assert!(ensure_ui_origin(MessageOrigin::AgentAuto).is_err());
+    }
+
+    #[test]
     fn party_is_in_use_only_with_a_linked_account_and_a_group() {
         assert!(party_in_use(true, true));
         assert!(!party_in_use(true, false) && !party_in_use(false, true) && !party_in_use(false, false));
@@ -1746,6 +1779,11 @@ mod tests {
         );
         assert_eq!(st_post, 200, "{post_json}");
         assert!(post_json.contains("\"ok\":true") && post_json.contains("party/demo"));
+        assert_eq!(
+            shared.lock().unwrap().workspaces["/w"].session.messages[0].origin,
+            MessageOrigin::AgentPosted,
+            "a loopback post was never approved by a click"
+        );
         assert!(!post_json.contains(tok));
         assert!(!post_json.contains("[chat:conv_42]"));
 

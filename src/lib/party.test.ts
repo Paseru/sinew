@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AFK_IDLE_MS,
+  agentOriginBadge,
   MAX_PARTY_CONFLICT_CHARS,
   MAX_PARTY_MEMBERS,
   MAX_PARTY_MESSAGE_CHARS,
@@ -195,4 +196,11 @@ test("friendInviteAction covers no party, member, pending invite, full party and
   const full = activeParty(6);
   full.members[5].presence = "offline";
   assert.equal(friendInviteAction({ ...friend, login: "dev6" }, full), "invite", "an offline member can rejoin");
+});
+
+test("only a user-approved draft reads as approved; tool posts are labelled as not approved", () => {
+  assert.deepEqual(agentOriginBadge("agent_draft_approved"), { label: "Agent · approuvé", approved: true });
+  assert.deepEqual(agentOriginBadge("agent_posted"), { label: "Agent · non approuvé", approved: false });
+  assert.deepEqual(agentOriginBadge("agent_auto"), { label: "Agent · non approuvé", approved: false });
+  assert.equal(agentOriginBadge("human"), null);
 });

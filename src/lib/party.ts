@@ -8,7 +8,7 @@ export type PartyMessageKind =
   | "conflict"
   | "sync";
 export type PartyPublishMode = "manual" | "bounded_auto";
-export type PartyMessageOrigin = "human" | "agent_draft_approved" | "agent_auto";
+export type PartyMessageOrigin = "human" | "agent_draft_approved" | "agent_posted" | "agent_auto";
 export type PartyPresenceStatus = "online" | "afk" | "offline";
 
 export interface PartyReadReceipt {
@@ -237,6 +237,19 @@ export function shouldEmitReadReceipt(
   presence: PartyPresenceStatus,
 ): boolean {
   return chatOpen && pageVisible && presence === "online";
+}
+
+/** Badge for messages that came from an agent; `approved` is true only after a user click on a draft. */
+export function agentOriginBadge(origin: PartyMessageOrigin): { label: string; approved: boolean } | null {
+  switch (origin) {
+    case "agent_draft_approved":
+      return { label: "Agent · approuvé", approved: true };
+    case "agent_posted":
+    case "agent_auto":
+      return { label: "Agent · non approuvé", approved: false };
+    default:
+      return null;
+  }
 }
 
 /** Returns read receipts from peers other than the message author (for ChatGPT/Messenger-style seen dots). */

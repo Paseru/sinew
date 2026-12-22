@@ -624,3 +624,27 @@ fn ensure_member_respects_the_cap_and_records_remote_receipts_once() {
     assert_eq!(party.record_remote_seen("pm_alice_1_1", "eve", 800).unwrap_err(), PartyError::MemberNotFound("eve".into()));
     assert_eq!(party.messages[0].seen_by.len(), 1);
 }
+
+#[test]
+fn tool_posts_keep_their_own_origin_and_never_read_as_approved() {
+    let fp = sample_fp();
+    let mut party =
+        PartySession::create("p_o", "api", "main", &fp, "alice", HarnessKind::Classic, 1_000)
+            .unwrap();
+    assert_eq!(party.publish_mode, PublishMode::Manual);
+    let (msg, _) = party
+        .post(
+            OutboundDraft {
+                sender_login: "alice".into(),
+                kind: MessageKind::Intent,
+                body: "Working on the API".into(),
+                claimed_files: vec![],
+                origin: MessageOrigin::AgentPosted,
+            },
+            2_000,
+        )
+        .expect("a tool status post is published under Manual mode");
+    assert_eq!(msg.origin, MessageOrigin::AgentPosted);
+    assert_ne!(msg.origin, MessageOrigin::AgentDraftApproved);
+    assert_eq!(serde_json::to_string(&msg.origin).unwrap(), "\"agent_posted\"");
+}
