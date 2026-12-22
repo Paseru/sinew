@@ -143,6 +143,11 @@ pub(super) async fn run_tool(
             return ToolRunResult::err(format!("{canonical_name} is unavailable here"), Vec::new());
         }
         crate::office::run(read.workspace_root(), canonical_name, input).await
+    } else if crate::research::is_research_tool(canonical_name) {
+        if !crate::research::is_research_space(read.workspace_root()) {
+            return ToolRunResult::err(format!("{canonical_name} is unavailable here"), Vec::new());
+        }
+        crate::research::run(read.workspace_root(), canonical_name, input).await
     } else if canonical_name == tool_names::TODO_LIST {
         let Some(todo_list_tool) = todo_list_tool else {
             return ToolRunResult::err("todo_list is unavailable in this context", Vec::new());
@@ -237,6 +242,8 @@ fn ask_mode_tool_allowed(name: &str) -> bool {
             | tool_names::GREP
             | tool_names::READ
             | tool_names::READ_DOCUMENT
+            | tool_names::SEARCH_PAPERS
+            | tool_names::READ_PAPER
             | tool_names::WEB_SEARCH
             | tool_names::WEB_FETCH
             | crate::DATABASE_LIST_SOURCES_TOOL

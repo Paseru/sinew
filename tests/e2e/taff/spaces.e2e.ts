@@ -29,7 +29,7 @@ test('Taff: create, rename then archive a project', async ({ app, screen, browse
   await screen.getByText('Créer le projet').tap();
   await expect(browser.locator('.taff-project h1')).toHaveText('Classe de CM2');
   expect(await page.evaluate("window.__taff.calls.find((c) => c.cmd === 'taff_create_project').args")).toEqual({
-    name: 'Classe de CM2', goal: 'Préparer mes cours.',
+    kind: 'everyday', name: 'Classe de CM2', goal: 'Préparer mes cours.',
   });
 
   const row = (name: string) => page.locator('.taff-side .taff-row', { hasText: name }).first();

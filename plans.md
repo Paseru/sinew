@@ -44,7 +44,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 | 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | à faire |
 | 6 | Voix adaptée à Taff | à faire |
 | 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | à faire |
-| 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | à faire |
+| 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | fait : troisième mode « Recherche » |
 
 **Dots / Duet, en bref** : une seule conversation continue (texte ou voix), un point du matin tiré des applications connectées,
 une vérification toutes les quelques heures, une notification seulement si ça compte, des tâches de fond, et un accord avant
@@ -70,6 +70,11 @@ serveur ne garde que du contenu chiffré, un an, 8 Mo au maximum. Vérifié avec
 Mise en ligne, une seule fois : dans `remote/`, `npx wrangler kv namespace create FILES -c pages/wrangler.toml`, mettre l'id dans
 `pages/wrangler.toml`, puis `npm run deploy:pages`. Tests : `node --test test/pages.test.mjs`. **À voir dans la vraie app** :
 l'affichage d'une page, car le cadre isolé n'existe pas dans les tests e2e.
+
+**Recherche.** Un sujet est un projet dont `.claake.json` porte `kind: "research"` ; `Recherche/` sert aux questions rapides.
+`spaces::kind_of` décide du prompt (`research::PROMPT`) et des outils. `search_papers` réunit arXiv et Semantic Scholar sans clé ;
+`read_paper` donne d'abord la liste des sections, puis seulement celles demandées, et note la source dans `.sources.json`.
+Essai réel : `cargo test -p claakecode-app --lib research:: -- --ignored --nocapture`.
 
 Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
 

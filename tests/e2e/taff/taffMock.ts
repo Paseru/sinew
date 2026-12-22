@@ -3,8 +3,10 @@ import { engine } from '../engine';
 import { installTauriMock } from '../tauriMock';
 
 export type TaffMockOptions = {
+  /** Mode of the window at start. Default: Taff. */
+  mode?: 'taff' | 'research';
   /** Projects on disk at start, newest first. */
-  projects?: { id: string; name: string }[];
+  projects?: { id: string; name: string; kind?: 'research' }[];
   /** Free conversations at start, newest first. */
   conversations?: { title: string; minutesAgo: number }[];
   /** Tool names the fake agent runs before it answers. */
@@ -35,7 +37,7 @@ function installTaffMock(options: TaffMockOptions) {
   const model = { provider: 'anthropic', name: 'claude-sonnet-5' };
   const modes = { act: model, ask: model, plan: model, goal: model };
   let counter = 0;
-  const projects = (options.projects ?? []).map((p, i) => ({ ...p, path: `${ROOT}/Projets/${p.name}`, createdAtMs: 100 - i }));
+  const projects: any[] = (options.projects ?? []).map((p, i) => ({ kind: 'everyday', ...p, path: `${ROOT}/Projets/${p.name}`, createdAtMs: 100 - i }));
   const spaces = new Map<string, any[]>();
   const conversation = (path: string, title = 'Nouvelle conversation', minutesAgo = 0) => ({
     id: `t-${++counter}`, workspaceId: path, title, updatedAtMs: Date.now() - minutesAgo * 60_000, model, modeModelSettings: modes, systemPrompt: '',
@@ -95,9 +97,9 @@ function installTaffMock(options: TaffMockOptions) {
     },
   };
   const handlers: Record<string, (args: any) => unknown> = {
-    taff_home: () => ({ freePath: FREE, projects: structuredClone(projects) }),
-    taff_create_project: ({ name }) => {
-      const project = { id: `p-${++counter}`, name, path: `${ROOT}/Projets/${name}`, createdAtMs: 1000 + counter };
+    taff_home: () => ({ freePath: FREE, researchPath: `${ROOT}/Recherche`, projects: structuredClone(projects) }),
+    taff_create_project: ({ kind, name }) => {
+      const project = { id: `p-${++counter}`, kind, name, path: `${ROOT}/Projets/${name}`, createdAtMs: 1000 + counter };
       projects.unshift(project);
       return project;
     },
@@ -125,8 +127,9 @@ export async function openTaff(app: { open: (path: string) => Promise<unknown> }
   const page = surfaceOf(engine)!.page();
   await page.addInitScript({
     content: `var __name = (f) => f; (${installTauriMock.toString()})({}); (${installTaffMock.toString()})(${JSON.stringify(options)});
-      if (localStorage.getItem('claake.taff') === null) localStorage.setItem('claake.taff', 'on'); ${extra}`,
+      if (localStorage.getItem('claake.mode') === null) localStorage.setItem('claake.mode', '${options.mode ?? 'taff'}'); ${extra}`,
   });
   await page.reload();
+  await page.locator('.taff').waitFor();
   return page;
 }

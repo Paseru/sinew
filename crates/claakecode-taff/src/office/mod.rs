@@ -7,6 +7,9 @@ mod pdf;
 mod read;
 mod write;
 
+pub use read::pdf_texts;
+pub(crate) use read::push_entity;
+
 use std::fs;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { PackChoice } from "../methods/PackChoice";
 import { Dialog } from "../ui/Dialog";
-import { useText } from "../useText";
-import { SPACES_TEXT } from "./text";
+import { useSpacesText } from "./useSpacesText";
+import { useAppMode } from "../appMode";
 
 function useSubmit(action: () => Promise<void>) {
   const [busy, setBusy] = useState(false);
@@ -25,10 +25,11 @@ export function NewProjectDialog({ onCreate, onClose }: {
   onCreate: (name: string, goal: string, pack: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const t = useText(SPACES_TEXT);
+  const t = useSpacesText();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [pack, setPack] = useState("");
+  const everyday = useAppMode() === "taff";
   const { busy, error, submit } = useSubmit(() => onCreate(name, goal, pack));
   return (
     <Dialog title={t.dialogTitle} onClose={onClose}>
@@ -42,7 +43,7 @@ export function NewProjectDialog({ onCreate, onClose }: {
           <textarea value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t.goalPlaceholder} rows={4} />
           <small>{t.goalHint}</small>
         </label>
-        <PackChoice value={pack} onChange={setPack} />
+        {everyday && <PackChoice value={pack} onChange={setPack} />}
         {error && <p role="alert">{error}</p>}
         <div className="taff-dialog__actions">
           <button type="button" className="taff-btn" onClick={onClose}>{t.cancel}</button>
@@ -59,7 +60,7 @@ export function RenameDialog({ title, current, onRename, onClose }: {
   onRename: (name: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const t = useText(SPACES_TEXT);
+  const t = useSpacesText();
   const [name, setName] = useState(current);
   const { busy, error, submit } = useSubmit(() => onRename(name));
   return (
@@ -86,7 +87,7 @@ export function ConfirmDialog({ title, message, confirm, onConfirm, onClose }: {
   onConfirm: () => Promise<void>;
   onClose: () => void;
 }) {
-  const t = useText(SPACES_TEXT);
+  const t = useSpacesText();
   const { busy, error, submit } = useSubmit(onConfirm);
   return (
     <Dialog title={title} onClose={onClose}>

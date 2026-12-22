@@ -246,7 +246,7 @@ fn docx_marker(e: &BytesStart, paragraph: &mut String, prefix: &mut String) {
     }
 }
 
-fn push_entity(text: &mut String, entity: &quick_xml::events::BytesRef) {
+pub(crate) fn push_entity(text: &mut String, entity: &quick_xml::events::BytesRef) {
     if let Ok(Some(c)) = entity.resolve_char_ref() {
         text.push(c);
     } else if let Some(s) = quick_xml::escape::resolve_predefined_entity(&entity.xml10_content()) {
@@ -375,6 +375,21 @@ fn cell_text(data: &Data, formula: Option<&String>) -> String {
         }
         _ => value,
     }
+}
+
+/// Text of each page of a PDF.
+pub fn pdf_texts(name: &str, bytes: &[u8]) -> Result<Vec<String>> {
+    let pages = pdf_pages(name, bytes)?;
+    Ok(pages
+        .into_iter()
+        .map(|page| {
+            page.rows
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect())
 }
 
 fn pdf_pages(name: &str, bytes: &[u8]) -> Result<Vec<Unit>> {

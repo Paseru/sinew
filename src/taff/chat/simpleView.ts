@@ -16,6 +16,8 @@ const STEP_BY_TOOL: Record<string, Step> = {
   web_search: "web",
   web_fetch: "web",
   create_image: "image",
+  search_papers: "papers",
+  read_paper: "source",
 };
 
 /** Taff shows words, questions, approvals and images. Tools and measurements stay out of the chat. */
