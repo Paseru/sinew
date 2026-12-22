@@ -78,6 +78,9 @@ pub(super) async fn run_tool(
     if policy.is_some_and(|policy| !policy.allows_tool(canonical_name)) {
         return ToolRunResult::err(format!("{canonical_name} is unavailable in this project"), Vec::new());
     }
+    if cancel.is_unattended() && !reads_only_here(canonical_name) && !mcp.reads_only(name).await {
+        return ToolRunResult::err(format!("{canonical_name} is unavailable while the user is away"), Vec::new());
+    }
     let needs_approval = tool_settings.requires_approval(canonical_name)
         || match policy {
             Some(policy) => policy.needs_approval(
@@ -237,6 +240,15 @@ pub(super) async fn run_parallel_safe_tool(
         tool_names::WEB_FETCH => web_fetch.run(input).await,
         _ => ToolRunResult::err(format!("unknown tool: {name}"), Vec::new()),
     }
+}
+
+/// Tools for a turn that nobody watches. No web and no command: a message read in an application could ask to
+/// open an address that carries private data away.
+fn reads_only_here(name: &str) -> bool {
+    matches!(
+        name,
+        tool_names::READ | tool_names::GLOB | tool_names::GREP | tool_names::READ_DOCUMENT | tool_names::LOAD_MCP_TOOL
+    )
 }
 
 fn ask_mode_tool_allowed(name: &str) -> bool {

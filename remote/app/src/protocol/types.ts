@@ -71,6 +71,10 @@ export type PhoneCommand =
   | { type: "subscribe_push"; subscription: PushSubscriptionJSON }
   | { type: "unsubscribe_push"; endpoint: string }
   | { type: "presence"; visible: boolean }
+  | { type: "taff_home" }
+  | { type: "taff_seen" }
+  | { type: "taff_creations" }
+  | { type: "taff_share"; path: string }
   | { type: "ping" };
 
 export type BootstrapResponse = {
@@ -108,4 +112,17 @@ export type AskProviderFrame = {
 export type PcPayload =
   | { type: "agent_event"; workspace_id: string; conversation_id: string; sequence?: number | null; event: AgentEvent }
   | { type: "active_turns_changed"; active_turns: ActiveTurnSummary[] }
+  /** Something was added to a conversation outside of a turn. */
+  | { type: "conversation_changed"; workspace_id: string; conversation_id: string }
   | { type: "device_revoked" };
+
+export type TaffProject = { id: string; name: string; kind: "everyday" | "research" | "companion"; path: string };
+
+/** What the Taff tab shows, from the same commands as the desktop screens. */
+export type TaffHome = {
+  home: { freePath: string; researchPath: string; companionPath: string; projects: TaffProject[] };
+  companion: { spacePath: string; conversation: string; unread: boolean };
+  rooms: { id: string; name: string; link: string; line: string; unread: number; last: { name: string; kind: string; text: string; at: number; mine: boolean } | null }[];
+};
+
+export type Creation = { path: string; name: string; kind: string; modifiedMs: number };

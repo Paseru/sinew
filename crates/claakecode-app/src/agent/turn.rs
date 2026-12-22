@@ -474,6 +474,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                                             args_pretty: pretty_json(&args),
                                         });
                                         if should_run_eager_write_file(&name, mode, &tool_settings)
+                                            && !cancel.is_unattended()
                                             && tool_preflights.failed(index).is_none()
                                             && finalized_tool_calls == 0
                                             && loops < max_tool_rounds
@@ -817,7 +818,12 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
 
         let mut tool_results = Vec::new();
         let mut round_edited = false;
-        let batch_end = parallel_batches(&assistant.parts, &tool_settings);
+        // `run_tool` holds the limits of a turn that nobody watches: every call goes through it.
+        let batch_end = if cancel.is_unattended() {
+            HashMap::new()
+        } else {
+            parallel_batches(&assistant.parts, &tool_settings)
+        };
         let mut prefetched = HashMap::<String, ToolRunResult>::new();
         for (part_index, part) in assistant.parts.iter().enumerate() {
             if cancelled {

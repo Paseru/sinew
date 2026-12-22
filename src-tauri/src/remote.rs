@@ -870,6 +870,7 @@ impl RemoteRuntime {
             Some(requested) if !requested.is_empty() => {
                 if open_workspaces.iter().any(|id| id == requested)
                     || current_workspace.as_deref() == Some(requested)
+                    || crate::taff::is_space(Path::new(requested))
                 {
                     requested.to_string()
                 } else {
@@ -925,12 +926,18 @@ impl RemoteRuntime {
                 let input = WorkspaceInput {
                     workspace_path: workspace_path.clone(),
                 };
+                // An empty conversation is used before another one is made, as on the desktop.
+                let latest = remote_bootstrap(&state, &workspace_path)?;
                 let bootstrap = if harness.as_deref() == Some("rlm") {
                     rlm::create_rlm_conversation(state, input).await
+                } else if latest.active_conversation.history.is_empty()
+                    && crate::taff::is_space(Path::new(&workspace_path))
+                {
+                    Ok(latest)
                 } else {
                     conversations::create_conversation(state, input).await
                 }
-                .map_err(|err| anyhow::anyhow!(err))?;
+                .map_err(|err: String| anyhow::anyhow!(err))?;
                 emit_conversations_changed(app, &workspace_path);
                 Ok(serde_json::to_value(bootstrap)?)
             }
@@ -1182,6 +1189,24 @@ impl RemoteRuntime {
             RemotePhoneCommand::AskProviderCall { .. } | RemotePhoneCommand::AskProviderCancel { .. }
             | RemotePhoneCommand::Presence { .. } => {
                 Err(anyhow::anyhow!("Commande Ask inattendue."))
+            }
+            RemotePhoneCommand::TaffHome => {
+                let home = crate::taff::spaces::taff_home().await.map_err(anyhow::Error::msg)?;
+                let companion = crate::taff::companion::taff_companion(app.clone()).await.map_err(anyhow::Error::msg)?;
+                let rooms = crate::taff::rooms::taff_rooms().await.map_err(anyhow::Error::msg)?;
+                Ok(json!({ "home": home, "companion": companion, "rooms": rooms }))
+            }
+            RemotePhoneCommand::TaffSeen => {
+                crate::taff::companion::taff_companion_seen(app.clone()).await.map_err(anyhow::Error::msg)?;
+                Ok(Value::Null)
+            }
+            RemotePhoneCommand::TaffCreations => {
+                let creations = crate::taff::documents::taff_list_documents(workspace_path, "Creations".into(), None);
+                Ok(serde_json::to_value(creations.await.map_err(anyhow::Error::msg)?)?)
+            }
+            RemotePhoneCommand::TaffShare { path } => {
+                let link = crate::taff::pages::taff_share(workspace_path, path).await.map_err(anyhow::Error::msg)?;
+                Ok(serde_json::to_value(link)?)
             }
             RemotePhoneCommand::Ping => Ok(json!({ "pong": true, "nowMs": now_ms() })),
         }
@@ -1629,7 +1654,8 @@ fn is_quiet(conversation_id: &str) -> bool {
     QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|id| id == conversation_id)
 }
 
-/// A notification on the phones that are not showing the app. The relay can read `body`: nothing private in it.
+/// Shows a new message on the phones, and notifies the ones that are not showing the app. The relay can read `body`:
+/// nothing private in it.
 pub(super) fn notify_phones(app: &AppHandle, workspace_id: &str, conversation_id: &str, title: &str, body: &'static str) {
     let Some(state) = app.try_state::<DesktopState>() else {
         return;
@@ -1638,6 +1664,11 @@ pub(super) fn notify_phones(app: &AppHandle, workspace_id: &str, conversation_id
     let (workspace_id, conversation_id, title) =
         (workspace_id.to_string(), conversation_id.to_string(), title.to_string());
     tauri::async_runtime::spawn(async move {
+        let payload = RemotePcPayload::ConversationChanged {
+            workspace_id: workspace_id.clone(),
+            conversation_id: conversation_id.clone(),
+        };
+        let _ = runtime.broadcast_payload(&payload).await;
         runtime.notify_away_devices(&workspace_id, &conversation_id, title, body).await;
     });
 }
@@ -2019,6 +2050,16 @@ enum RemotePhoneCommand {
     UnsubscribePush {
         endpoint: String,
     },
+    /// Projects, the conversation with Claaky and the discussions.
+    TaffHome,
+    /// The user read what Claaky wrote.
+    TaffSeen,
+    /// What Claaky made in the current space.
+    TaffCreations,
+    /// Makes the link of a creation, which is how a phone opens it.
+    TaffShare {
+        path: String,
+    },
     Ping,
 }
 
@@ -2057,6 +2098,11 @@ enum RemotePcPayload {
     },
     ActiveTurnsChanged {
         active_turns: Vec<ActiveTurnSummary>,
+    },
+    /// Something was added to a conversation outside of a turn.
+    ConversationChanged {
+        workspace_id: String,
+        conversation_id: String,
     },
     DeviceRevoked,
 }

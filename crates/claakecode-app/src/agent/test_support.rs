@@ -82,17 +82,23 @@ pub(crate) fn text_response(text: &str) -> Vec<StreamEvent> {
 }
 
 pub(crate) fn tool_response(id: &str, name: &str, input: Value) -> Vec<StreamEvent> {
-    vec![
-        StreamEvent::MessageStart { model: "scripted".into() },
-        StreamEvent::PartStart {
-            index: 0,
+    tool_calls(&[(id, name, input)])
+}
+
+/// One message of the model that calls several tools: id, name, input.
+pub(crate) fn tool_calls(calls: &[(&str, &str, Value)]) -> Vec<StreamEvent> {
+    let mut events = vec![StreamEvent::MessageStart { model: "scripted".into() }];
+    for (index, (id, name, input)) in calls.iter().enumerate() {
+        events.push(StreamEvent::PartStart {
+            index,
             kind: PartKind::ToolCall,
             tool: Some(ToolCallIntro { id: id.to_string(), name: name.to_string() }),
-        },
-        StreamEvent::ToolJsonDelta { index: 0, chunk: input.to_string() },
-        StreamEvent::PartStop { index: 0 },
-        StreamEvent::MessageStop { stop_reason: StopReason::ToolUse, usage: Usage::default() },
-    ]
+        });
+        events.push(StreamEvent::ToolJsonDelta { index, chunk: input.to_string() });
+        events.push(StreamEvent::PartStop { index });
+    }
+    events.push(StreamEvent::MessageStop { stop_reason: StopReason::ToolUse, usage: Usage::default() });
+    events
 }
 
 /// Real tools on `workspace_root`, an in-memory store, no question tool, no sub-agents, no team.

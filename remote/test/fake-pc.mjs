@@ -157,10 +157,19 @@ function seedConversations(workspaceId, now) {
   ];
 }
 
+const TAFF = "/Users/demo/Claake Taff";
+const CLAAKY = `${TAFF}/Claaky`;
+const TAFF_PROJECTS = [
+  { id: "p1", name: "Classe de CM2", kind: "everyday", path: `${TAFF}/Projets/Classe de CM2` },
+  { id: "p2", name: "Agents de code", kind: "research", path: `${TAFF}/Projets/Agents de code` },
+];
+
 function seedWorkspaces(now) {
-  return new Map([["/Users/demo/ClaakeCode", "ClaakeCode"], ["/Users/demo/site", "site"]].map(([p, name]) => [
+  const code = [["/Users/demo/ClaakeCode", "ClaakeCode"], ["/Users/demo/site", "site"]].map(([p, name]) => [
     p, { path: p, name, conversations: new Map(seedConversations(p, now).map((c) => [c.id, c])) },
-  ]));
+  ]);
+  const taff = [CLAAKY, `${TAFF}/Conversations`, `${TAFF}/Recherche`, ...TAFF_PROJECTS.map((project) => project.path)];
+  return new Map([...code, ...taff.map((p) => [p, { path: p, name: p.split("/").pop(), conversations: new Map() }])]);
 }
 
 function loadCatalog() {
@@ -359,6 +368,21 @@ export function startFakePc({
     return conv;
   }
 
+  const claakyConversation = () => {
+    const space = workspaces.get(CLAAKY);
+    const conv = space.conversations.values().next().value ?? createConversation(space, "classic");
+    conv.title = "Claaky";
+    return conv;
+  };
+  let taffUnread = false;
+  /** Claaky writes by itself in the conversation that never ends. */
+  function claakySays(words) {
+    const conv = claakyConversation();
+    conv.history.push(U({ ...text("[Vérification]"), meta: { system_reminder: true } }), A(text(words)));
+    taffUnread = true;
+    broadcast({ type: "conversation_changed", workspace_id: CLAAKY, conversation_id: conv.id });
+  }
+
   const activeTurnSummaries = () => [...turns.values()]
     .map((t) => ({ workspaceId: t.workspaceId, conversationId: t.conversationId, startedAtMs: t.startedAtMs, latestSequence: t.conv.seq }))
     .sort((a, b) => a.workspaceId.localeCompare(b.workspaceId) || b.startedAtMs - a.startedAtMs);
@@ -370,7 +394,7 @@ export function startFakePc({
       case "bootstrap":
         return {
           workspacePath: workspace.path,
-          workspaces: [...workspaces.values()].map((w) => ({ path: w.path, name: w.name })),
+          workspaces: [...workspaces.values()].filter((w) => !w.path.startsWith(TAFF)).map((w) => ({ path: w.path, name: w.name })),
           bootstrap: bootstrapOf(workspace),
           activeTurns: activeTurnSummaries(),
           rlmAvailable: true,
@@ -457,6 +481,19 @@ export function startFakePc({
         save();
         return { subscribed: false };
       }
+      case "taff_home":
+        return {
+          home: { freePath: `${TAFF}/Conversations`, researchPath: `${TAFF}/Recherche`, companionPath: CLAAKY, projects: TAFF_PROJECTS },
+          companion: { spacePath: CLAAKY, conversation: claakyConversation().id, unread: taffUnread },
+          rooms: [{ id: "r1", name: "Sortie de juin", link: "https://partage.test/s/r1", line: "online", unread: 2, last: { name: "Julie", kind: "text", text: "Oui, mais plutôt 9 h 30.", at: Date.now(), mine: false } }],
+        };
+      case "taff_seen":
+        taffUnread = false;
+        return null;
+      case "taff_creations":
+        return workspace.name === "Classe de CM2" ? [{ path: "Creations/Quiz des fractions.html", name: "Quiz des fractions.html", kind: "page", modifiedMs: Date.now() - 3_600_000 }] : [];
+      case "taff_share":
+        return { id: "s1", url: `https://partage.test/s1#cle`, upToDate: true };
       case "ping":
         return { pong: true, nowMs: Date.now() };
       default:
@@ -545,6 +582,7 @@ export function startFakePc({
     const topic = userText.trim().replace(/\s+/g, " ").slice(0, 60);
     try {
       await tick(turn, 150);
+      if (turn.workspaceId.startsWith(TAFF)) return await runTaffTurn(turn, voice);
       await streamThinking(turn, `L'utilisateur demande : « ${topic} ». Je commence par lire le code concerné avant de modifier quoi que ce soit.`);
       await streamText(turn, attachments ? `Je regarde ta demande et ${attachments} pièce(s) jointe(s).` : "Je regarde le code concerné.");
       if (lower.includes("erreur")) {
@@ -600,6 +638,25 @@ export function startFakePc({
     }
   }
 
+  /** Looks at the calendar, says so, then asks before it writes to someone. */
+  async function runTaffTurn(turn, voice) {
+    const say = (words) => (voice ? `<spoken>${words}</spoken>` : words);
+    await streamText(turn, say("Je regarde ton agenda."));
+    await runTool(turn, "mcp__agenda__list_events", { day: "2026-12-23" }, "Google Agenda · list_events", async () => ({ output: "2 events" }));
+    await streamText(turn, `${say("Tu as deux rendez-vous. Je préviens Julie du retard ?")}\n\n- 9 h : dentiste\n- 14 h : réunion`);
+    const mail = { to: ["julie@ecole.fr"], subject: "Réunion de 14 h", body: "Bonjour Julie,\nJ'aurai dix minutes de retard." };
+    let sent = false;
+    await runTool(turn, "mcp__gmail__send_message", mail, "Gmail · send_message", async (id) => {
+      const answer = waitForAnswer(turn, `approval:${id}`);
+      emit(turn, { type: "approval_requested", id, name: "mcp__gmail__send_message", detail: "{}" });
+      const reply = await answer;
+      if (reply.cancelled) throw CANCELLED;
+      sent = !reply.rejected;
+      return { output: sent ? "sent" : "not approved", isError: !sent };
+    }, { deltas: false });
+    await streamText(turn, say(sent ? "C'est envoyé." : "D'accord, je n'envoie rien."));
+  }
+
   function finishTurn(turn) {
     const { conv } = turn;
     if (turn.parts.length) turn.messages.push(A(...turn.parts));
@@ -622,6 +679,7 @@ export function startFakePc({
 
   return {
     code: pairing.code,
+    claakySays,
     pairingUrl: `${publicRelayUrl(relayUrl)}/?code=${pairing.code}`,
     close() {
       closed = true;

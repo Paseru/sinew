@@ -1,19 +1,30 @@
-// Reads the agent's <spoken> reports aloud with the iPhone's own voices (no network).
-let current: SpeechSynthesisUtterance | null = null;
+// Reads the agent aloud with the iPhone's own voices (no network).
+import { rankVoices } from "../../../src/lib/speechVoice";
 
-function frenchVoice(): SpeechSynthesisVoice | undefined {
-  const voices = speechSynthesis.getVoices();
-  return voices.find((v) => v.lang === "fr-FR" && v.localService) ?? voices.find((v) => v.lang.startsWith("fr"));
-}
+let current: SpeechSynthesisUtterance | null = null;
+let waiting: string[] = [];
 
 export function speak(text: string, onEnd?: () => void) {
   stopSpeaking();
+  say(text, onEnd);
+}
+
+/** Reads `text` after what is being read. */
+export function speakNext(text: string) {
+  if (current) waiting.push(text);
+  else say(text);
+}
+
+function say(text: string, onEnd?: () => void) {
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "fr-FR";
-  const voice = frenchVoice();
+  const [voice] = rankVoices(speechSynthesis.getVoices(), "fr");
   if (voice) utterance.voice = voice;
   utterance.onend = utterance.onerror = () => {
-    if (current === utterance) current = null;
+    if (current !== utterance) return;
+    current = null;
+    const next = waiting.shift();
+    if (next) say(next);
     onEnd?.();
   };
   current = utterance;
@@ -22,6 +33,7 @@ export function speak(text: string, onEnd?: () => void) {
 
 export function stopSpeaking() {
   current = null;
+  waiting = [];
   speechSynthesis.cancel();
 }
 

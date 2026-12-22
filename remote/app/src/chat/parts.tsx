@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { FileChange } from "../../../../src/types";
 import { splitSpoken } from "../../../../src/lib/spoken";
+import { approvalDetails, approvalSentence } from "../../../../src/taff/safety/approval";
+import { SAFETY_TEXT } from "../../../../src/taff/safety/text";
 import { speak, speechSupported, stopSpeaking } from "../speech";
 import { Icon, type IconName } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
@@ -292,6 +294,43 @@ export function QuestionCard({
           {sending ? "Envoi…" : "Répondre"}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** An action that waits for the user, in plain words. Same sentences as the desktop card of Taff. */
+export function ApprovalCard({ block, onDecide }: { block: ToolBlock; onDecide(yes: boolean): Promise<void> }) {
+  const t = SAFETY_TEXT.fr;
+  const [decided, setDecided] = useState<boolean | null>(null);
+  const details = approvalDetails(block.args, t);
+  const decide = (yes: boolean) => {
+    setDecided(yes);
+    void onDecide(yes);
+  };
+  return (
+    <div className="question">
+      <div className="question__kicker">
+        <Icon name="ask" size={16} /> {t.title}
+      </div>
+      <p className="question__title">{approvalSentence(block.name, block.summary, t)}</p>
+      {details.length > 0 && (
+        <dl className="approval">
+          {details.map(({ label, value }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {decided === null ? (
+        <div className="question__actions">
+          <button type="button" className="button" onClick={() => decide(false)}>{t.refuse}</button>
+          <button type="button" className="button button--primary" onClick={() => decide(true)}>{t.allow}</button>
+        </div>
+      ) : (
+        <p className="question__hint" role="status">{decided ? t.allowed : t.refused}</p>
+      )}
     </div>
   );
 }

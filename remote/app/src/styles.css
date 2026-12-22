@@ -1,30 +1,30 @@
 /* Claake Code Remote: iPhone look (SF Pro, inset grouped lists, glass bars, sheets). */
 :root {
   color-scheme: light dark;
-  --accent: #2f9e5e;
-  --accent-soft: rgba(47, 158, 94, 0.13);
+  --accent: #5b7050;
+  --accent-soft: rgba(91, 112, 80, 0.14);
   --on-accent: #fff;
-  --bg: #f2f2f7;
-  --surface: #fff;
-  --sheet: #f2f2f7;
-  --sheet-row: #fff;
-  --fill: rgba(120, 120, 128, 0.12);
-  --fill-strong: rgba(120, 120, 128, 0.22);
-  --label: #000;
-  --label-2: rgba(60, 60, 67, 0.64);
-  --label-3: rgba(60, 60, 67, 0.32);
-  --separator: rgba(60, 60, 67, 0.2);
+  --bg: #f3f0e8;
+  --surface: #fffefb;
+  --sheet: #f3f0e8;
+  --sheet-row: #fffefb;
+  --fill: rgba(90, 82, 60, 0.1);
+  --fill-strong: rgba(90, 82, 60, 0.2);
+  --label: #24231f;
+  --label-2: rgba(60, 56, 44, 0.72);
+  --label-3: rgba(60, 56, 44, 0.36);
+  --separator: rgba(60, 56, 44, 0.18);
   --danger: #ff3b30;
   --warning: #ff9500;
-  --switch: #34c759;
-  --glass: rgba(250, 250, 252, 0.72);
-  --glass-edge: rgba(0, 0, 0, 0.06);
-  --shadow: 0 10px 34px rgba(0, 0, 0, 0.12);
-  --code-bg: rgba(120, 120, 128, 0.1);
+  --switch: #5b7050;
+  --glass: rgba(250, 248, 242, 0.78);
+  --glass-edge: rgba(60, 56, 44, 0.08);
+  --shadow: 0 10px 34px rgba(60, 50, 30, 0.12);
+  --code-bg: rgba(90, 82, 60, 0.09);
   --diff-add: rgba(52, 199, 89, 0.16);
   --diff-del: rgba(255, 59, 48, 0.13);
   --rlm: #7d5bd6;
-  --blue: #007aff;
+  --blue: #8a6d4b;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -35,30 +35,30 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #4fb477;
-    --accent-soft: rgba(79, 180, 119, 0.2);
-    --on-accent: #03160a;
-    --bg: #000;
-    --surface: #1c1c1e;
-    --sheet: #1c1c1e;
-    --sheet-row: #2c2c2e;
-    --fill: rgba(120, 120, 128, 0.24);
-    --fill-strong: rgba(120, 120, 128, 0.38);
-    --label: #fff;
-    --label-2: rgba(235, 235, 245, 0.62);
-    --label-3: rgba(235, 235, 245, 0.3);
-    --separator: rgba(84, 84, 88, 0.62);
+    --accent: #9bb088;
+    --accent-soft: rgba(155, 176, 136, 0.18);
+    --on-accent: #1c1b17;
+    --bg: #1c1b17;
+    --surface: #2b2823;
+    --sheet: #24221d;
+    --sheet-row: #322f29;
+    --fill: rgba(200, 190, 165, 0.14);
+    --fill-strong: rgba(200, 190, 165, 0.26);
+    --label: #f1eee5;
+    --label-2: rgba(241, 238, 229, 0.66);
+    --label-3: rgba(241, 238, 229, 0.32);
+    --separator: rgba(241, 238, 229, 0.14);
     --danger: #ff453a;
     --warning: #ff9f0a;
-    --switch: #30d158;
-    --glass: rgba(28, 28, 30, 0.72);
-    --glass-edge: rgba(255, 255, 255, 0.09);
+    --switch: #9bb088;
+    --glass: rgba(36, 34, 29, 0.78);
+    --glass-edge: rgba(241, 238, 229, 0.08);
     --shadow: 0 10px 34px rgba(0, 0, 0, 0.55);
-    --code-bg: rgba(120, 120, 128, 0.2);
+    --code-bg: rgba(200, 190, 165, 0.12);
     --diff-add: rgba(48, 209, 88, 0.18);
     --diff-del: rgba(255, 69, 58, 0.18);
     --rlm: #a78bfa;
-    --blue: #0a84ff;
+    --blue: #c49a6c;
   }
 }
 
@@ -112,6 +112,8 @@ input, textarea { font: inherit; color: inherit; -webkit-user-select: text; user
   padding: calc(var(--top) + 6px) 12px 6px;
   background: linear-gradient(var(--bg) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 70%, transparent);
 }
+/* Under a title with a state, the text of the chat must not show through. */
+.chat .navbar { background: linear-gradient(var(--bg) 82%, transparent); }
 .navbar__side { display: flex; align-items: center; gap: 8px; }
 .navbar__side--right { justify-content: flex-end; }
 .navbar__title {
@@ -136,7 +138,7 @@ input, textarea { font: inherit; color: inherit; -webkit-user-select: text; user
 .navbar__side > .spinner { margin: 13px; }
 
 /* Home */
-.large-title { margin: 4px 4px 10px; font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: 0.01em; }
+.large-title { margin: 4px 4px 10px; font: 400 36px/1.15 "DM Serif Display", Georgia, serif; letter-spacing: 0; }
 .project-pill {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
   margin: 0 0 14px; padding: 7px 12px; border-radius: 999px;
@@ -547,17 +549,16 @@ html[data-keyboard="open"] .tab-panel { --bottom: 0px; }
 html[data-keyboard="open"] .tabbar { display: none; }
 .tabbar {
   position: absolute; z-index: 35; left: 50%; bottom: max(calc(env(safe-area-inset-bottom, 0px) - 4px), 10px);
-  display: flex; gap: 2px; padding: 5px; border-radius: 32px; transform: translateX(-50%);
+  display: flex; gap: 2px; width: min(calc(100% - 20px), 480px); padding: 5px; border-radius: 32px; transform: translateX(-50%);
   background: var(--glass); border: 0.5px solid var(--glass-edge); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.14);
   -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
   animation: fade-up 420ms var(--ease) both;
 }
 .tabbar__item {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-width: 96px; height: 54px; padding: 0 10px; border-radius: 27px;
+  flex: 1 1 0; min-width: 0; height: 54px; padding: 0 4px; border-radius: 27px;
   color: var(--label-2); font-size: 10.5px; font-weight: 600; letter-spacing: 0;
   transition: background 220ms var(--ease), color 220ms ease, transform 160ms ease;
 }
 .tabbar__item:active { transform: scale(0.94); }
 .tabbar__item[data-active="true"] { color: var(--accent); background: var(--fill); }
-@media (max-width: 340px) { .tabbar__item { min-width: 84px; } }

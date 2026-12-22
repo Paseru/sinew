@@ -23,6 +23,11 @@ pub(super) fn root() -> std::result::Result<PathBuf, String> {
         .ok_or_else(|| "home folder not found".to_string())
 }
 
+/// True for a folder of Taff or of the research.
+pub(super) fn is_space(workspace: &Path) -> bool {
+    root().is_ok_and(|root| claakecode_taff::spaces::is_space(&root, workspace))
+}
+
 pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

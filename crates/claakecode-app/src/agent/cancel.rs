@@ -45,6 +45,11 @@ impl TurnCancel {
         Self::default()
     }
 
+    /// Nobody is in front of the screen for this turn.
+    pub fn is_unattended(&self) -> bool {
+        self.state.lock().map(|state| state.unattended).unwrap_or(false)
+    }
+
     pub fn set_unattended(&self) {
         if let Ok(mut state) = self.state.lock() {
             state.unattended = true;

@@ -8,8 +8,10 @@ import { SettingsScreen } from "./screens/Settings";
 import { launchParams } from "./ask/launch";
 import { AskGate, AskTab, AskToast, VoiceTab, useAskUser } from "./screens/ask/AskTab";
 import { PartyTab } from "./screens/PartyTab";
+import { loadSession } from "./protocol/client";
 import { normalizePairingCode } from "./protocol/crypto";
-import { launchedFromNotification, useRemote, type Remote } from "./state";
+import { launchedFromNotification, launchedIntoTaff, useRemote, type Remote } from "./state";
+import { TaffTab } from "./screens/TaffTab";
 import { Icon, type IconName } from "./ui/Icon";
 import { SLIDE_MS, useEdgeSwipe } from "./ui/stack";
 
@@ -37,20 +39,22 @@ function useKeyboardInset() {
   }, []);
 }
 
-type Tab = "ask" | "voice" | "party" | "remote";
+type Tab = "taff" | "ask" | "voice" | "party" | "remote";
 const TAB_KEY = "claake.tab";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: "ask", label: "Conversations", icon: "bubble" },
+  { id: "taff", label: "Taff", icon: "home" },
+  { id: "ask", label: "Demander", icon: "bubble" },
   { id: "voice", label: "Vocal", icon: "mic" },
   { id: "party", label: "Party", icon: "users" },
-  { id: "remote", label: "Remote", icon: "laptop" },
+  { id: "remote", label: "Code", icon: "laptop" },
 ];
 
 function initialTab(): Tab {
-  if (launchedFromNotification) return "remote";
+  if (launchedFromNotification) return launchedIntoTaff ? "taff" : "remote";
   if (launchParams.tab === "ask" || launchParams.openrouterCode || launchParams.authError) return "ask";
   const saved = localStorage.getItem(TAB_KEY);
-  return saved === "voice" || saved === "party" || saved === "remote" ? saved : "ask";
+  // Without a computer, the app starts on the tab that works alone.
+  return TABS.find((tab) => tab.id === saved)?.id ?? (loadSession() ? "taff" : "ask");
 }
 
 /** The Mac remote: pairing, then the conversations of the Mac's projects. */
@@ -60,9 +64,9 @@ function RemoteTab({ remote, onBar }: { remote: Remote; onBar(hidden: boolean): 
   // The Mac project picker opens the first time the tab shows, unless a notification opened a chat.
   const [launching, setLaunching] = useState(!launchedFromNotification);
   const code = normalizePairingCode(new URLSearchParams(location.search).get("code") ?? "");
-  const pushed = remote.currentId !== null ? "chat" : page;
+  const pushed = remote.currentId !== null && !remote.inTaff ? "chat" : page;
   useEffect(() => {
-    if (remote.currentId !== null) {
+    if (remote.currentId !== null && !remote.inTaff) {
       setPage(null);
       setLaunching(false);
     }
@@ -133,18 +137,20 @@ export function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
   // Tabs mount on first visit, then stay mounted so they keep their place.
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set([initialTab()]));
-  const [hidden, setHidden] = useState<Record<Tab, boolean>>({ ask: false, voice: false, party: false, remote: false });
+  const [hidden, setHidden] = useState<Record<Tab, boolean>>({ taff: false, ask: false, voice: false, party: false, remote: false });
   useKeyboardInset();
 
   function open(next: Tab) {
+    // Both tabs drive the Mac: Code leaves the space of Taff before it shows its own project.
+    if (next === "remote" && remote.inTaff && remote.workspaces[0]) void remote.actions.selectWorkspace(remote.workspaces[0].path);
     setTab(next);
     setVisited((v) => (v.has(next) ? v : new Set(v).add(next)));
     localStorage.setItem(TAB_KEY, next);
   }
   // A tapped notification opens its Mac conversation.
   useEffect(() => {
-    if (remote.currentId !== null) open("remote");
-  }, [remote.currentId]);
+    if (remote.currentId !== null) open(remote.inTaff ? "taff" : "remote");
+  }, [remote.currentId, remote.inTaff]);
 
   if (!remote.session && isIos() && !isStandalone() && !skipInstall) {
     const code = normalizePairingCode(new URLSearchParams(location.search).get("code") ?? "");
@@ -155,6 +161,12 @@ export function App() {
   const bar = (id: Tab) => (value: boolean) => setHidden((h) => (h[id] === value ? h : { ...h, [id]: value }));
   return (
     <div className="tabs" data-bar={!barHidden}>
+      {visited.has("taff") && (
+        <div className="tab-panel" hidden={tab !== "taff"}>
+          {remote.session ? <TaffTab remote={remote} active={tab === "taff"} onBar={bar("taff")} />
+            : <PairScreen remote={remote} initialCode={normalizePairingCode(new URLSearchParams(location.search).get("code") ?? "")} />}
+        </div>
+      )}
       {visited.has("ask") && (
         <div className="tab-panel" hidden={tab !== "ask"}>
           <AskGate ask={ask}>{(user) => <AskTab ask={ask} user={user} active={tab === "ask"} onBar={bar("ask")} />}</AskGate>
@@ -176,13 +188,13 @@ export function App() {
         </div>
       )}
       {!barHidden && <TabBar tab={tab} onTab={open} />}
-      {tab === "remote" && remote.error ? (
+      {(tab === "remote" || tab === "taff") && remote.error ? (
         <button type="button" className="toast" onClick={remote.actions.clearError}>
           <Icon name="warning" size={17} />
           <span>{remote.error}</span>
         </button>
       ) : (
-        tab !== "remote" && <AskToast ask={ask} />
+        tab !== "remote" && tab !== "taff" && <AskToast ask={ask} />
       )}
     </div>
   );
