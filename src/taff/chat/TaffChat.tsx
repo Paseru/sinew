@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import { ChatPane, type ExternalDropFeed, type SimpleChat } from "../../components/chat/ChatPane";
 import { Claaky } from "../../components/claaky/Claaky";
+import { ApprovalCard } from "../safety/ApprovalCard";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
 import { CHAT_TEXT } from "./text";
@@ -20,6 +21,7 @@ export function TaffChat({ spacePath, chat, onOpenSettings }: {
     shows: showsInTaff,
     step: (blocks) => t.steps[currentStep(blocks)],
     placeholder: t.placeholder,
+    approval: (block, onDecide) => <ApprovalCard block={block} onDecide={onDecide} />,
     empty: (
       <div className="taff-welcome">
         <Claaky state="idle" size={72} decorative />

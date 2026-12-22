@@ -3,6 +3,7 @@
 use crate::*;
 
 pub(super) mod memory;
+pub(super) mod safety;
 pub(super) mod spaces;
 
 pub(super) fn root() -> std::result::Result<PathBuf, String> {

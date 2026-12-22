@@ -65,6 +65,8 @@ pub struct TurnContext {
     pub teams: Option<Arc<TeamTool>>,
     pub party: Option<Arc<PartyTool>>,
     pub tool_settings: ToolSettings,
+    /// Limits of a Taff space; `None` in Claake Code.
+    pub policy: Option<crate::space_policy::SpacePolicy>,
     pub event_scope: Option<AgentEventScope>,
     pub max_tool_rounds: usize,
     pub event_tx: mpsc::UnboundedSender<AgentEvent>,

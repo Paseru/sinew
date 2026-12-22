@@ -36,6 +36,7 @@ pub mod sandbox_exec;
 pub mod sensitive;
 mod ripgrep;
 pub mod skill;
+pub mod space_policy;
 pub mod bundled_skills;
 pub mod skill_repository;
 pub mod store;

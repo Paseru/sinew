@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     text::decode_text,
     tool_run::{ToolRunImage, ToolRunResult},
+    space_policy::{space_policy, SpacePolicy},
     workspace::{normalize_workspace_relative_path, resolve_workspace_path},
 };
 
@@ -26,6 +27,7 @@ const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct ReadTool {
     workspace_root: PathBuf,
+    policy: Option<SpacePolicy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,9 +41,17 @@ pub struct ReadFingerprint {
 
 impl ReadTool {
     pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
+        let workspace_root = workspace_root.into();
         Self {
-            workspace_root: workspace_root.into(),
+            policy: space_policy(&workspace_root),
+            workspace_root,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_policy(mut self, policy: Option<SpacePolicy>) -> Self {
+        self.policy = policy;
+        self
     }
 
     pub fn descriptor(&self) -> ToolDescriptor {
@@ -100,6 +110,9 @@ impl ReadTool {
         }
 
         let path = resolve_read_path(&self.workspace_root, &parsed.path)?;
+        if let Some(policy) = &self.policy {
+            policy.ensure_inside(&path)?;
+        }
         let metadata = fs::metadata(&path)
             .with_context(|| format!("unable to read file metadata {}", path.display()))?;
         if !metadata.is_file() {
