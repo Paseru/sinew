@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Claaky } from "./Claaky";
-import { subscribeClaakyActivity, useClaakyAgentState, useRoomAgents } from "./claakyAgentState";
+import { subscribeClaakyActivity, useClaakyAgentState, useRoomTeam } from "./claakyAgentState";
+import { coopSummary } from "../../lib/coop";
 import { useGameLayer } from "../../lib/gameLayer";
 import { useT } from "../../lib/i18n";
 import { roomVisitors } from "../../lib/roomVisitors";
@@ -345,26 +346,45 @@ function showAgentLine(id: string) {
 /** Each sub-agent of the active RLM chat, as a small Claaky with its name (game layer only). */
 function RoomVisitors() {
   const game = useGameLayer();
-  const agents = useRoomAgents();
+  const { agents, verified } = useRoomTeam();
   const labels = useT().chat.rlmAgents;
   const { visitors, more } = roomVisitors(agents);
   if (!game || visitors.length === 0) return null;
+  const coop = coopSummary(agents, verified);
+  const counts = coop
+    ? ([
+        [coop.running, labels.running],
+        [coop.completed, labels.completed],
+        [coop.failed, labels.error],
+      ] as const)
+        .filter(([n]) => n > 0)
+        .map(([n, word]) => `${n} ${word}`)
+        .join(" · ")
+    : "";
   return (
-    <div className="claaky-room__visitors" role="group" aria-label={labels.label}>
-      {visitors.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          className="claaky-room__visitor"
-          data-pose={v.pose}
-          aria-label={`${v.name}, ${labels[v.status]}`}
-          onClick={() => showAgentLine(v.id)}
-        >
-          <Claaky state={v.pose} size={34} decorative textured={false} />
-          <span className="claaky-room__visitor-name">{v.name}</span>
-        </button>
-      ))}
-      {more > 0 && <span className="claaky-room__more">+{more}</span>}
+    <div className="claaky-room__team" data-celebrate={coop?.celebrate ? "true" : undefined}>
+      {coop && (
+        <p className="claaky-room__coop">
+          <span>{`${labels.coop} · ${counts}`}</span>
+          {coop.celebrate && <strong>{labels.coopVerified}</strong>}
+        </p>
+      )}
+      <div className="claaky-room__visitors" role="group" aria-label={labels.label}>
+        {visitors.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            className="claaky-room__visitor"
+            data-pose={v.pose}
+            aria-label={`${v.name}, ${labels[v.status]}`}
+            onClick={() => showAgentLine(v.id)}
+          >
+            <Claaky state={v.pose} size={34} decorative textured={false} />
+            <span className="claaky-room__visitor-name">{v.name}</span>
+          </button>
+        ))}
+        {more > 0 && <span className="claaky-room__more">+{more}</span>}
+      </div>
     </div>
   );
 }
