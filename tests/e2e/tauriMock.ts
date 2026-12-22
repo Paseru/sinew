@@ -393,6 +393,8 @@ export function installTauriMock(options: MockOptions) {
       if (input.text.includes("python")) {
         agentEvent(input.conversationId, { type: "turn_verification", state: "passed", command: "npm test", output: "" });
         agentEvent(input.conversationId, { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "cache_misses" });
+      } else if (input.text.includes("failing")) {
+        agentEvent(input.conversationId, { type: "turn_verification", state: "failed", command: "npm test", output: "1 failed" });
       }
       c.saved.history.push({ role: "assistant", parts: [{ type: "text", text: reply }] });
       return null;

@@ -88,6 +88,14 @@ export const chat: typeof en = {
     completed: "terminé",
     error: "échec",
   },
+  dungeon: {
+    label: "Donjon",
+    names: { gate: "Porte", hall: "Hall", library: "Bibliothèque", forge: "Forge", vault: "Caveau", tower: "Tour" },
+    room: (number: number, name: string, grade: string | null) =>
+      `Salle ${number}, ${name} : ouverte par une vérification réussie${grade ? `, note ${grade}` : ""}`,
+    next: "Salle suivante : elle s'ouvre quand une vérification réussit",
+    retry: "La dernière vérification a échoué. Corrigez et réessayez ; vos salles restent ouvertes.",
+  },
   rlmBanner: {
     title: "RLM · confiance locale",
     isolatedBefore: "L'agent travaille dans un worktree isolé : ",

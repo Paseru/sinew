@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ClaakyState } from "./Claaky";
 import type { ChatViewState } from "../chat/stream";
 import type { RlmAgentInfo } from "../../types";
+import { dungeonFromBlocks, type Dungeon } from "../../lib/dungeon";
 import { latestTestRun, type TestRun } from "./claakyTestRun";
 
 /**
@@ -54,6 +55,32 @@ export function useRoomAgents(): RlmAgentInfo[] {
     };
   }, []);
   return agents;
+}
+
+/** Dungeon of the active RLM chat: rooms opened by verified turns. */
+const NO_DUNGEON: Dungeon = { rooms: [], retry: false };
+let roomDungeon = NO_DUNGEON;
+let roomDungeonKey = "";
+const roomDungeonListeners = new Set<(dungeon: Dungeon) => void>();
+
+export function publishRoomDungeon(dungeon: Dungeon) {
+  const key = `${dungeon.retry}|${dungeon.rooms.map((r) => r.grade ?? "-").join("")}`;
+  if (key === roomDungeonKey) return;
+  roomDungeonKey = key;
+  roomDungeon = dungeon;
+  roomDungeonListeners.forEach((listener) => listener(dungeon));
+}
+
+export function useRoomDungeon(): Dungeon {
+  const [dungeon, setDungeon] = useState(roomDungeon);
+  useEffect(() => {
+    roomDungeonListeners.add(setDungeon);
+    setDungeon(roomDungeon);
+    return () => {
+      roomDungeonListeners.delete(setDungeon);
+    };
+  }, []);
+  return dungeon;
 }
 
 /** Maps the chat stream to a pose. Order matters: an error outranks everything else. */
@@ -164,5 +191,8 @@ export function useClaakyFromView(view: ChatViewState, active: boolean) {
   useEffect(() => {
     if (active) publishRoomAgents(view.rlmAgents);
   }, [active, view.rlmAgents]);
+  useEffect(() => {
+    if (active) publishRoomDungeon(dungeonFromBlocks(view.blocks));
+  }, [active, view.blocks]);
   return state;
 }
