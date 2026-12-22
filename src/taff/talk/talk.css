@@ -1,0 +1,20 @@
+.taff .composer__box[data-talking] > :not(.taff-talk) { display: none; }
+.taff-talk { display: grid; gap: 12px; padding: 16px 18px; }
+.taff-talk__main { display: flex; align-items: center; gap: 18px; }
+.taff-talk__face { position: relative; flex: none; display: grid; place-items: center; width: 84px; height: 84px; border-radius: 50%; background: var(--accent-soft); box-shadow: 0 0 0 calc(var(--voice-level, 0) * 12px) var(--accent-soft); transition: box-shadow 0.12s; }
+.taff-talk[data-phase="muted"] .taff-talk__face { opacity: 0.55; }
+.taff-talk__words { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.taff-talk__words strong { color: var(--text-0); font: 400 22px/1.2 var(--taff-serif); }
+.taff-talk__words p { margin: 0; max-height: 66px; overflow-y: auto; color: var(--text-2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.taff-talk__buttons { flex: none; display: flex; align-items: center; gap: 8px; }
+.taff-talk__round { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text-1); }
+.taff-talk__round:is(:hover, [aria-expanded="true"]) { background: var(--bg-3); color: var(--text-0); }
+.taff-talk__round[aria-pressed="true"] { border-color: var(--danger); color: var(--danger); }
+.taff-talk__settings { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: end; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.taff-talk__settings label { display: grid; gap: 6px; min-width: 0; color: var(--text-1); font: 500 13px/1.4 var(--font-ui); }
+.taff-talk__settings select { width: 100%; padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg-0); color: var(--text-0); font: 400 13px/1.45 var(--font-ui); }
+.taff-talk__rate { display: flex; align-items: center; gap: 6px; height: 34px; }
+.taff-talk__rate input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.taff-talk__rate small { color: var(--text-3); font-weight: 400; }
+.taff-talk__settings .taff-btn { height: 34px; }
+.taff-talk__settings p { grid-column: 1 / -1; margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.5; }

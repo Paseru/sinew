@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { messages } from "./i18n";
+import { language, messages } from "./i18n";
 import { api } from "./ipc";
 import { extractSpoken } from "./spoken";
+import { pickVoice, plainSpeech, readPause, readRate } from "./speechVoice";
 import { CorrectionFailed, VoiceFinalQueue, WhisperPhrase, correctPhrase } from "./voiceLifecycle";
 import {
   WHISPER_MODELS,
@@ -70,7 +71,15 @@ type Options = {
   composerText: () => string;
   /** Shows the live transcript in the composer ("" once the message is sent). */
   onDraft: (text: string) => void;
+  /**
+   * A conversation: what the running turn already said aloud, in order, read as it comes. Without it, the report
+   * is read once the turn is over.
+   */
+  said?: string[];
 };
+
+/** A conversation cannot wait two seconds at each sentence. */
+const TALK_PAUSE_MS = 1300;
 
 function beep(ctx: AudioContext, freqs: number[]) {
   const t0 = ctx.currentTime;
@@ -98,10 +107,6 @@ function concat(frames: Float32Array[]): Float32Array {
   return merged;
 }
 
-function pickVoice(lang: "fr" | "en"): SpeechSynthesisVoice | undefined {
-  return window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang));
-}
-
 export function useVoiceMode(opts: Options) {
   const [phase, setPhase] = useState<VoicePhase>("off");
   const [muted, setMuted] = useState(false);
@@ -123,6 +128,9 @@ export function useVoiceMode(opts: Options) {
   const mutedRef = useRef(false);
   const deafenedRef = useRef(false);
   const lastSpokenRef = useRef<string | null>(null);
+  /** Sentences of a conversation waiting for the current one to end. */
+  const toSayRef = useRef<string[]>([]);
+  const saidCountRef = useRef(0);
   const resourcesRef = useRef<{
     stream: MediaStream;
     ctx: AudioContext;
@@ -182,14 +190,18 @@ export function useVoiceMode(opts: Options) {
       if (!canSpeak) return resumeListening();
       lastSpokenRef.current = text;
       window.speechSynthesis.cancel();
-      const lang = detectLanguage(text);
+      const lang = detectLanguage(text, language());
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = lang === "fr" ? "fr-FR" : "en-US";
-      const voice = pickVoice(lang);
+      const voice = pickVoice(window.speechSynthesis.getVoices(), lang);
       if (voice) utterance.voice = voice;
+      utterance.rate = readRate();
       const generation = generationRef.current;
       const done = () => {
-        if (generation === generationRef.current && phaseRef.current === "speaking") resumeListening();
+        if (generation !== generationRef.current || phaseRef.current !== "speaking") return;
+        const next = toSayRef.current.shift();
+        if (next) speakRef.current(next);
+        else resumeListening();
       };
       utterance.onend = done;
       utterance.onerror = done;
@@ -200,8 +212,12 @@ export function useVoiceMode(opts: Options) {
     [canSpeak, changePhase, resetCapture, resumeListening],
   );
 
+  const speakRef = useRef(speak);
+  speakRef.current = speak;
+
   const stopSpeaking = useCallback(() => {
     if (phaseRef.current !== "speaking") return;
+    toSayRef.current = [];
     window.speechSynthesis.cancel();
     resumeListening();
   }, [resumeListening]);
@@ -223,6 +239,7 @@ export function useVoiceMode(opts: Options) {
     deafenedRef.current = next;
     setDeafened(next);
     if (next && phaseRef.current === "speaking") {
+      toSayRef.current = [];
       window.speechSynthesis.cancel();
       resumeListening(false);
     }
@@ -231,6 +248,7 @@ export function useVoiceMode(opts: Options) {
   const release = useCallback(() => {
     generationRef.current += 1;
     finalQueueRef.current = new VoiceFinalQueue();
+    toSayRef.current = [];
     if (canSpeak) window.speechSynthesis.cancel();
     const res = resourcesRef.current;
     resourcesRef.current = null;
@@ -340,7 +358,7 @@ export function useVoiceMode(opts: Options) {
         if (!text.trim()) setNotice(messages().voice.nothingHeard);
         // A new phrase may already own the composer: only touch it if not.
         const ownsComposer = messageRef.current === message;
-        const input = interpretTranscript(text);
+        const input = interpretTranscript(text, optsRef.current.said !== undefined);
         if (input.kind === "message") {
           void optsRef.current.send(joinDraft(base, input.text));
           if (ownsComposer) optsRef.current.onDraft("");
@@ -492,6 +510,8 @@ export function useVoiceMode(opts: Options) {
 
   const start = useCallback(async () => {
     if (phaseRef.current !== "off") return;
+    const talk = optsRef.current.said !== undefined;
+    detectorRef.current = new PhraseDetector(readPause() ?? (talk ? TALK_PAUSE_MS : undefined));
     setError(null);
     changePhase("starting");
     try {
@@ -599,6 +619,22 @@ export function useVoiceMode(opts: Options) {
     if (current === "listening" || current === "hearing" || current === "muted") changePhase(next ? "muted" : "listening");
   }, [changePhase, pausePhrase, resetCapture]);
 
+  const say = useCallback((text: string) => {
+    lastSpokenRef.current = text;
+    if (deafenedRef.current) return;
+    if (phaseRef.current === "speaking") toSayRef.current.push(text);
+    else speak(text);
+  }, [speak]);
+
+  const said = opts.said;
+  useEffect(() => {
+    if (!said) return;
+    // Fewer sentences than before: a new turn. While voice mode is off, nothing is kept for later.
+    const from = phaseRef.current === "off" || phaseRef.current === "starting" ? said.length : Math.min(saidCountRef.current, said.length);
+    saidCountRef.current = said.length;
+    said.slice(from).forEach(say);
+  }, [said, say]);
+
   const wasBusyRef = useRef(opts.isBusy);
   useEffect(() => {
     const was = wasBusyRef.current;
@@ -607,6 +643,11 @@ export function useVoiceMode(opts: Options) {
     const res = resourcesRef.current;
     if (!res || phaseRef.current === "off" || phaseRef.current === "starting") return;
     const text = optsRef.current.lastAssistantText();
+    if (optsRef.current.said) {
+      const plain = optsRef.current.said.length === 0 && text ? plainSpeech(text) : "";
+      if (plain && plain !== lastSpokenRef.current) say(plain);
+      return;
+    }
     const spoken = text ? extractSpoken(text) : null;
     // An interrupted turn may end without a new report: never re-read the previous one.
     const fresh = spoken && spoken !== lastSpokenRef.current ? spoken : null;
@@ -616,7 +657,7 @@ export function useVoiceMode(opts: Options) {
     }
     beep(res.ctx, [660, 880]);
     if (fresh) speak(fresh);
-  }, [opts.isBusy, speak]);
+  }, [opts.isBusy, say, speak]);
 
   useEffect(() => {
     if (phase === "off") return;

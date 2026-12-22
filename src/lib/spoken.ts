@@ -24,3 +24,13 @@ export function extractSpoken(text: string): string | null {
   const spoken = closed?.[1].replace(/\s+/g, " ").trim();
   return spoken || null;
 }
+
+/** The text as one message, for a conversation where the spoken part is simply its beginning. */
+export function withoutSpokenTags(text: string): string {
+  return text
+    .replace(/\s*<\/spoken>\s*/g, "\n\n")
+    .replace(/<spoken>\s*/g, "")
+    // The beginning of a tag that is still being written.
+    .replace(/<\/?(?:s|sp|spo|spok|spoke|spoken)?$/, "")
+    .trimEnd();
+}

@@ -140,7 +140,7 @@ pub(super) async fn send_message(
         &conversation.id,
         lessons_block.as_deref(),
         turn_plan_reminder,
-        input.voice,
+        input.voice.then(|| crate::voice::turn_note(&workspace_root)),
         party_digest.as_deref(),
     );
     let mut mode_model_settings = conversation.mode_model_settings.clone();
@@ -1368,7 +1368,7 @@ pub(super) fn classic_turn_system_prompt(
     conversation_id: &str,
     lessons_block: Option<&str>,
     plan_reminder: Option<String>,
-    voice: bool,
+    voice_note: Option<&str>,
     party_digest: Option<&str>,
 ) -> String {
     let mut prompt = format!(
@@ -1379,8 +1379,8 @@ pub(super) fn classic_turn_system_prompt(
         prompt = format!("{prompt}\n\n{block}");
     }
     prompt = with_turn_plan_reminder(&prompt, plan_reminder);
-    if voice {
-        prompt = format!("{prompt}\n\n{}", crate::voice::VOICE_TURN_NOTE);
+    if let Some(note) = voice_note {
+        prompt = format!("{prompt}\n\n{note}");
     }
     crate::party::append_party_context(&prompt, party_digest)
 }

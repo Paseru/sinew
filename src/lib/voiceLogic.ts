@@ -42,14 +42,20 @@ const COMMANDS: Record<string, VoiceCommand> = {
   "switch to text": "exit",
 };
 
+/** One word is mostly noise, except when it answers a question. */
+const ONE_WORD_ANSWERS = new Set(
+  "oui non ok okay ouais merci continue parfait exact aucun aucune annule autorise refuse un deux trois quatre cinq yes no yeah nope sure thanks perfect none cancel one two three four five 1 2 3 4 5".split(" "),
+);
+
 export type VoiceInput = { kind: "command"; command: VoiceCommand } | { kind: "message"; text: string } | { kind: "ignore" };
 
-export function interpretTranscript(text: string): VoiceInput {
+/** `talk`: a conversation, where one word can be a whole answer. */
+export function interpretTranscript(text: string, talk = false): VoiceInput {
   const normalized = normalizeSpeech(text);
   const command = COMMANDS[normalized];
   if (command) return { kind: "command", command };
   const trimmed = text.trim();
-  return normalized.split(" ").filter(Boolean).length >= 2 ? { kind: "message", text: trimmed } : { kind: "ignore" };
+  return normalized.split(" ").filter(Boolean).length >= 2 || (talk && ONE_WORD_ANSWERS.has(normalized)) ? { kind: "message", text: trimmed } : { kind: "ignore" };
 }
 
 /** Text typed before speaking stays at the start of the message. */
@@ -114,6 +120,9 @@ export class PhraseDetector {
   /** Whether the last frame was foreground voice. */
   voiced = false;
 
+  /** Silence that ends a phrase. */
+  constructor(private endSilenceMs = END_SILENCE_MS) {}
+
   get threshold(): number {
     return Math.max(MIN_VOICE_LEVEL, (this.noise ?? 0) * VOICE_OVER_NOISE);
   }
@@ -168,7 +177,7 @@ export class PhraseDetector {
     } else {
       this.silenceMs += frameMs;
     }
-    if (this.silenceMs >= END_SILENCE_MS) {
+    if (this.silenceMs >= this.endSilenceMs) {
       const keep = this.voicedMs >= MIN_PHRASE_MS;
       this.reset();
       return keep ? "end" : "discard";
@@ -181,9 +190,14 @@ export class PhraseDetector {
   }
 }
 
-const FRENCH_WORDS = /\b(le|la|les|des|une|un|est|et|j'ai|j ai|fait|fichiers?|dans|pour|avec|que|pas|sont|ont|sur|mais|ça|je)\b/gi;
+const FRENCH_WORDS = /\b(le|la|les|du|des|une|un|est|et|j'ai|j ai|fait|fichiers?|dans|pour|avec|que|qui|quoi|pas|sont|ont|sur|mais|je|tu|il|elle|on|nous|vous|ton|ta|tes|mon|ma|mes|ce|cette|oui|non|bien|voici|merci|bonjour)\b/gi;
+const ENGLISH_WORDS = /\b(the|an|is|are|was|were|and|of|to|in|for|with|that|this|have|has|not|but|it|you|your|my|we|they|be|do|does|can|will|yes|here|thanks|hello|what|there)\b/gi;
 
-export function detectLanguage(text: string): "fr" | "en" {
+/** Language of a sentence to read aloud; `otherwise` when its words do not tell. */
+export function detectLanguage(text: string, otherwise: "fr" | "en" = "en"): "fr" | "en" {
   if (/[àâçéèêëîïôùûœ]/i.test(text)) return "fr";
-  return (text.match(FRENCH_WORDS)?.length ?? 0) >= 2 ? "fr" : "en";
+  const french = text.match(FRENCH_WORDS)?.length ?? 0;
+  const english = text.match(ENGLISH_WORDS)?.length ?? 0;
+  if (french === english) return otherwise;
+  return french > english ? "fr" : "en";
 }

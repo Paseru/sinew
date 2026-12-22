@@ -39,6 +39,7 @@ import { takeComposerText, type ChatSurface } from "./ChatSurface";
 import { RlmAgentStrip } from "./RlmAgentStrip";
 import { RlmUsageLine } from "./RlmUsageLine";
 import { isQuietPythonCell, useRlmDetails } from "../../lib/rlmDetails";
+import { extractSpoken, withoutSpokenTags } from "../../lib/spoken";
 import { useVoiceMode } from "../../lib/useVoiceMode";
 import { AssistantMarkdown, DeafenButton, VoiceBar, VoiceMicButton, VoiceReadContext } from "./VoiceBar";
 import { canonicalToolName, isToolName } from "../../lib/tools";
@@ -239,6 +240,8 @@ export type SimpleChat = {
   placeholder: string;
   /** Shown after a turn ends, given the time the turn started. */
   turnEnd?: (startedAtMs: number) => ReactNode;
+  /** Replaces the text field while the user talks. `heard` is the live transcript, `step` what the assistant does. */
+  talk?: (voice: ReturnType<typeof useVoiceMode>, heard: string, step: string | undefined) => ReactNode;
   /** Shown under the last words of each answer, while no turn runs. */
   answerActions?: (text: string, last: boolean) => ReactNode;
   /** Replaces the card of an action that waits for the user. */
@@ -247,6 +250,15 @@ export type SimpleChat = {
     onDecide: (decision: "once" | "reject") => void,
   ) => ReactNode;
 };
+
+/** What the assistant already said aloud since the last message of the user. */
+function spokenInTurn(blocks: ChatBlock[]): string[] {
+  const start = blocks.map((block) => block.kind).lastIndexOf("user-text");
+  return blocks.slice(start + 1).flatMap((block) => {
+    const spoken = block.kind === "assistant-text" ? extractSpoken(block.text) : null;
+    return spoken ? [spoken] : [];
+  });
+}
 
 /** What a turn shows after its last message; it is not part of the saved history. */
 function isTurnTailBlock(block: ChatBlock | undefined): boolean {
@@ -3112,7 +3124,10 @@ export function ChatPane({
     [workspacePath],
   );
 
+  const talks = Boolean(simple?.talk);
+  const said = useMemo(() => (talks ? spokenInTurn(view.blocks) : undefined), [talks, view.blocks]);
   const voice = useVoiceMode({
+    said,
     isBusy: view.status === "streaming" || isStreaming,
     lastAssistantText,
     send: (spoken) => sendVoiceRef.current(spoken),
@@ -3712,6 +3727,7 @@ export function ChatPane({
         />
         <div
           className="composer__box"
+          data-talking={(talks && voice.active) || undefined}
           data-drop={dropActive ? "true" : "false"}
         >
           {skillMention && (
@@ -3832,7 +3848,9 @@ export function ChatPane({
               onChange={(e) => setGoalVerifyCommand(conversationId, e.target.value)}
             />
           )}
-          {(voice.active || voice.error) && <VoiceBar voice={voice} />}
+          {simple?.talk && voice.active
+            ? simple.talk(voice, voice.drafting ? text : "", simpleStep)
+            : (voice.active || voice.error) && <VoiceBar voice={voice} />}
           <div className="composer__input-wrap" data-voice-draft={voice.drafting ? "true" : undefined}>
             <div
               className="composer__overlay"
@@ -6213,6 +6231,7 @@ function renderItemsFromBlocks(
 ): RenderItem[] {
   return blocks.flatMap((block): RenderItem[] => {
     if (shows && !shows(block)) return [];
+    if (shows && block.kind === "assistant-text") block = { ...block, text: withoutSpokenTags(block.text) };
     if (block.kind === "tool" && (block.hidden || (!showRlmDetails && isQuietPythonCell(block)))) return [];
     if (
       block.kind === "tool" &&
