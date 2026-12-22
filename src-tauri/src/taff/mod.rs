@@ -2,6 +2,7 @@
 
 use crate::*;
 
+pub(super) mod documents;
 pub(super) mod spaces;
 
 pub(super) fn root() -> std::result::Result<PathBuf, String> {

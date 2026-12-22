@@ -1,6 +1,10 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChatPane, type ExternalDropFeed, type SimpleChat } from "../../components/chat/ChatPane";
 import { Claaky } from "../../components/claaky/Claaky";
+import { documentsApi } from "../documents/api";
+import { DOCUMENTS_TEXT } from "../documents/text";
+import { TurnFiles } from "../documents/TurnFiles";
+import { Dialog } from "../ui/Dialog";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
 import { CHAT_TEXT } from "./text";
@@ -15,11 +19,14 @@ export function TaffChat({ spacePath, chat, onOpenSettings }: {
   onOpenSettings: () => void;
 }) {
   const t = useText(CHAT_TEXT);
+  const docs = useText(DOCUMENTS_TEXT);
+  const [cannotOpen, setCannotOpen] = useState(false);
   const dropZone = useRef<HTMLDivElement>(null);
   const simple = useMemo<SimpleChat>(() => ({
     shows: showsInTaff,
     step: (blocks) => t.steps[currentStep(blocks)],
     placeholder: t.placeholder,
+    turnEnd: (startedAtMs) => <TurnFiles spacePath={spacePath} startedAtMs={startedAtMs} />,
     empty: (
       <div className="taff-welcome">
         <Claaky state="idle" size={72} decorative />
@@ -27,32 +34,42 @@ export function TaffChat({ spacePath, chat, onOpenSettings }: {
         <p>{t.sub}</p>
       </div>
     ),
-  }), [t]);
+  }), [t, spacePath]);
   if (!chat.boot) return null;
   const active = chat.boot.activeConversation;
   return (
-    <ChatPane
-      simple={simple}
-      workspacePath={spacePath}
-      conversationId={active.id}
-      activeModel={active.model}
-      modeModelSettings={active.modeModelSettings}
-      streamingModel={null}
-      planWorkflow={active.planWorkflow}
-      goalWorkflow={active.goalWorkflow}
-      isStreaming={chat.running.has(active.id)}
-      history={active.history}
-      subscribeEvents={chat.subscribeEvents}
-      onSend={chat.send}
-      onCompact={chat.compact}
-      onModeChange={chat.setMode}
-      onModelPreferenceChange={chat.setModel}
-      onImplementPlanFresh={async () => {}}
-      onStop={chat.stop}
-      onOpenFile={() => {}}
-      onOpenSettings={onOpenSettings}
-      externalDrops={NO_DROPS}
-      dropZoneRef={dropZone}
-    />
+    <>
+      <ChatPane
+        simple={simple}
+        workspacePath={spacePath}
+        conversationId={active.id}
+        activeModel={active.model}
+        modeModelSettings={active.modeModelSettings}
+        streamingModel={null}
+        planWorkflow={active.planWorkflow}
+        goalWorkflow={active.goalWorkflow}
+        isStreaming={chat.running.has(active.id)}
+        history={active.history}
+        subscribeEvents={chat.subscribeEvents}
+        onSend={chat.send}
+        onCompact={chat.compact}
+        onModeChange={chat.setMode}
+        onModelPreferenceChange={chat.setModel}
+        onImplementPlanFresh={async () => {}}
+        onStop={chat.stop}
+        onOpenFile={(path) => void documentsApi.open(spacePath, path).catch(() => setCannotOpen(true))}
+        onOpenSettings={onOpenSettings}
+        externalDrops={NO_DROPS}
+        dropZoneRef={dropZone}
+      />
+      {cannotOpen && (
+        <Dialog title={docs.noticeTitle} onClose={() => setCannotOpen(false)}>
+          <p>{docs.openFailed}</p>
+          <div className="taff-dialog__actions">
+            <button type="button" className="taff-btn taff-btn--main" onClick={() => setCannotOpen(false)}>{docs.ok}</button>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
