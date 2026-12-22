@@ -219,6 +219,10 @@ pub(super) struct RlmRuntime {
     last_send: Option<std::time::Instant>,
     /// Keeps the running daemon's auth.json current; lives and dies with `sidecar`.
     auth_sync: Option<tokio::task::JoinHandle<()>>,
+    /// Serializes everything that starts, restarts, stops or opens sessions in the daemon. It is
+    /// held across slow daemon IO, so the `SharedRlm` mutex itself never is: that mutex only
+    /// guards short reads and writes of this struct, and is never held across an `.await` on IO.
+    gate: Arc<Mutex<()>>,
 }
 
 pub(super) type SharedRlm = Arc<Mutex<RlmRuntime>>;
@@ -230,10 +234,16 @@ struct Observer {
     stop: tokio::sync::oneshot::Sender<()>,
 }
 
+/// Takes the daemon gate; see `RlmRuntime::gate`. Never call it while holding the runtime lock.
+async fn daemon_gate(rlm: &SharedRlm) -> tokio::sync::OwnedMutexGuard<()> {
+    let gate = rlm.lock().await.gate.clone();
+    gate.lock_owned().await
+}
+
 /// Stops every observer and waits until each one released its conversation.
-async fn stop_observers(runtime: &mut RlmRuntime) {
+async fn stop_observers(observers: HashMap<String, Observer>) {
     let mut tasks = Vec::new();
-    for (_, Observer { task, stop }) in runtime.observers.drain() {
+    for (_, Observer { task, stop }) in observers {
         let _ = stop.send(());
         tasks.push(task);
     }
@@ -316,12 +326,16 @@ async fn mode_change_after_turn(baselines: &ModeBaselines, conversation_id: &str
 }
 
 /// An RLM or Factory turn is using the daemon.
-async fn daemon_busy(state: &DesktopState, runtime: &RlmRuntime) -> bool {
-    if runtime.factory_turns > 0 || runtime.last_send.is_some_and(|sent| sent.elapsed() < Duration::from_secs(10)) {
-        return true;
-    }
+async fn daemon_busy(state: &DesktopState) -> bool {
+    let conversations = {
+        let runtime = state.rlm.lock().await;
+        if runtime.factory_turns > 0 || runtime.last_send.is_some_and(|sent| sent.elapsed() < Duration::from_secs(10)) {
+            return true;
+        }
+        runtime.sessions.keys().cloned().collect::<Vec<_>>()
+    };
     let active = state.active_turns.lock().await;
-    runtime.sessions.keys().any(|conversation| active.contains_key(conversation))
+    conversations.iter().any(|conversation| active.contains_key(conversation))
 }
 
 #[derive(Debug, PartialEq)]
@@ -586,9 +600,9 @@ fn sidecar_dir() -> Option<std::path::PathBuf> {
 /// Refreshes credentials into Prime's auth.json before every turn, then makes sure a daemon is
 /// running. A daemon is restarted when the set of signed-in providers changed (see `daemon_plan`),
 /// because Prime only re-reads auth.json for credentials it already knows; sessions reopen via
-/// `sessionPath`.
+/// `sessionPath`. The caller holds the daemon gate (`daemon_gate`), not the runtime lock.
 async fn ensure_sidecar(
-    runtime: &mut RlmRuntime,
+    rlm: &SharedRlm,
     data_root: &std::path::Path,
     busy: bool,
 ) -> std::result::Result<(std::path::PathBuf, Vec<(String, prime::PrimeCredential)>), String> {
@@ -606,37 +620,81 @@ async fn ensure_sidecar(
     let prime_dir = std::fs::canonicalize(&prime_dir).map_err(|err| err.to_string())?;
     let agent_dir = prime_dir.join("agent");
     // A running daemon keeps the entry of a provider whose refresh failed (`keep_auth_current` merges).
-    if refresh_failed.is_empty() || runtime.sidecar.is_none() {
+    if refresh_failed.is_empty() || rlm.lock().await.sidecar.is_none() {
         prime::write_auth_file(&agent_dir, &credentials).map_err(error_to_string)?;
     }
-    let providers = provider_set(&credentials);
-    if let Some(sidecar) = &runtime.sidecar {
-        let alive = prime::daemon_alive(&sidecar.socket).await;
-        if daemon_plan(alive, &runtime.providers, &providers, &refresh_failed, busy) == DaemonPlan::Keep {
-            return Ok((sidecar.socket.clone(), credentials));
-        }
-        stop_observers(runtime).await;
-        if let Some(sidecar) = runtime.sidecar.take() {
-            let _ = sidecar.stop().await;
-        }
-        runtime.sessions.clear();
-        if let Some(task) = runtime.auth_sync.take() { task.abort(); }
-    }
-    let sidecar = Sidecar::start(&SidecarConfig {
+    let launch = DaemonLaunch {
         binary: sidecar_binary()?,
         data_dir: prime_dir,
         // The bundled `uv` sits next to prime-agent; Prime resolves it through PATH.
         uv_dir: sidecar_dir(),
+    };
+    let (socket, started) = ensure_daemon(rlm, &launch, provider_set(&credentials), &refresh_failed, busy).await?;
+    if started {
+        let task = tokio::spawn(keep_auth_current(agent_dir, credentials.clone()));
+        rlm.lock().await.auth_sync = Some(task);
+    }
+    Ok((socket, credentials))
+}
+
+struct DaemonLaunch {
+    binary: std::path::PathBuf,
+    data_dir: std::path::PathBuf,
+    uv_dir: Option<std::path::PathBuf>,
+}
+
+/// Returns the daemon socket and whether a new daemon was started. The runtime lock is only taken
+/// for short reads and writes; probing, stopping and starting the daemon happen outside it, so the
+/// other RLM commands (stop, status, observers) never wait for a slow start. The caller holds the
+/// daemon gate, which keeps a second start, a restart or a shutdown from interleaving.
+async fn ensure_daemon(
+    rlm: &SharedRlm,
+    launch: &DaemonLaunch,
+    providers: Vec<String>,
+    refresh_failed: &[String],
+    busy: bool,
+) -> std::result::Result<(std::path::PathBuf, bool), String> {
+    let running = {
+        let runtime = rlm.lock().await;
+        runtime.sidecar.as_ref().map(|sidecar| (sidecar.socket.clone(), runtime.providers.clone()))
+    };
+    if let Some((socket, running)) = running {
+        let alive = prime::daemon_alive(&socket).await;
+        if daemon_plan(alive, &running, &providers, refresh_failed, busy) == DaemonPlan::Keep {
+            return Ok((socket, false));
+        }
+        retire_daemon(rlm).await;
+    }
+    let sidecar = Sidecar::start(&SidecarConfig {
+        binary: launch.binary.clone(),
+        data_dir: launch.data_dir.clone(),
+        uv_dir: launch.uv_dir.clone(),
         credentials: Vec::new(),
         compaction: prime::CompactionProfile::Standard,
     })
     .await
     .map_err(error_to_string)?;
     let socket = sidecar.socket.clone();
+    let mut runtime = rlm.lock().await;
     runtime.sidecar = Some(sidecar);
     runtime.providers = providers;
-    runtime.auth_sync = Some(tokio::spawn(keep_auth_current(agent_dir, credentials.clone())));
-    Ok((socket, credentials))
+    Ok((socket, true))
+}
+
+/// Detaches the daemon, its observers and its sessions from the runtime in one short critical
+/// section, then stops them with the lock released. The caller holds the daemon gate.
+async fn retire_daemon(rlm: &SharedRlm) {
+    let (observers, auth_sync, sidecar) = {
+        let mut runtime = rlm.lock().await;
+        runtime.sessions.clear();
+        runtime.providers.clear();
+        (std::mem::take(&mut runtime.observers), runtime.auth_sync.take(), runtime.sidecar.take())
+    };
+    stop_observers(observers).await;
+    if let Some(task) = auth_sync { task.abort(); }
+    if let Some(sidecar) = sidecar {
+        let _ = sidecar.stop().await;
+    }
 }
 
 /// A benchmark owns its daemon, auth file and memory roots; no user session is reused.
@@ -683,10 +741,10 @@ pub(super) async fn factory_prompt(
         .ok_or_else(|| format!("factory model `{model}` must be `provider/model`"))?;
     let model = ModelInput { provider: provider.to_string(), name: name.to_string(), use_1m_context: None };
     let (socket, credentials) = {
-        let mut runtime = state.rlm.lock().await;
-        let busy = daemon_busy(state, &runtime).await;
-        let daemon = ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
-        runtime.factory_turns += 1;
+        let _gate = daemon_gate(&state.rlm).await;
+        let busy = daemon_busy(state).await;
+        let daemon = ensure_sidecar(&state.rlm, state.store.path().parent().ok_or("no data dir")?, busy).await?;
+        state.rlm.lock().await.factory_turns += 1;
         daemon
     };
     let result = async {
@@ -771,12 +829,13 @@ pub(super) async fn send_rlm_message(
     }
     let selection = (input.model.as_ref().map(|model| format!("{}/{}", model.provider, model.name)), input.thinking);
     let (socket, session_id, credentials, applied, verifications) = {
-        let mut runtime = state.rlm.lock().await;
-        let busy = daemon_busy(&state, &runtime).await;
+        let _gate = daemon_gate(&state.rlm).await;
+        let busy = daemon_busy(&state).await;
         let (socket, credentials) =
-            ensure_sidecar(&mut runtime, state.store.path().parent().ok_or("no data dir")?, busy).await?;
-        let session_id = match runtime.sessions.get(&input.conversation_id) {
-            Some(session) => session.id.clone(),
+            ensure_sidecar(&state.rlm, state.store.path().parent().ok_or("no data dir")?, busy).await?;
+        let known = state.rlm.lock().await.sessions.get(&input.conversation_id).map(|session| session.id.clone());
+        let session_id = match known {
+            Some(id) => id,
             None => {
                 // A stored session file means this conversation already ran: reopen its transcript.
                 let (id, file) = prime::create_rlm_session_with(
@@ -791,11 +850,12 @@ pub(super) async fn send_rlm_message(
                 if let Some(file) = file {
                     state.store.set_rlm_session(&input.conversation_id, Some(&file)).map_err(error_to_string)?;
                 }
-                runtime.sessions.insert(input.conversation_id.clone(), RlmSession { id: id.clone(), selection: None });
+                state.rlm.lock().await.sessions.insert(input.conversation_id.clone(), RlmSession { id: id.clone(), selection: None });
                 id
             }
         };
-        let applied = runtime.sessions[&input.conversation_id].selection.as_ref() == Some(&selection);
+        let mut runtime = state.rlm.lock().await;
+        let applied = runtime.sessions.get(&input.conversation_id).is_some_and(|session| session.selection.as_ref() == Some(&selection));
         runtime.last_send = Some(std::time::Instant::now());
         (socket, session_id, credentials, applied, runtime.verifications.clone())
     };
@@ -1085,17 +1145,15 @@ pub(super) async fn get_python_runtime_status(
     let env = tokio::task::spawn_blocking(move || prime::inspect_python_env(&data_root.join("prime").join("kernel-venv")))
         .await
         .map_err(|err| err.to_string())?;
-    let runtime = state.rlm.lock().await;
-    let running = match &runtime.sidecar {
-        Some(sidecar) => prime::daemon_alive(&sidecar.socket).await,
+    let (socket, sessions, providers) = {
+        let runtime = state.rlm.lock().await;
+        (runtime.sidecar.as_ref().map(|sidecar| sidecar.socket.clone()), runtime.sessions.len(), runtime.providers.clone())
+    };
+    let running = match &socket {
+        Some(socket) => prime::daemon_alive(socket).await,
         None => false,
     };
-    Ok(PythonRuntimeStatus {
-        env,
-        running,
-        active_sessions: if running { runtime.sessions.len() } else { 0 },
-        connected_providers: runtime.providers.clone(),
-    })
+    Ok(PythonRuntimeStatus { env, running, active_sessions: if running { sessions } else { 0 }, connected_providers: providers })
 }
 
 #[derive(serde::Deserialize)]
@@ -1195,14 +1253,8 @@ pub(super) async fn restart_python_runtime(state: State<'_, DesktopState>) -> st
 
 /// Stops the sidecar; called on app exit so no daemon outlives Claake Code.
 pub(super) async fn shutdown_rlm(rlm: &SharedRlm) {
-    let mut runtime = rlm.lock().await;
-    stop_observers(&mut runtime).await;
-    if let Some(task) = runtime.auth_sync.take() { task.abort(); }
-    runtime.sessions.clear();
-    runtime.providers.clear();
-    if let Some(sidecar) = runtime.sidecar.take() {
-        let _ = sidecar.stop().await;
-    }
+    let _gate = daemon_gate(rlm).await;
+    retire_daemon(rlm).await;
 }
 
 #[cfg(test)]
@@ -1320,3 +1372,7 @@ mod learning_tests {
         assert!(!without_party.contains("<party_context"));
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "rlm_daemon_tests.rs"]
+mod daemon_tests;
