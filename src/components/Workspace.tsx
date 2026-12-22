@@ -55,6 +55,8 @@ import { useDiagnostics, type Problem } from "../lib/diagnostics";
 import { SearchPane } from "./SearchPane";
 import { ChatPane, type ExternalDropFeed } from "./chat/ChatPane";
 import { RlmBanner } from "./chat/RlmBanner";
+import { sendMessageWithBusyRetry, titleFromOutgoingUserText } from "../lib/sendMessage";
+import { AppModeSwitch } from "../taff/AppModeSwitch";
 import { FactoryRuns } from "./chat/FactoryRuns";
 import { handleFactoryText, publishFactoryRun } from "../lib/factory";
 import {
@@ -117,7 +119,6 @@ const APP_ZOOM_MAX = 2;
 const APP_ZOOM_STEP = 0.1;
 const TERMINAL_OPEN_EVENT = "terminal-open-requested";
 const CLOSE_ACTIVE_TAB_EVENT = "editor-close-active-tab-requested";
-const SEND_BUSY_RETRY_DELAYS_MS = [160, 320, 640, 1000, 1400];
 const AUTOSAVE_DELAY_MS = 1000;
 const COMPACTION_CONTINUATION_PROMPT =
   "Continue from the compacted context. Do not repeat completed work. Pick up exactly where you left off and proceed with the next useful step.";
@@ -2688,6 +2689,7 @@ export function Workspace({
           style={{ left: leftWidth, right: rightWidth }}
         >
           <div className="titlebar__pill">
+          <AppModeSwitch />
           {isAdmin && (
             <button
               className="titlebar__btn"
@@ -3229,39 +3231,10 @@ export function Workspace({
   );
 }
 
-async function sendMessageWithBusyRetry(
-  ...args: Parameters<typeof api.sendMessage>
-): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await api.sendMessage(...args);
-      return;
-    } catch (err) {
-      const delayMs = SEND_BUSY_RETRY_DELAYS_MS[attempt];
-      if (!isConversationBusyError(err) || delayMs === undefined) {
-        throw err;
-      }
-      await sleep(delayMs);
-    }
-  }
-}
-
-function isConversationBusyError(err: unknown): boolean {
-  return String(err).includes("a turn is already running for this conversation");
-}
-
 function conversationContinuationMode(conversation: SavedConversation): AgentMode {
   if (conversation.planWorkflow.status !== "idle") return "plan";
   if (conversation.goalWorkflow.status === "active") return "goal";
   return "act";
-}
-
-function titleFromOutgoingUserText(text: string): string | null {
-  const title = text.trim();
-  if (!title) return null;
-  const chars = Array.from(title);
-  if (chars.length <= 48) return title;
-  return `${chars.slice(0, 45).join("")}...`;
 }
 
 function titleFromPlanImplementation(plan: PlanArtifact): string {

@@ -1,0 +1,11 @@
+.app-mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--bg-3); }
+.app-mode button {
+  height: 20px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font: 500 var(--fs-xs) / 20px var(--font-ui);
+}
+.app-mode button[aria-pressed="true"] { background: var(--bg-float); color: var(--text-0); }
+.app-code { height: 100%; }
+.app-code[hidden] { display: none; }

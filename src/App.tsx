@@ -4,6 +4,8 @@ import { NewModelsPopup } from "./components/NewModelsPopup";
 import { TicketResolvedToast } from "./components/TicketResolvedToast";
 import { Welcome } from "./components/Welcome";
 import { Workspace } from "./components/Workspace";
+import { TaffApp } from "./taff/TaffApp";
+import { useTaffMode } from "./taff/appMode";
 import { UpdaterLockScreen } from "./components/UpdaterLockScreen";
 import { loadLastWorkspace, recordRecent, deriveName } from "./lib/recents";
 import { api } from "./lib/ipc";
@@ -52,6 +54,16 @@ async function bootUpdateCheck(): Promise<UpdateInfo | null> {
 export default function App() {
   const [state, setState] = useState<AppState>({ kind: "boot" });
   const [bootError, setBootError] = useState<string | null>(null);
+  const taff = useTaffMode();
+  const [codeShown, setCodeShown] = useState(!taff);
+  const codePath = state.kind === "workspace" ? state.bootstrap.workspace.path : null;
+
+  // Back in Code: the window title and the remote control must follow its workspace again.
+  useEffect(() => {
+    if (taff) return;
+    setCodeShown(true);
+    if (codePath) void api.openWorkspace(codePath).catch(console.error);
+  }, [taff]);
 
   const openWorkspace = useCallback(async (path: string) => {
     setBootError(null);
@@ -167,31 +179,25 @@ export default function App() {
     );
   }
 
-  if (state.kind === "welcome") {
-    return (
-      <>
-      <NewModelsPopup />
-      <TicketResolvedToast />
-      <Welcome
-        onPick={openWorkspace}
-        error={bootError}
-        deriveName={deriveName}
-      />
-      </>
-    );
-  }
-
+  // Code stays mounted behind Taff: its terminals and unsaved files survive the switch.
   return (
     <>
-    <NewModelsPopup />
-    <TicketResolvedToast />
-    <Workspace
-      bootstrap={state.bootstrap}
-      onSwitchWorkspace={backToWelcome}
-      onBootstrapReplace={(b) =>
-        setState({ kind: "workspace", bootstrap: b })
-      }
-    />
+      <NewModelsPopup />
+      <TicketResolvedToast />
+      {taff && <TaffApp />}
+      {(codeShown || !taff) && (
+        <div className="app-code" hidden={taff}>
+          {state.kind === "welcome" ? (
+            <Welcome onPick={openWorkspace} error={bootError} deriveName={deriveName} />
+          ) : (
+            <Workspace
+              bootstrap={state.bootstrap}
+              onSwitchWorkspace={backToWelcome}
+              onBootstrapReplace={(b) => setState({ kind: "workspace", bootstrap: b })}
+            />
+          )}
+        </div>
+      )}
     </>
   );
 }

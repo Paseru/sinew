@@ -42,6 +42,13 @@ export function useTheme(): {
     );
   }, [theme]);
 
+  // Another mounted view (Code or Taff) changed the theme.
+  useEffect(() => {
+    const follow = (event: Event) => setTheme((event as CustomEvent<{ theme: Theme }>).detail.theme);
+    window.addEventListener("claakecode:theme-changed", follow);
+    return () => window.removeEventListener("claakecode:theme-changed", follow);
+  }, []);
+
   const toggleTheme = useCallback(() => {
     setTheme((current) => (current === "dark" ? "light" : "dark"));
   }, []);
