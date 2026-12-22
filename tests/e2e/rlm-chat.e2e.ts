@@ -779,5 +779,74 @@ test('Game layer: sub-agents share one goal and the room celebrates only a verif
   await page.waitForTimeout(600);
   expect(await page.locator('.claaky-room__team').count()).toBe(0);
   expect(await page.locator('.claaky-room__coop').count()).toBe(0);
->>>>>>> work/game-coop
+});
+
+test('Game layer: verified turns open Dungeon rooms in Claaky\'s room, a failed check opens none, the switch hides them', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  expect(await page.locator('.claaky-room__dungeon').count()).toBe(0);
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  const send = async (text: string) => {
+    await composer.fill(text);
+    await composer.press('Enter');
+    await expect(screen.getByText(`RLM reply to: ${text}`, { exact: false })).toBeVisible();
+  };
+  const rooms = page.locator('.claaky-room__room:not([data-state="shut"])');
+
+  await send('count python files');
+  await rooms.first().waitFor();
+  expect(await rooms.count()).toBe(1);
+  expect(await rooms.first().getAttribute('data-grade')).toBe('A');
+  expect(await page.locator('.claaky-room__dungeon-hint').count()).toBe(0);
+
+  await send('failing check please');
+  await page.locator('.claaky-room__dungeon-hint').waitFor();
+  expect(await rooms.count()).toBe(1);
+
+  await send('count python files again');
+  await page.waitForFunction(() => document.querySelectorAll('.claaky-room__room:not([data-state="shut"])').length === 2);
+  expect(await page.locator('.claaky-room__dungeon-hint').count()).toBe(0);
+  await page.screenshot({ path: '.e2e/shots/claaky-dungeon.png' });
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await send('count python files');
+  await page.waitForTimeout(600);
+  expect(await page.locator('.claaky-room__dungeon').count()).toBe(0);
+});
+
+test('Game layer: reopening a saved RLM chat after a restart brings its Dungeon rooms back', async ({ app, browser, screen }) => {
+  await openApp(app, { seedRlm: true, seedVerifiedTurns: ['S', null, 'B'] });
+  const page = surfaceOf(engine)!.page();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  expect(await page.locator('.claaky-room__dungeon').count()).toBe(0);
+  await openRlmTab(browser);
+  await screen.getByText('Old RLM chat').tap();
+  await expect(screen.getByText("réponse persistée d'hier")).toBeVisible();
+  const rooms = page.locator('.claaky-room__room:not([data-state="shut"])');
+  await page.waitForFunction(() => document.querySelectorAll('.claaky-room__room:not([data-state="shut"])').length === 3);
+  expect(await rooms.evaluateAll((els) => els.map((el) => el.getAttribute('data-grade')))).toEqual(['S', 'none', 'B']);
+  expect(await page.locator('.claaky-room__dungeon-hint').count()).toBe(0);
+
+  // Reload the window: the stored turns are read again, not kept in the page.
+  await page.reload();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await screen.getByText('Old RLM chat').tap();
+  await page.waitForFunction(() => document.querySelectorAll('.claaky-room__room:not([data-state="shut"])').length === 3);
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await screen.getByText('Old RLM chat').tap();
+  await expect(screen.getByText("réponse persistée d'hier")).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await page.locator('.claaky-room__dungeon').count()).toBe(0);
 });

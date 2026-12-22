@@ -22,7 +22,7 @@ import { FileLinkedText, Markdown } from "./Markdown";
 import { PlanningNextMoveBlock } from "./PlanningNextMoveBlock";
 import { Claaky } from "../claaky/Claaky";
 import { useClaakyEnabled } from "../claaky/useClaakyEnabled";
-import { useClaakyFromView } from "../claaky/claakyAgentState";
+import { useClaakyFromView, usePublishDungeon } from "../claaky/claakyAgentState";
 import { Questionnaire, type QuestionItem } from "./Questionnaire";
 import { TurnGradeBadge, TurnVerifyBlock } from "./TurnGradeBlocks";
 import {
@@ -3240,6 +3240,7 @@ export function ChatPane({
   const showPlanningNextMove = shouldShowPlanningNextMove(displayView);
   const claakyOn = useClaakyEnabled();
   const claakyState = useClaakyFromView(displayView, true);
+  usePublishDungeon(conversationId, view.blocks, true);
   const teamAgentRoster = useMemo(
     () => buildTeamAgentRoster(view.blocks, subAgentViews),
     [view.blocks, subAgentViews],

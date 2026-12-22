@@ -118,6 +118,17 @@ pub(super) async fn get_model_usage_series(
         .await.map_err(error_to_string)?.map_err(error_to_string)
 }
 
+/// Grades of the verified turns of a conversation, oldest first; `null` while calibrating.
+#[tauri::command]
+pub(super) async fn list_verified_turns(
+    state: State<'_, DesktopState>,
+    conversation_id: String,
+) -> std::result::Result<Vec<Option<String>>, String> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.verified_turn_grades(&conversation_id))
+        .await.map_err(error_to_string)?.map_err(error_to_string)
+}
+
 #[tauri::command]
 pub(super) async fn clear_model_stats(state: State<'_, DesktopState>) -> std::result::Result<(), String> {
     let store = state.store.clone();

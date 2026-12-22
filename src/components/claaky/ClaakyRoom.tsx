@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Claaky } from "./Claaky";
-import { subscribeClaakyActivity, useClaakyAgentState, useRoomTeam } from "./claakyAgentState";
+import { subscribeClaakyActivity, useClaakyAgentState, useRoomDungeon, useRoomTeam } from "./claakyAgentState";
 import { coopSummary } from "../../lib/coop";
 import { useGameLayer } from "../../lib/gameLayer";
 import { useT } from "../../lib/i18n";
 import { roomVisitors } from "../../lib/roomVisitors";
+import { shownRooms } from "../../lib/dungeon";
 import { FADE_MS, RoomDirector, type ClipManifest, type MachineAnchor } from "./roomDirector";
 
 /** Exported by sinew/docs/Claaky3D/export_ide.sh (Blender). */
@@ -328,6 +329,7 @@ export function ClaakyRoom({ size = 420 }: { size?: number }) {
         aria-label="Claaky"
       />
       <RoomVisitors />
+      <RoomDungeon />
     </div>
   );
 }
@@ -385,6 +387,33 @@ function RoomVisitors() {
         ))}
         {more > 0 && <span className="claaky-room__more">+{more}</span>}
       </div>
+    </div>
+  );
+}
+
+/** Rooms opened by the verified turns of the active chat (game layer only). */
+function RoomDungeon() {
+  const game = useGameLayer();
+  const dungeon = useRoomDungeon();
+  const t = useT().chat.dungeon;
+  if (!game || (dungeon.rooms.length === 0 && !dungeon.retry)) return null;
+  const { rooms, earlier } = shownRooms(dungeon);
+  return (
+    <div className="claaky-room__dungeon" role="group" aria-label={t.label}>
+      <span className="claaky-room__dungeon-title">{t.label}</span>
+      {earlier > 0 && <span className="claaky-room__more">+{earlier}</span>}
+      <ol className="claaky-room__rooms">
+        {rooms.map((room) => {
+          const label = t.room(room.number, t.names[room.name], room.grade);
+          return (
+            <li key={room.number} className="claaky-room__room" data-grade={room.grade ?? "none"} title={label} aria-label={label}>
+              {room.number}
+            </li>
+          );
+        })}
+        <li className="claaky-room__room" data-state="shut" title={dungeon.retry ? t.retry : t.next} aria-label={dungeon.retry ? t.retry : t.next} />
+      </ol>
+      {dungeon.retry && <span className="claaky-room__dungeon-hint">{t.retry}</span>}
     </div>
   );
 }

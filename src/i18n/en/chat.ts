@@ -89,6 +89,14 @@ export const chat = {
     coop: "Same goal",
     coopVerified: "Verified result. Each agent's share is not measured.",
   },
+  dungeon: {
+    label: "Dungeon",
+    names: { gate: "Gate", hall: "Hall", library: "Library", forge: "Forge", vault: "Vault", tower: "Tower" },
+    room: (number: number, name: string, grade: string | null) =>
+      `Room ${number}, ${name}: opened by a passed check${grade ? `, grade ${grade}` : ""}`,
+    next: "Next room: opens when a check passes",
+    retry: "Last check failed. Fix it and try again; your rooms stay open.",
+  },
   rlmBanner: {
     title: "RLM · local trust",
     isolatedBefore: "The agent works in an isolated worktree: ",

@@ -10900,6 +10900,13 @@ button.settings-pane__about-link:disabled {
 .claaky-room__visitor:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 .claaky-room__visitor-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); font-size: 10.5px; line-height: 1.5; }
 .claaky-room__visitor[data-pose="error"] .claaky-room__visitor-name { color: var(--danger); }
+.claaky-room__dungeon { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 100%; font-size: var(--fs-xs); color: var(--text-2); }
+.claaky-room__dungeon-title { font-weight: 600; color: var(--text-1); }
+.claaky-room__dungeon-hint { flex-basis: 100%; text-align: center; }
+.claaky-room__rooms { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.claaky-room__room { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 5px; background: var(--accent-soft); color: var(--text-1); font-size: 10.5px; }
+.claaky-room__room[data-grade="S"], .claaky-room__room[data-grade="A"] { background: var(--accent); color: var(--accent-ink); }
+.claaky-room__room[data-state="shut"] { background: transparent; border: 1px dashed var(--text-2); }
 .claaky-room__more { align-self: center; padding: 1px 8px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); color: var(--text-2); font-size: var(--fs-xs); pointer-events: auto; }
 @keyframes claaky-visitor-in { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
 .claaky-room__team[data-celebrate="true"] .claaky-room__visitor[data-pose="done"] { animation: claaky-visitor-in .3s var(--ease-out) both, claaky-visitor-hop .6s var(--ease-out) 1; }

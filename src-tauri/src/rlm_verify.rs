@@ -119,8 +119,12 @@ async fn verify_turn(
     if let Err(output) = run_verify(command, &baseline.worktree).await {
         return emit(verification_event(VerifyState::Failed, command, output));
     }
-    emit(verification_event(VerifyState::Passed, command, String::new()));
     record.verified = true;
+    // Saved before the chat is told, so a reload sees the same verified turn as the chat does.
+    if let Err(error) = state.store.save_model_turn(id, &record) {
+        tracing::warn!("verified turn not saved: {error}");
+    }
+    emit(verification_event(VerifyState::Passed, command, String::new()));
     let Some(extra) = extra else { return };
     let Some(parts) = fill_cost(&mut record, Some(lines), extra) else { return };
     match state.store.grade_model_turn(id, &mut record, parts) {

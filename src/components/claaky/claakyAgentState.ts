@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ClaakyState } from "./Claaky";
-import type { ChatViewState } from "../chat/stream";
+import type { ChatBlock, ChatViewState } from "../chat/stream";
 import type { RlmAgentInfo } from "../../types";
 import { rootTurnVerified } from "../../lib/coop";
+import { dungeonFromTurns, lastCheckFailed, settledChecks, type Dungeon } from "../../lib/dungeon";
+import { api } from "../../lib/ipc";
 import { latestTestRun, type TestRun } from "./claakyTestRun";
 
 /**
@@ -57,6 +59,122 @@ export function useRoomTeam(): RoomTeam {
     };
   }, []);
   return team;
+}
+
+/** Dungeon of the active RLM chat: rooms opened by verified turns. */
+const NO_DUNGEON: Dungeon = { rooms: [], retry: false };
+let roomDungeon = NO_DUNGEON;
+let roomDungeonKey = "";
+const roomDungeonListeners = new Set<(dungeon: Dungeon) => void>();
+
+export function publishRoomDungeon(dungeon: Dungeon) {
+  const key = `${dungeon.retry}|${dungeon.rooms.map((r) => r.grade ?? "-").join("")}`;
+  if (key === roomDungeonKey) return;
+  roomDungeonKey = key;
+  roomDungeon = dungeon;
+  roomDungeonListeners.forEach((listener) => listener(dungeon));
+}
+
+export function useRoomDungeon(): Dungeon {
+  const [dungeon, setDungeon] = useState(roomDungeon);
+  useEffect(() => {
+    roomDungeonListeners.add(setDungeon);
+    setDungeon(roomDungeon);
+    return () => {
+      roomDungeonListeners.delete(setDungeon);
+    };
+  }, []);
+  return dungeon;
+}
+
+/**
+ * Publishes the Dungeon of a chat: its rooms come from the verified turns the backend stored, so
+ * they are the same after a restart; the live blocks only say when to read them again and
+ * whether the last check failed.
+ */
+const NO_GRADES: (string | null)[] = [];
+
+export function usePublishDungeon(conversationId: string, blocks: readonly ChatBlock[], active: boolean) {
+  const [stored, setStored] = useState<{ conversationId: string; grades: (string | null)[] }>({
+    conversationId,
+    grades: [],
+  });
+  const settled = settledChecks(blocks);
+  const retry = lastCheckFailed(blocks);
+  useEffect(() => {
+    let stale = false;
+    api.listVerifiedTurns(conversationId).then(
+      (grades) => {
+        if (!stale) setStored({ conversationId, grades });
+      },
+      (error) => console.warn("verified turns not read", error),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [conversationId, settled]);
+  const grades = stored.conversationId === conversationId ? stored.grades : NO_GRADES;
+  useEffect(() => {
+    if (active) publishRoomDungeon(dungeonFromTurns(grades, retry));
+  }, [active, grades, retry]);
+}
+
+/** Dungeon of the active RLM chat: rooms opened by verified turns. */
+const NO_DUNGEON: Dungeon = { rooms: [], retry: false };
+let roomDungeon = NO_DUNGEON;
+let roomDungeonKey = "";
+const roomDungeonListeners = new Set<(dungeon: Dungeon) => void>();
+
+export function publishRoomDungeon(dungeon: Dungeon) {
+  const key = `${dungeon.retry}|${dungeon.rooms.map((r) => r.grade ?? "-").join("")}`;
+  if (key === roomDungeonKey) return;
+  roomDungeonKey = key;
+  roomDungeon = dungeon;
+  roomDungeonListeners.forEach((listener) => listener(dungeon));
+}
+
+export function useRoomDungeon(): Dungeon {
+  const [dungeon, setDungeon] = useState(roomDungeon);
+  useEffect(() => {
+    roomDungeonListeners.add(setDungeon);
+    setDungeon(roomDungeon);
+    return () => {
+      roomDungeonListeners.delete(setDungeon);
+    };
+  }, []);
+  return dungeon;
+}
+
+/**
+ * Publishes the Dungeon of a chat: its rooms come from the verified turns the backend stored, so
+ * they are the same after a restart; the live blocks only say when to read them again and
+ * whether the last check failed.
+ */
+const NO_GRADES: (string | null)[] = [];
+
+export function usePublishDungeon(conversationId: string, blocks: readonly ChatBlock[], active: boolean) {
+  const [stored, setStored] = useState<{ conversationId: string; grades: (string | null)[] }>({
+    conversationId,
+    grades: [],
+  });
+  const settled = settledChecks(blocks);
+  const retry = lastCheckFailed(blocks);
+  useEffect(() => {
+    let stale = false;
+    api.listVerifiedTurns(conversationId).then(
+      (grades) => {
+        if (!stale) setStored({ conversationId, grades });
+      },
+      (error) => console.warn("verified turns not read", error),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [conversationId, settled]);
+  const grades = stored.conversationId === conversationId ? stored.grades : NO_GRADES;
+  useEffect(() => {
+    if (active) publishRoomDungeon(dungeonFromTurns(grades, retry));
+  }, [active, grades, retry]);
 }
 
 /** Maps the chat stream to a pose. Order matters: an error outranks everything else. */
