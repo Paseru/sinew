@@ -101,6 +101,18 @@ test('Retenir cette façon de faire: the form opens filled, and nothing is saved
   expect(await calls(page, 'taff_save_method')).toHaveLength(1);
 });
 
+test('Retenir cette façon de faire: a stopped turn frees the button', async ({ app, screen, browser }) => {
+  const page = await openTaff(app, {}, withMethods);
+  const composer = browser.locator('.taff textarea').first();
+  await composer.fill('Fais le compte rendu de la réunion.');
+  await composer.press('Enter');
+  await page.evaluate('window.__taff.finish()');
+  await screen.getByText('Retenir cette façon de faire').tap();
+  await page.evaluate('window.__taff.stop()');
+  await expect(screen.getByText('Claaky n\'a pas pu écrire cette façon de faire.', { exact: false })).toBeVisible();
+  expect(await page.locator('.taff-remember button', { hasText: 'Retenir' }).isEnabled()).toBe(true);
+});
+
 test('A new project can start from a template, for this project only', async ({ app, screen, browser }) => {
   const page = await openTaff(app, {}, withMethods);
   await browser.locator('[aria-label="Nouveau projet"]').tap();

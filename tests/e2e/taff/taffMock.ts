@@ -86,6 +86,7 @@ function installTaffMock(options: TaffMockOptions) {
         chat.history.push({ role: 'assistant', parts: [{ type: 'text', text: reply }] });
         events.slice(-4).forEach((event) => emit('agent-event', { workspaceId: path, conversationId: chat.id, event }));
       };
+      w.__taff.stop = () => emit('agent-event', { workspaceId: path, conversationId: chat.id, event: { type: 'turn_finished' } });
       events.slice(0, -4).forEach((event) => emit('agent-event', { workspaceId: path, conversationId: chat.id, event }));
       return null;
     },
@@ -101,7 +102,7 @@ function installTaffMock(options: TaffMockOptions) {
     taff_rename_project: ({ id, name }) => Object.assign(projects.find((p) => p.id === id)!, { name }),
     taff_archive_project: ({ id }) => void projects.splice(projects.findIndex((p) => p.id === id), 1),
   };
-  /** `finish()` ends the running turn: a test can look at the chat while the agent works. */
+  /** `finish()` ends the running turn: a test can look at the chat while the agent works. `stop()` ends it with no answer. */
   w.__taff = { handlers, calls: [], emit, finish: () => w.__taff.pending() };
 
   base.invoke = async (cmd: string, args: any) => {
