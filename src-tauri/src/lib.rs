@@ -679,6 +679,7 @@ pub fn run() {
             benchmark::get_active_benchmark_runs,
             quotas::get_subscription_quotas,
             stats::clear_model_stats,
+            stats::list_verified_turns,
             stats::save_model_prices,
             stats::export_model_stats_csv,
             turns::answer_question,

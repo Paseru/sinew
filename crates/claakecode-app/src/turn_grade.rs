@@ -212,9 +212,29 @@ impl AppStore {
         if let Assessment::Graded { grade, .. } = assessment {
             record.grade = Some(grade.as_str().into());
         }
+        self.save_model_turn(id, record)?;
+        Ok(Some(TurnGrade { assessment, weight: parts.heaviest() }))
+    }
+
+    /// Replaces the stored record of turn `id`.
+    pub fn save_model_turn(&self, id: i64, record: &ModelTurn) -> Result<()> {
         self.connection()?.execute("update model_turns set record_json = ?1 where id = ?2",
             params![serde_json::to_string(record)?, id])?;
-        Ok(Some(TurnGrade { assessment, weight: parts.heaviest() }))
+        Ok(())
+    }
+
+    /// Grade (`None` while calibrating) of each verified turn of a conversation, oldest first.
+    /// This is what the Dungeon rebuilds its rooms from.
+    pub fn verified_turn_grades(&self, conversation_id: &str) -> Result<Vec<Option<String>>> {
+        let conn = self.connection()?;
+        let mut statement = conn.prepare(
+            "select json_extract(record_json, '$.grade') from model_turns
+             where conversation_id = ?1 and rewritten = 0
+               and json_extract(record_json, '$.verified') = 1
+               and json_extract(record_json, '$.isSubagent') = 0
+             order by id")?;
+        let grades = statement.query_map(params![conversation_id], |row| row.get::<_, Option<String>>(0))?;
+        Ok(grades.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Cost of the sub-agent turns started since `since_ms` for the given tool calls of the parent turn.
@@ -316,6 +336,23 @@ mod tests {
         assert!(!gradable(&ModelTurn { cost_units: None, ..base.clone() }));
         assert!(!gradable(&ModelTurn { status: "interrupted".into(), ..base.clone() }));
         assert!(!gradable(&ModelTurn { is_subagent: true, ..base }));
+    }
+
+    #[test]
+    fn a_conversation_lists_its_verified_turns_with_their_grade() {
+        let store = AppStore::in_memory().unwrap();
+        let mine = |verified: bool, sub: bool| ModelTurn {
+            conversation_id: "c".into(), verified, is_subagent: sub, ..turn("rlm", 3, 1) };
+        store.record_model_turn(&mine(true, false)).unwrap();
+        // Not listed: red turn, other conversation, sub-agent.
+        store.record_model_turn(&mine(false, false)).unwrap();
+        store.record_model_turn(&ModelTurn { conversation_id: "other".into(), ..mine(true, false) }).unwrap();
+        store.record_model_turn(&mine(true, true)).unwrap();
+        let retried = store.record_model_turn(&mine(false, false)).unwrap();
+        store.save_model_turn(retried, &ModelTurn { grade: Some("A".into()), ..mine(true, false) }).unwrap();
+        assert_eq!(store.verified_turn_grades("c").unwrap(), vec![None, Some("A".to_string())]);
+        assert!(store.verified_turn_grades("none").unwrap().is_empty());
+        let _ = std::fs::remove_file(store.path());
     }
 
     #[test]

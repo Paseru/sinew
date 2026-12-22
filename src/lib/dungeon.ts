@@ -2,39 +2,50 @@ import type { ChatBlock } from "../components/chat/stream";
 
 export const DUNGEON_ROOM_NAMES = ["gate", "hall", "library", "forge", "vault", "tower"] as const;
 export type DungeonRoomName = (typeof DUNGEON_ROOM_NAMES)[number];
-export type DungeonRoom = { number: number; name: DungeonRoomName; grade: "S" | "A" | "B" | "C" | null };
+export type DungeonGrade = "S" | "A" | "B" | "C";
+export type DungeonRoom = { number: number; name: DungeonRoomName; grade: DungeonGrade | null };
 export type Dungeon = {
   rooms: DungeonRoom[];
-  /** The last check failed: the next room stays shut until a retry passes. Nothing is lost. */
+  /** The last check of the chat failed: the next room stays shut until a retry passes. Nothing is lost. */
   retry: boolean;
 };
 
 /** Rooms shown at once; older ones are counted. */
 export const MAX_ROOMS_SHOWN = 8;
 
+const GRADES: readonly string[] = ["S", "A", "B", "C"];
+
 /**
- * One room per passed verification of the conversation, in order. A grade that follows a passed
- * check is kept on its room. A failed check opens nothing and takes nothing away.
+ * One room per verified turn of the conversation, in order, as stored by the backend
+ * (`grades` is the grade of each verified turn, `null` while calibrating). A failed check opens
+ * nothing and takes nothing away.
  */
-export function dungeonFromBlocks(blocks: readonly ChatBlock[]): Dungeon {
-  const rooms: DungeonRoom[] = [];
-  let retry = false;
-  let gradable = false;
-  for (const block of blocks) {
-    if (block.kind === "turn-verify") {
-      if (block.state === "running") continue;
-      retry = block.state === "failed";
-      gradable = block.state === "passed";
-      if (gradable) {
-        const number = rooms.length + 1;
-        rooms.push({ number, name: DUNGEON_ROOM_NAMES[(number - 1) % DUNGEON_ROOM_NAMES.length], grade: null });
-      }
-    } else if (block.kind === "turn-grade" && gradable) {
-      gradable = false;
-      rooms[rooms.length - 1].grade = block.grade;
-    }
-  }
+export function dungeonFromTurns(grades: readonly (string | null)[], retry: boolean): Dungeon {
+  const rooms = grades.map((grade, index): DungeonRoom => {
+    const number = index + 1;
+    return {
+      number,
+      name: DUNGEON_ROOM_NAMES[index % DUNGEON_ROOM_NAMES.length],
+      grade: grade !== null && GRADES.includes(grade) ? (grade as DungeonGrade) : null,
+    };
+  });
   return { rooms, retry };
+}
+
+/** Was the latest finished check of this live chat red? A stopped or running check changes nothing. */
+export function lastCheckFailed(blocks: readonly ChatBlock[]): boolean {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (block.kind === "turn-verify" && block.state !== "running") return block.state === "failed";
+  }
+  return false;
+}
+
+/** Changes whenever a check passes or a grade arrives: the moment to read the stored turns again. */
+export function settledChecks(blocks: readonly ChatBlock[]): number {
+  return blocks.filter(
+    (block) => block.kind === "turn-grade" || (block.kind === "turn-verify" && block.state === "passed"),
+  ).length;
 }
 
 /** The rooms to draw (the latest ones) and how many earlier ones are left out. */

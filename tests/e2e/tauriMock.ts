@@ -11,6 +11,8 @@ export type MockOptions = {
   rlmCreateFails?: boolean;
   /** Seeds an existing RLM conversation with history, as after an app restart. */
   seedRlm?: boolean;
+  /** Grades of the verified turns already stored for the seeded RLM chat (null = calibrating). */
+  seedVerifiedTurns?: (string | null)[];
   /** Gives the classic chat a short history, so Auto Compute has something to hand over. */
   seedClassic?: boolean;
   /** Skill repositories installed at start (empty by default). */
@@ -99,6 +101,9 @@ export function installTauriMock(options: MockOptions) {
     conversations.push(seeded);
     bindings["c-rlm-old"] = { worktreePath: "/tmp/e2e-workspace-claakecode-rlm-old", sessionPath: "/data/s.jsonl" };
   }
+  const verifiedTurns: Record<string, (string | null)[]> = options.seedVerifiedTurns
+    ? { "c-rlm-old": [...options.seedVerifiedTurns] }
+    : {};
   const memories = [
     { id: "m-median", kind: "memory", title: "Median latency", content: "Use p50 on runs.csv, not the mean.", path: "general",
       scope: "global", scopeLabel: "Global", source: "agent", createdAt: "2026-10-03T10:00:00.000Z", updatedAt: "2026-10-03T10:00:00.000Z", version: 1 },
@@ -391,6 +396,7 @@ export function installTauriMock(options: MockOptions) {
       agentEvent(input.conversationId, { type: "text_finished" });
       agentEvent(input.conversationId, { type: "turn_finished", duration_ms: 120 });
       if (input.text.includes("python")) {
+        (verifiedTurns[input.conversationId] ??= []).push("A");
         agentEvent(input.conversationId, { type: "turn_verification", state: "passed", command: "npm test", output: "" });
         agentEvent(input.conversationId, { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "cache_misses" });
       } else if (input.text.includes("failing")) {
@@ -463,6 +469,7 @@ export function installTauriMock(options: MockOptions) {
       }].filter(r => !input?.harness || input.harness === r.harness);
       return { rows, measured, prices, totalResponses: rows.reduce((s, r) => s + r.responses, 0), minReliable: 20, sinceMs: null };
     },
+    list_verified_turns: ({ conversationId }) => verifiedTurns[conversationId] ?? [],
     clear_model_stats: () => { statsCleared = true; return null; },
     get_active_benchmark_runs: () => [],
     get_bench_runs: () => (options.benchRuns ? [

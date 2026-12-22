@@ -226,6 +226,9 @@ export const api = {
   getActiveBenchmarkRuns() { return invoke<BenchmarkRun[]>("get_active_benchmark_runs"); },
   startActiveBenchmark(input: StartBenchmarkInput) { return invoke<string>("start_active_benchmark", { input }); },
   stopActiveBenchmark(runId: string) { return invoke<void>("stop_active_benchmark", { runId }); },
+  listVerifiedTurns(conversationId: string) {
+    return invoke<(string | null)[]>("list_verified_turns", { conversationId });
+  },
   clearModelStats() { return invoke<void>("clear_model_stats"); },
   saveModelPrices(prices: ModelPrice[]) { return invoke<void>("save_model_prices", { prices }); },
   getModelStats(filter: ModelStatsFilter) {

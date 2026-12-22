@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEvent, initialStateFromHistory } from "../components/chat/stream";
-import { dungeonFromBlocks, shownRooms } from "./dungeon";
+import { dungeonFromTurns, lastCheckFailed, settledChecks, shownRooms } from "./dungeon";
 import type { AgentEvent } from "../types";
 
 const verify = (state: "running" | "passed" | "failed" | "cancelled"): AgentEvent => ({
@@ -10,43 +10,43 @@ const verify = (state: "running" | "passed" | "failed" | "cancelled"): AgentEven
   command: "npm test",
   output: "",
 });
-const grade = (letter: "S" | "A" | "B" | "C" | null): AgentEvent => ({
-  type: "turn_grade",
-  grade: letter,
-  ratio: letter ? 0.8 : null,
-  calibration: letter ? null : 2,
-  weight: "output",
-});
-const dungeon = (events: AgentEvent[]) =>
-  dungeonFromBlocks(events.reduce(applyEvent, initialStateFromHistory([])).blocks);
+const grade: AgentEvent = { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "output" };
+const blocks = (events: AgentEvent[]) => events.reduce(applyEvent, initialStateFromHistory([])).blocks;
 
 test("no verified turn, no room", () => {
-  assert.deepEqual(dungeon([]), { rooms: [], retry: false });
-  assert.deepEqual(dungeon([{ type: "turn_finished" }, verify("running")]), { rooms: [], retry: false });
+  assert.deepEqual(dungeonFromTurns([], false), { rooms: [], retry: false });
 });
 
-test("a passed check opens a room and keeps the grade that follows it", () => {
-  const result = dungeon([verify("passed"), grade("A"), verify("passed"), grade(null)]);
-  assert.deepEqual(result.rooms.map((r) => [r.number, r.name, r.grade]), [
+test("rooms are rebuilt from the stored verified turns, in order, with their grade", () => {
+  const { rooms } = dungeonFromTurns(["A", null, "S", "?"], false);
+  assert.deepEqual(rooms.map((r) => [r.number, r.name, r.grade]), [
     [1, "gate", "A"],
     [2, "hall", null],
+    [3, "library", "S"],
+    [4, "forge", null],
   ]);
 });
 
-test("a failed check opens nothing, takes nothing, and a retry that passes opens the room", () => {
-  const failed = dungeon([verify("passed"), verify("running"), verify("failed")]);
-  assert.deepEqual([failed.rooms.length, failed.retry], [1, true]);
-  const retried = dungeon([verify("passed"), verify("failed"), verify("running"), verify("passed")]);
-  assert.deepEqual([retried.rooms.length, retried.retry], [2, false]);
+test("a failed check keeps every room and asks for a retry; a retry that passes clears the hint", () => {
+  assert.equal(lastCheckFailed(blocks([verify("passed"), verify("running"), verify("failed")])), true);
+  assert.equal(lastCheckFailed(blocks([verify("failed"), verify("running"), verify("passed")])), false);
+  assert.equal(dungeonFromTurns(["A"], true).rooms.length, 1);
 });
 
-test("a stopped check changes nothing", () => {
-  assert.deepEqual(dungeon([verify("passed"), verify("running"), verify("cancelled")]), dungeon([verify("passed")]));
+test("a stopped or running check changes nothing", () => {
+  assert.equal(lastCheckFailed(blocks([verify("failed"), verify("running"), verify("cancelled")])), true);
+  assert.equal(lastCheckFailed(blocks([verify("running")])), false);
+  assert.equal(settledChecks(blocks([verify("running"), verify("cancelled")])), 0);
+});
+
+test("stored turns are read again when a check passes or a grade arrives, not when one fails", () => {
+  assert.equal(settledChecks(blocks([verify("failed")])), 0);
+  assert.equal(settledChecks(blocks([verify("passed")])), 1);
+  assert.equal(settledChecks(blocks([verify("passed"), grade])), 2);
 });
 
 test("room names cycle and only the latest rooms are shown", () => {
-  const passes = Array.from({ length: 10 }, () => verify("passed"));
-  const result = dungeon(passes);
+  const result = dungeonFromTurns(Array(10).fill(null), false);
   assert.equal(result.rooms[6].name, "gate");
   const shown = shownRooms(result);
   assert.deepEqual([shown.rooms.length, shown.earlier, shown.rooms[0].number], [8, 2, 3]);
