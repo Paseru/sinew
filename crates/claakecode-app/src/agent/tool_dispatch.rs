@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     tool_names, BashTool, CreateImageTool, DatabaseTool, EditFileTool, GlobTool, GrepTool,
-    McpToolRegistry, PartyTool, PythonTool, QuestionTool, ReadFingerprint, ReadTool, SkillTool,
+    space_policy::SpacePolicy, McpToolRegistry, PartyTool, PythonTool, QuestionTool, ReadFingerprint, ReadTool, SkillTool,
     SubAgentTool, TeamTool, ToDoListTool, TodoListState, ToolRunResult, ToolSettings, WebFetchTool,
     WebSearchTool, WriteFileTool,
 };
@@ -51,6 +51,7 @@ pub(super) async fn run_tool(
     teams: Option<&TeamTool>,
     party: Option<&PartyTool>,
     tool_settings: &ToolSettings,
+    policy: Option<&SpacePolicy>,
     read_fingerprints: &HashMap<String, ReadFingerprint>,
     todo_list: &mut TodoListState,
     mode: AgentMode,
@@ -74,11 +75,23 @@ pub(super) async fn run_tool(
             Vec::new(),
         );
     }
-    let needs_approval = tool_settings.requires_approval(canonical_name);
+    if policy.is_some_and(|policy| !policy.allows_tool(canonical_name)) {
+        return ToolRunResult::err(format!("{canonical_name} is unavailable in this project"), Vec::new());
+    }
+    let needs_approval = tool_settings.requires_approval(canonical_name)
+        || match policy {
+            Some(policy) => policy.needs_approval(
+                canonical_name,
+                &input,
+                mcp.may_change_things(name).await,
+                crate::sandbox::is_available(),
+            ),
+            None => false,
+        };
     if canonical_name == crate::DATABASE_EXECUTE_QUERY_TOOL {
         return database.run_execute_query(input, mode, needs_approval, |detail| async move {
             question.is_some() && request_approval(
-                cancel, event_tx, event_scope, tool_call_id, crate::DATABASE_EXECUTE_QUERY_TOOL, detail,
+                cancel, event_tx, event_scope, tool_call_id, crate::DATABASE_EXECUTE_QUERY_TOOL, detail, true,
             ).await
         }).await;
     }
@@ -87,7 +100,7 @@ pub(super) async fn run_tool(
             .chars()
             .take(2_000)
             .collect();
-        if !request_approval(cancel, event_tx, event_scope, tool_call_id, canonical_name, detail)
+        if !request_approval(cancel, event_tx, event_scope, tool_call_id, canonical_name, detail, policy.is_none())
             .await
         {
             return ToolRunResult::err(

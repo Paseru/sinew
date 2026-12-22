@@ -682,4 +682,25 @@ mod run_loop {
         apply_run_arbitrage(&mut run, true, None);
         assert_eq!(run.status, RunStatus::Stopped);
     }
+
+    #[tokio::test]
+    async fn a_taff_turn_refuses_developer_tools_and_a_code_turn_keeps_them() {
+        let base = std::env::temp_dir().join(format!("claakecode-taff-turn-{}", uuid::Uuid::new_v4()));
+        let taff = claakecode_taff::spaces::root_in(&base);
+        let space = claakecode_taff::spaces::free_space(&taff).unwrap();
+        for policy in [claakecode_taff::policy::policy(&taff, &space), None] {
+            let limited = policy.is_some();
+            let provider = ScriptedProvider::new(vec![tool_response("d1", "database_list_sources", json!({}))]);
+            let (mut context, _events, _store) = test_turn_context(provider.clone(), &space);
+            context.policy = policy;
+            let output = run_turn(context).await;
+            let refused = output.history.iter().flat_map(|message| &message.parts).any(|part| {
+                matches!(part, Part::ToolResult { content, .. } if content.contains("unavailable in this project"))
+            });
+            assert_eq!(refused, limited);
+            let tools = provider.tools.lock().unwrap().clone();
+            assert!(["read", "write_file", "bash", "python"].iter().all(|name| tools.iter().any(|tool| tool == name)));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
