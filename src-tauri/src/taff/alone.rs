@@ -12,6 +12,8 @@ pub(super) struct Alone<'a> {
     pub request: &'a str,
     /// Refuse every action that needs an approval, instead of waiting for the user.
     pub refuse_actions: bool,
+    /// Claaky tells the answer itself: phones need no other notification for it.
+    pub told_by_claaky: bool,
     /// A turn still going after this long is stopped.
     pub at_most: Duration,
 }
@@ -35,7 +37,9 @@ pub(super) async fn ask(app: &AppHandle, alone: Alone<'_>) -> (Option<String>, O
     let id = conversation.id;
     let _ = state.store.rename_conversation(&workspace_id, &id, alone.title);
     if alone.refuse_actions {
-        remote::keep_quiet(&id);
+        remote::keep_quiet(&id, remote::Quiet::Always);
+    } else if alone.told_by_claaky {
+        remote::keep_quiet(&id, remote::Quiet::AtTheEnd);
     }
     announce(app, &workspace_id);
 
@@ -59,16 +63,12 @@ pub(super) async fn ask(app: &AppHandle, alone: Alone<'_>) -> (Option<String>, O
             rewrite_from_history_index: None,
             revert_workspace_changes: false,
             voice: false,
+            unattended: alone.refuse_actions,
         },
     )
     .await;
     if sent.is_err() {
         return (Some(id), None);
-    }
-    if alone.refuse_actions {
-        if let Some(turn) = state.active_turns.lock().await.get(&id) {
-            turn.set_unattended();
-        }
     }
 
     let started = Instant::now();

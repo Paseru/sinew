@@ -6,6 +6,7 @@ use super::{companion, now_ms, root};
 use crate::*;
 use chrono::Local;
 use claakecode_taff::automations::{self, Automation, Draft, Store};
+use claakecode_taff::spaces;
 
 const CHANGED_EVENT: &str = "taff-automations-changed";
 const CHECK_EVERY: Duration = Duration::from_secs(30);
@@ -76,7 +77,10 @@ pub(crate) async fn taff_delete_automation(
     app: AppHandle,
     id: String,
 ) -> std::result::Result<(), String> {
-    edit_store(&app, |_, store| Ok(store.remove(&id)))
+    edit_store(&app, |_, store| {
+        store.remove(&id);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -148,25 +152,40 @@ async fn finish(app: &AppHandle, automation: Automation) {
 /// Runs the request in a new conversation of its space. Returns the conversation and whether Claaky answered.
 /// An approval request is never answered here: the turn waits for the user, who finds it in the conversation.
 async fn conduct(app: &AppHandle, automation: &Automation) -> (Option<String>, bool) {
+    let with_claaky = companion::owns(&automation.space_path);
+    // Claaky tells what was asked in its own conversation, and every reminder: the user can be anywhere.
+    let told_by_claaky = with_claaky || automation.is_reminder();
     let title = format!("{} · {}", automation.title, Local::now().format("%d/%m/%Y"));
     let alone = Alone {
         space: &automation.space_path,
         title: &title,
         request: &automation.request,
         refuse_actions: false,
+        told_by_claaky,
         at_most: MAX_RUN,
     };
     let (conversation, answer) = alone::ask(app, alone).await;
     let done = answer.is_some();
-    // Asked in the conversation with Claaky: the answer comes back there.
-    if let (Some(text), true) = (answer, companion::owns(&automation.space_path)) {
-        let told = companion::tell(app, &automation.title, &text).await;
-        if let (Some(main), Some(own)) = (told, &conversation) {
+    if let Some(text) = to_tell(automation, answer).filter(|_| told_by_claaky) {
+        let main = companion::tell(app, &automation.title, &text).await;
+        // The answer is now in the conversation with Claaky: the one of this run is not needed.
+        if let (Some(main), Some(own), true) = (main, &conversation, with_claaky && done) {
             companion::discard(app, own);
             return (Some(main), done);
         }
     }
     (conversation, done)
+}
+
+/// What Claaky says after a run. A reminder reaches the user even when the rest could not be done.
+fn to_tell(automation: &Automation, answer: Option<String>) -> Option<String> {
+    let text = answer.or_else(|| automation.is_reminder().then(|| companion::not_done(&automation.title)))?;
+    let projects = root().ok().and_then(|root| spaces::list(&root).ok()).unwrap_or_default();
+    // Away from its project, the user must know which one this is about.
+    Some(match projects.iter().find(|project| project.path == automation.space_path) {
+        Some(project) => format!("*{}*\n\n{text}", project.name),
+        None => text,
+    })
 }
 
 /// Checks every 30 seconds what is due. After a sleep or a closed app, an automation that is
@@ -175,6 +194,7 @@ pub(crate) fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             while run_next_due(&app).await {}
+            companion::write_waiting(&app).await;
             companion::look_if_due(&app).await;
             tokio::time::sleep(CHECK_EVERY).await;
         }
@@ -186,14 +206,20 @@ async fn run_next_due(app: &AppHandle) -> bool {
     let Ok(_gate) = RUN_GATE.try_lock() else {
         return false;
     };
-    let Some(id) = read_store()
+    let Some(due) = read_store()
         .ok()
-        .and_then(|store| store.due(now_ms(), &Local).map(|due| due.id.clone()))
+        .and_then(|store| store.due(now_ms(), &Local).cloned())
     else {
         return false;
     };
-    match begin(app, &id, true) {
+    match begin(app, &due.id, true) {
         Ok(Some(automation)) => finish(app, automation).await,
+        // Today's limit is reached: a reminder is still said.
+        Ok(None) if due.is_reminder() => {
+            if let Some(text) = to_tell(&due, None) {
+                companion::tell(app, &due.title, &text).await;
+            }
+        }
         Ok(None) => {}
         Err(err) => {
             tracing::warn!(error = %err, "automation not started");

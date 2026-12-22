@@ -99,17 +99,35 @@ function installTaffMock(options: TaffMockOptions) {
   };
   const companion = { settings: { morning: null, everyHours: 0, follow: '', english: false }, unread: false, lastLookMs: null };
   const companionChanged = () => emit('taff-companion-changed', null);
+  const main = chats(CLAAKY)[0];
   /** Claaky adds something by itself to the conversation that never ends. */
   const claakySays = (text: string) => {
-    chats(CLAAKY)[0].history.push(
+    main.history.push(
       { role: 'user', parts: [{ type: 'text', text: '[Vérification]', meta: { system_reminder: true } }] },
       { role: 'assistant', parts: [{ type: 'text', text }] },
     );
     companion.unread = true;
     companionChanged();
   };
+  /** The conversation of a run in the space of Claaky, made by the backend. `gone()` deletes it. */
+  const aside = (title: string) => {
+    const made = conversation(CLAAKY, title);
+    made.history.push({ role: 'user', parts: [{ type: 'text', text: title }] });
+    chats(CLAAKY).unshift(made);
+    emit('conversations-changed', { workspaceId: CLAAKY });
+    const gone = () => {
+      chats(CLAAKY).splice(chats(CLAAKY).indexOf(made), 1);
+      emit('conversations-changed', { workspaceId: CLAAKY });
+    };
+    return { id: made.id, gone };
+  };
+  /** The user looks at another window, or comes back. */
+  const away = (isAway: boolean) => {
+    document.hasFocus = () => !isAway;
+    window.dispatchEvent(new Event(isAway ? 'blur' : 'focus'));
+  };
   const handlers: Record<string, (args: any) => unknown> = {
-    taff_companion: () => ({ spacePath: CLAAKY, conversation: chats(CLAAKY)[0].id, ...structuredClone(companion) }),
+    taff_companion: () => ({ spacePath: CLAAKY, conversation: main.id, ...structuredClone(companion) }),
     taff_companion_set: ({ settings }) => {
       companion.settings = settings;
       companionChanged();
@@ -119,6 +137,7 @@ function installTaffMock(options: TaffMockOptions) {
       companionChanged();
     },
     taff_companion_look: () => true,
+    taff_news: () => companion.unread,
     taff_rooms: () => [],
     taff_home: () => ({ freePath: FREE, researchPath: `${ROOT}/Recherche`, companionPath: CLAAKY, projects: structuredClone(projects) }),
     taff_create_project: ({ kind, name }) => {
@@ -132,7 +151,7 @@ function installTaffMock(options: TaffMockOptions) {
     taff_archive_project: ({ id }) => void projects.splice(projects.findIndex((p) => p.id === id), 1),
   };
   /** `finish()` ends the running turn: a test can look at the chat while the agent works. `stop()` ends it with no answer. */
-  w.__taff = { handlers, calls: [], emit, claakySays, finish: () => w.__taff.pending() };
+  w.__taff = { handlers, calls: [], emit, claakySays, aside, away, finish: () => w.__taff.pending() };
 
   base.invoke = async (cmd: string, args: any) => {
     if (cmd === 'plugin:event|listen') listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);

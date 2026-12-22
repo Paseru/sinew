@@ -1076,6 +1076,7 @@ impl RemoteRuntime {
                         revert_workspace_changes: false,
                         use_1m_context: None,
                         voice,
+                        unattended: false,
                     },
                 )
                 .await
@@ -1643,15 +1644,24 @@ fn workspace_display_name(workspace_id: &str) -> String {
         .unwrap_or_else(|| workspace_id.to_string())
 }
 
-/// Conversations that work in silence: phones get no notification about them.
-static QUIET: StdMutex<Vec<String>> = StdMutex::new(Vec::new());
-
-pub(super) fn keep_quiet(conversation_id: &str) {
-    QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(conversation_id.to_string());
+/// What phones are not told about a conversation that nobody opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Quiet {
+    Always,
+    /// What waits for the user is still told.
+    AtTheEnd,
 }
 
-fn is_quiet(conversation_id: &str) -> bool {
-    QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|id| id == conversation_id)
+static QUIET: StdMutex<Vec<(String, Quiet)>> = StdMutex::new(Vec::new());
+
+pub(super) fn keep_quiet(conversation_id: &str, quiet: Quiet) {
+    QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((conversation_id.to_string(), quiet));
+}
+
+fn is_quiet(conversation_id: &str, event: &AgentEvent) -> bool {
+    let ends = matches!(event, AgentEvent::TurnFinished { .. });
+    let quiet = QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    quiet.iter().any(|(id, quiet)| id == conversation_id && (ends || *quiet == Quiet::Always))
 }
 
 /// Shows a new message on the phones, and notifies the ones that are not showing the app. The relay can read `body`:
@@ -1687,7 +1697,8 @@ pub(super) fn forward_agent_events(
     }
     let runtime = state.remote.clone();
     // The notification title names the conversation, so the user knows which task it is about.
-    let push = events.iter().find_map(|(_, event)| push_body(event)).filter(|_| !is_quiet(conversation_id)).map(|body| {
+    let told = events.iter().find(|(_, event)| push_body(event, false).is_some() && !is_quiet(conversation_id, event));
+    let push = told.and_then(|(_, event)| push_body(event, crate::taff::is_space(Path::new(workspace_id)))).map(|body| {
         let title = state
             .store
             .list_conversations(workspace_id)
@@ -1725,14 +1736,17 @@ pub(super) fn forward_agent_events(
     });
 }
 
-/// Moments worth a notification on a phone that is not looking.
-fn push_body(event: &AgentEvent) -> Option<&'static str> {
+/// Moments worth a notification on a phone that is not looking. `everyday`: in Claake Taff, nobody says "agent".
+fn push_body(event: &AgentEvent, everyday: bool) -> Option<&'static str> {
+    let [ended, asks, waits] = if everyday {
+        ["Claaky a terminé.", "Claaky te pose une question.", "Claaky attend ton accord."]
+    } else {
+        ["L'agent a terminé.", "L'agent te pose une question.", "L'agent attend ton accord."]
+    };
     match event {
-        AgentEvent::TurnFinished { .. } => Some("L'agent a terminé."),
-        AgentEvent::ToolStarted { name, .. } if name == "question" => {
-            Some("L'agent te pose une question.")
-        }
-        AgentEvent::ApprovalRequested { .. } => Some("L'agent attend ton accord."),
+        AgentEvent::TurnFinished { .. } => Some(ended),
+        AgentEvent::ToolStarted { name, .. } if name == "question" => Some(asks),
+        AgentEvent::ApprovalRequested { .. } => Some(waits),
         _ => None,
     }
 }
@@ -2412,6 +2426,20 @@ pub(super) fn public_relay_url_for_ws(ws_url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phones_hear_about_what_waits_and_not_about_what_claaky_tells() {
+        let ended = AgentEvent::TurnFinished { duration_ms: None };
+        let asks = AgentEvent::ToolStarted { id: "1".into(), name: "question".into() };
+        keep_quiet("look", Quiet::Always);
+        keep_quiet("reminder", Quiet::AtTheEnd);
+        let quiet = |id: &str| (is_quiet(id, &ended), is_quiet(id, &asks));
+        assert_eq!(quiet("look"), (true, true));
+        assert_eq!(quiet("reminder"), (true, false));
+        assert_eq!(quiet("other"), (false, false));
+        assert_eq!(push_body(&ended, true), Some("Claaky a terminé."));
+        assert_eq!(push_body(&ended, false), Some("L'agent a terminé."));
+    }
 
     #[test]
     fn ask_provider_allowlist_and_frames() {

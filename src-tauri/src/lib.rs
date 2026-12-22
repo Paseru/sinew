@@ -494,6 +494,7 @@ pub fn run() {
             taff::companion::taff_companion_set,
             taff::companion::taff_companion_seen,
             taff::companion::taff_companion_look,
+            taff::news::taff_news,
             taff::rooms::taff_rooms,
             taff::rooms::taff_room_messages,
             taff::rooms::taff_room_create,

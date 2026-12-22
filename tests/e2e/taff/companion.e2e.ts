@@ -66,3 +66,75 @@ test('Claaky: the user chooses what it watches', async ({ app, screen }) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: '.e2e/shots/claaky-follow-dark.png' });
 });
+
+test('Claaky: nothing can be written before the right conversation is there', async ({ app, browser }) => {
+  // The run of an automation is the latest conversation of the space, and the disk is slow.
+  const page = await openTaff(app, {}, `
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (cmd === 'load_conversation') await new Promise((go) => { window.__go = go; });
+      return invoke(cmd, args);
+    };
+    window.__taff.aside('Courses du soir');`);
+  await page.locator('.taff-side__claaky button').first().click();
+  await page.waitForFunction('window.__go');
+  expect(await page.locator('.taff-chat').isVisible()).toBe(false);
+  await page.evaluate('window.__go()');
+  await page.locator('.taff-chat').waitFor({ state: 'visible' });
+  const composer = browser.locator('.taff textarea').first();
+  await composer.fill('Bonjour');
+  await composer.press('Enter');
+  await page.waitForFunction("window.__taff.calls.some((c) => c.cmd === 'send_message')");
+  const [sent]: any = await calls(page, 'send_message');
+  const main = await page.evaluate('window.__taff.handlers.taff_companion().conversation');
+  expect(sent.input.conversationId).toBe(main);
+});
+
+test('Claaky: a message stays new until the user is there', async ({ app, screen }) => {
+  const page = await openTaff(app);
+  const row = page.locator('.taff-side__claaky li');
+  await row.locator('button').first().click();
+  await page.locator('.taff-chat').waitFor({ state: 'visible' });
+  await page.evaluate("window.__taff.away(true); window.__taff.claakySays('Il est 14 h : appelle Paul.')");
+  await expect(screen.getByText(/appelle Paul/)).toBeVisible();
+  await row.getByText('Nouveau').waitFor();
+  // A second message while the user is still away shows up too.
+  await page.evaluate("window.__taff.claakySays('Paul vient de répondre.')");
+  await expect(screen.getByText(/Paul vient de répondre/)).toBeVisible();
+  expect(await calls(page, 'taff_companion_seen')).toEqual([]);
+
+  // On another page of Taff, being there is not reading.
+  await page.locator('.taff-side__page', { hasText: 'Automatisations' }).click();
+  await page.evaluate('window.__taff.away(false)');
+  await page.waitForTimeout(300);
+  expect(await calls(page, 'taff_companion_seen')).toEqual([]);
+  await row.locator('button').first().click();
+  await page.waitForFunction("!document.querySelector('.taff-side__claaky').innerText.includes('Nouveau')");
+
+  // In Claake Code, only a dot says it.
+  const taff = page.locator('.app-mode button', { hasText: 'Taff' });
+  await page.locator('.app-mode button', { hasText: 'Code' }).click();
+  await page.locator('.taff').waitFor({ state: 'detached' });
+  expect(await taff.getAttribute('data-news')).toBe(null);
+  await page.evaluate("window.__taff.claakySays('Réunion dans dix minutes.')");
+  await page.locator('.app-mode button[data-news]').waitFor();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: '.e2e/shots/claaky-dot-code.png' });
+  await taff.click();
+  await page.locator('.taff-side__claaky').getByText('Nouveau').waitFor();
+});
+
+test('Claaky: a run that waits for the user opens, then its answer is in the long conversation', async ({ app, screen }) => {
+  const page = await openTaff(app, {}, `
+    const run = window.__taff.aside('Commander les fournitures');
+    window.__run = run;
+    window.__taff.handlers.taff_automations = () => [{ id: 'a1', title: 'Fournitures', request: 'Commande.', spacePath: '/home/e2e/Claake Taff/Claaky',
+      schedule: { repeat: { kind: 'daily' }, hour: 9, minute: 0 }, enabled: true, lastRunMs: Date.now(), lastResult: null, lastConversation: run.id,
+      offReason: null, nextRunMs: Date.now() + 3600000 }];`);
+  await page.locator('.taff-side__page', { hasText: 'Automatisations' }).click();
+  await page.locator('.taff-auto li').getByText('Voir la conversation').click();
+  await page.locator('.taff-chat').getByText('Commander les fournitures').waitFor();
+  await page.evaluate("window.__taff.claakySays('Les fournitures sont commandées.'); window.__run.gone()");
+  await expect(screen.getByText(/Les fournitures sont commandées/)).toBeVisible();
+  await page.waitForFunction("window.__taff.calls.some((c) => c.cmd === 'taff_companion_seen')");
+});

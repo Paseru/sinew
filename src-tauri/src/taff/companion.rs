@@ -7,7 +7,7 @@ use super::{news, now_ms, root};
 use crate::*;
 use chrono::Local;
 use claakecode_core::{ChatMessage, Part, Role};
-use claakecode_taff::companion::{Companion, Look, Settings};
+use claakecode_taff::companion::{Companion, Look, Said, Settings};
 use claakecode_taff::spaces::{self, Kind};
 
 const CHANGED_EVENT: &str = "taff-companion-changed";
@@ -139,6 +139,7 @@ async fn look(app: &AppHandle, kind: Look) {
         title: "Claaky",
         request: &request,
         refuse_actions: true,
+        told_by_claaky: true,
         at_most: MAX_LOOK,
     };
     let (own, answer) = alone::ask(app, alone).await;
@@ -152,38 +153,68 @@ async fn look(app: &AppHandle, kind: Look) {
     }
 }
 
-/// Adds something Claaky says by itself to the long conversation. Returns the conversation.
+/// Claaky says something by itself in the long conversation. Returns the conversation.
 pub(super) async fn tell(app: &AppHandle, label: &str, text: &str) -> Option<String> {
-    let state = app.state::<DesktopState>();
     let (workspace_id, id) = conversation(app).ok()?;
-    // A turn that is running will save its own messages: wait for its end, unless it waits for the user.
-    for _ in 0..300 {
-        if !state.active_turns.lock().await.contains_key(&id) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+    let said = Said { label: label.to_string(), text: text.to_string() };
+    change(app, |companion| {
+        companion.to_write.push(said);
+        Ok(())
+    })
+    .ok()?;
+    if !write_waiting(app).await {
+        alert(app, &workspace_id, &id);
     }
-    // Models expect a question before an answer; the screen hides this one.
+    Some(id)
+}
+
+fn alert(app: &AppHandle, workspace_id: &str, conversation: &str) {
+    news::update(app, true);
+    remote::notify_phones(app, workspace_id, conversation, "Claaky", "J'ai quelque chose à te dire.");
+}
+
+/// Writes what Claaky said in its conversation. Not during a turn, which saves the whole conversation when it ends:
+/// the runner of the automations tries again. True when something was written.
+pub(super) async fn write_waiting(app: &AppHandle) -> bool {
+    let waits = |companion: Companion| !companion.to_write.is_empty();
+    if !root().ok().and_then(|root| Companion::load(&root).ok()).is_some_and(waits) {
+        return false;
+    }
+    let Ok((workspace_id, id)) = conversation(app) else {
+        return false;
+    };
+    let state = app.state::<DesktopState>();
+    // Held while writing, so that no turn starts in the meantime.
+    let turns = state.active_turns.lock().await;
+    if turns.contains_key(&id) {
+        return false;
+    }
+    let written = change(app, |companion| {
+        companion.write(|said| {
+            let messages: Vec<ChatMessage> = said.iter().flat_map(messages_of).collect();
+            state.store.append_conversation_messages(&workspace_id, &id, &messages)
+        })
+    });
+    drop(turns);
+    if let Err(err) = written {
+        tracing::warn!("Claaky could not write in its conversation: {err}");
+        return false;
+    }
+    alone::announce(app, &workspace_id);
+    alert(app, &workspace_id, &id);
+    true
+}
+
+/// Models expect a question before an answer; the screen hides this one.
+fn messages_of(said: &Said) -> [ChatMessage; 2] {
     let question = ChatMessage {
         role: Role::User,
         parts: vec![Part::Text {
-            text: format!("[{label}, {}]", Local::now().format("%Y-%m-%d %H:%M")),
+            text: format!("[{}, {}]", said.label, Local::now().format("%Y-%m-%d %H:%M")),
             meta: Some(json!({ "system_reminder": true })),
         }],
     };
-    let messages = [question, ChatMessage::assistant_text(text)];
-    if let Err(err) = state.store.append_conversation_messages(&workspace_id, &id, &messages) {
-        tracing::warn!("Claaky could not write in its conversation: {err:#}");
-        return None;
-    }
-    let _ = change(app, |companion| {
-        companion.unread = true;
-        Ok(())
-    });
-    alone::announce(app, &workspace_id);
-    news::update(app, true);
-    remote::notify_phones(app, &workspace_id, &id, "Claaky", "J'ai quelque chose à te dire.");
-    Some(id)
+    [question, ChatMessage::assistant_text(&said.text)]
 }
 
 /// Deletes the conversation of a look.
@@ -196,5 +227,12 @@ pub(super) fn discard(app: &AppHandle, id: &str) {
 
 /// True while something Claaky said waits to be read.
 pub(super) fn unread() -> bool {
-    root().ok().and_then(|root| Companion::load(&root).ok()).is_some_and(|companion| companion.unread)
+    let waits = |companion: Companion| companion.unread || !companion.to_write.is_empty();
+    root().ok().and_then(|root| Companion::load(&root).ok()).is_some_and(waits)
+}
+
+/// What Claaky says when a reminder could not be done.
+pub(super) fn not_done(title: &str) -> String {
+    let companion = root().ok().and_then(|root| Companion::load(&root).ok()).unwrap_or_default();
+    companion.not_done(title)
 }

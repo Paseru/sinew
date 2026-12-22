@@ -5,6 +5,7 @@ import { AssistantMarkdown } from "../../components/chat/VoiceBar";
 import { useLanguage } from "../../lib/i18n";
 import type { SliceProps } from "../slices";
 import { ConfirmDialog } from "../spaces/SpaceDialogs";
+import { usePresent } from "../usePresent";
 import { useText } from "../useText";
 import { roomsApi, useRooms, type Room, type RoomMessage } from "./api";
 import { EnterDialog } from "./EnterDialog";
@@ -89,8 +90,12 @@ function Discussion({ room, onLeave, onAsk }: { room: Room; onLeave: () => void;
   const last = room.last?.n;
 
   useEffect(() => {
-    roomsApi.messages(room.id).then(setMessages).then(() => roomsApi.seen(room.id)).catch(console.error);
+    roomsApi.messages(room.id).then(setMessages).catch(console.error);
   }, [room.id, last]);
+  const present = usePresent();
+  useEffect(() => {
+    if (present && room.unread > 0) roomsApi.seen(room.id).catch(console.error);
+  }, [present, room.id, room.unread]);
   useEffect(() => {
     // In recent browsers this returns a promise, which an effect must not return.
     void end.current?.scrollIntoView({ block: "end" });

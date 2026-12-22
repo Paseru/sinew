@@ -7,5 +7,15 @@
   font: 500 var(--fs-xs) / 20px var(--font-ui);
 }
 .app-mode button[aria-pressed="true"] { background: var(--bg-float); color: var(--text-0); }
+.app-mode button[data-news]::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
 .app-code { height: 100%; }
 .app-code[hidden] { display: none; }

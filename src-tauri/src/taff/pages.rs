@@ -73,7 +73,7 @@ pub(crate) async fn taff_links(space: String, path: String) -> std::result::Resu
     let others = share::all(&root)
         .map_err(error_to_string)?
         .into_iter()
-        .filter(|(_, share)| current.as_ref().is_none_or(|(own, _)| own.id != share.id))
+        .filter(|(_, share)| !current.as_ref().is_some_and(|(own, _)| own.id == share.id))
         .map(|(name, share)| OtherLink { id: share.id, name })
         .collect();
     Ok(Links {

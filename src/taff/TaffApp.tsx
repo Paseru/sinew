@@ -18,6 +18,7 @@ import { Sidebar } from "./spaces/Sidebar";
 import { SPACES_TEXT } from "./spaces/text";
 import { useSpacesText } from "./spaces/useSpacesText";
 import { setAppMode, type AppMode } from "./appMode";
+import { usePresent } from "./usePresent";
 import { useText } from "./useText";
 import "./taff.css";
 
@@ -105,6 +106,7 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
   const language = useLanguage();
   const [page, setPage] = useState<string | null>(null);
   const [tab, setTab] = useState("chat");
+  const [asked, setAsked] = useState<string | null>(null);
   const project = home.projects.find((entry) => entry.path === spacePath) ?? null;
   const research = mode === "research";
   const withClaaky = spacePath === home.companionPath;
@@ -117,21 +119,32 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
     setPage(null);
     setTab("chat");
   };
-  const select = chat.select;
-  const ready = chat.boot !== null;
+  const { boot, select } = chat;
+  const ready = boot !== null;
+  const activeId = boot?.activeConversation.id;
   useEffect(() => {
     if (!pendingChat || !ready) return;
     showChat();
-    (pendingChat === NEW_CHAT ? chat.create() : select(pendingChat)).catch(console.error);
+    // A new conversation never opens with Claaky.
+    if (withClaaky) setAsked(pendingChat);
+    else (pendingChat === NEW_CHAT ? chat.create() : select(pendingChat)).catch(console.error);
     onChatOpened();
   }, [pendingChat, ready, select, onChatOpened]);
-  // With Claaky there is one conversation. It is read again when Claaky adds something by itself.
-  const conversation = withClaaky ? companion?.conversation : undefined;
-  const news = withClaaky && companion?.unread;
+
+  // With Claaky there is one conversation, except while an automation waits for an answer in its own.
+  const main = withClaaky ? companion?.conversation : undefined;
+  const wanted = boot?.conversations.some(({ id }) => id === asked) ? asked : main;
+  const settled = !withClaaky || (wanted !== undefined && activeId === wanted);
+  const running = activeId !== undefined && chat.running.has(activeId);
   useEffect(() => {
-    if (!conversation || !ready) return;
-    select(conversation).then(() => (news ? companionApi.seen() : undefined)).catch(console.error);
-  }, [conversation, news, ready, select]);
+    // Read again when Claaky adds something by itself; a running turn shows its own messages.
+    if (withClaaky && wanted && ready && !(settled && running)) select(wanted).catch(console.error);
+  }, [withClaaky, wanted, companion, ready, settled, running, select]);
+  const reading = usePresent() && main !== undefined && activeId === main && !page && tab === "chat";
+  useEffect(() => {
+    if (reading && companion?.unread) companionApi.seen().catch(console.error);
+  }, [reading, companion]);
+
   const newChat = async () => {
     showChat();
     return chat.create();
@@ -150,7 +163,6 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
   const everyday = useText(CHAT_TEXT);
   const inResearch = useText(RESEARCH_TEXT);
   const claaky = useText(COMPANION_TEXT);
-  const activeId = chat.boot?.activeConversation.id;
   const welcome = useMemo<Welcome>(() => {
     if (withClaaky) {
       const starts = [
@@ -172,7 +184,11 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
         page={page}
         chat={chat}
         companion={mode === "taff" ? companion : null}
-        onOpenSpace={(path) => (path === spacePath ? showChat() : onOpenSpace(path))}
+        onOpenSpace={(path) => {
+          if (path !== spacePath) return onOpenSpace(path);
+          setAsked(null);
+          showChat();
+        }}
         onOpenPage={setPage}
         onNewChat={() => (withClaaky ? onOpenChat(home.freePath, NEW_CHAT) : void newChat().catch(console.error))}
         onOpenChat={(id) => {
@@ -216,7 +232,7 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
           </div>
         )}
         {/* The chat stays mounted: a draft or a running turn survives a visit to another page. */}
-        <div className="taff-chat" hidden={page !== null || tab !== "chat"}>
+        <div className="taff-chat" hidden={page !== null || tab !== "chat" || !settled}>
           <TaffChat welcome={welcome} methods={!withClaaky} spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")} />
         </div>
         {page === "settings" ? <SettingsPane workspacePath={spacePath} /> : slice && <slice.Component {...sliceProps} />}

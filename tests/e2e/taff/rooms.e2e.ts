@@ -95,6 +95,13 @@ test('Taff discussions: join with a link, then leave', async ({ app, screen }) =
   await page.locator('.taff-dialog button[type="submit"]').click();
   await page.locator('.taff-room h2', { hasText: 'Réunion' }).waitFor();
 
+  // A message that arrives while the user looks at another window stays new until they come back.
+  await page.evaluate("window.__taff.away(true); window.__rooms.say('r1', { kind: 'text', name: 'Julie', text: 'On commence ?' })");
+  await expect(screen.getByText('On commence ?', { exact: true }).last()).toBeVisible();
+  await page.locator('.taff-side__count').waitFor();
+  await page.evaluate('window.__taff.away(false)');
+  await page.locator('.taff-side__count').waitFor({ state: 'detached' });
+
   await page.locator('.taff-room > header button', { hasText: 'Quitter' }).click();
   await page.locator('.taff-dialog button[type="submit"]').click();
   await page.locator('.taff-rooms__none').waitFor();

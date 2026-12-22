@@ -187,6 +187,9 @@ pub(super) async fn send_message(
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let cancel = TurnCancel::new(cmd_tx);
+    if input.unattended {
+        cancel.set_unattended();
+    }
     {
         let mut active_turns = state.active_turns.lock().await;
         if active_turns.contains_key(&input.conversation_id) {

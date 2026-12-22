@@ -359,6 +359,9 @@ pub(super) struct SendMessageInput {
     pub(super) revert_workspace_changes: bool,
     #[serde(default)]
     pub(super) voice: bool,
+    /// Nobody is in front of the screen: only reading is allowed. Never set from a window or a phone.
+    #[serde(skip)]
+    pub(super) unattended: bool,
 }
 
 #[derive(Debug, Deserialize)]

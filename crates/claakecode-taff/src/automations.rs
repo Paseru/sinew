@@ -88,6 +88,13 @@ pub struct Automation {
     pub off_reason: Option<OffReason>,
 }
 
+impl Automation {
+    /// Made for one day, like a reminder.
+    pub fn is_reminder(&self) -> bool {
+        matches!(self.schedule.repeat, Repeat::Once { .. })
+    }
+}
+
 /// What the user fills in the form.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -334,7 +341,7 @@ impl Store {
     /// A request made for one day leaves the list once it is done.
     pub fn finish(&mut self, id: &str, done: bool, conversation: Option<String>) -> Result<()> {
         let automation = self.find_mut(id)?;
-        if done && matches!(automation.schedule.repeat, Repeat::Once { .. }) {
+        if done && automation.is_reminder() {
             self.remove(id);
             return Ok(());
         }

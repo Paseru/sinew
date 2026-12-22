@@ -46,6 +46,13 @@ pub struct Settings {
     pub english: bool,
 }
 
+/// Something Claaky says by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub label: String,
+    pub text: String,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Companion {
@@ -54,6 +61,9 @@ pub struct Companion {
     pub conversation: Option<String>,
     /// Something new was said since the user last opened it.
     pub unread: bool,
+    /// Said, and not written in the conversation yet: the end of a running turn would erase it.
+    #[serde(default)]
+    pub to_write: Vec<Said>,
     pub last_look_ms: Option<u64>,
     #[serde(default)]
     morning_day: String,
@@ -145,8 +155,24 @@ impl Companion {
         }
         self.told.insert(0, text.chars().take(TOLD_CHARS).collect());
         self.told.truncate(TOLD_KEPT);
-        self.unread = true;
         Some(text.to_string())
+    }
+
+    /// Hands over what waits, once. When `append` fails, nothing is lost.
+    pub fn write(&mut self, append: impl FnOnce(&[Said]) -> Result<()>) -> Result<()> {
+        append(&self.to_write)?;
+        self.to_write.clear();
+        self.unread = true;
+        Ok(())
+    }
+
+    /// For a reminder whose request could not be done: the user must hear about it anyway.
+    pub fn not_done(&self, title: &str) -> String {
+        if self.settings.english {
+            format!("It is time: {title}. I could not do the rest. Tell me if you want me to try again.")
+        } else {
+            format!("C'est l'heure : {title}. Je n'ai pas réussi à faire la suite. Dis-moi si tu veux que je réessaie.")
+        }
     }
 
     /// What Claaky is asked for a look, in the language of the user.
@@ -282,7 +308,8 @@ mod tests {
             Some("Deux rendez-vous."),
         );
         assert_eq!(said.as_deref(), Some("Deux rendez-vous."));
-        assert!(claaky.unread);
+        // Nothing is new for the user until it is written in the conversation.
+        assert!(!claaky.unread);
         assert_eq!(claaky.due(at(22, 10, 31), &Utc), None);
         assert_eq!(claaky.due(at(23, 8, 0), &Utc), Some(Look::Morning));
     }
@@ -313,6 +340,32 @@ mod tests {
             request.contains("depuis le 2026-12-22 15:00") && request.contains("la sortie de juin")
         );
         assert!(request.contains("à ne pas répéter") && request.contains("Paul attend"));
+    }
+
+    #[test]
+    fn what_claaky_says_waits_until_it_is_written() {
+        let root = std::env::temp_dir().join(format!("claaky-says-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut claaky = companion(None, 0);
+        claaky.to_write.push(Said { label: "Rappel".into(), text: "Appelle Paul.".into() });
+        assert!(claaky.write(|_| bail!("busy")).is_err());
+        claaky.save(&root).unwrap();
+
+        // The application was closed in the meantime.
+        let mut claaky = Companion::load(&root).unwrap();
+        assert!(!claaky.unread);
+        let mut written = Vec::new();
+        for _ in 0..2 {
+            claaky
+                .write(|said| {
+                    written.extend(said.iter().map(|said| said.text.clone()));
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(written, ["Appelle Paul."]);
+        assert!(claaky.unread);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
