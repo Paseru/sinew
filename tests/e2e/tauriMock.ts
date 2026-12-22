@@ -116,9 +116,6 @@ export function installTauriMock(options: MockOptions) {
     conversations.push(seeded);
     bindings["c-rlm-old"] = { worktreePath: "/tmp/e2e-workspace-claakecode-rlm-old", sessionPath: "/data/s.jsonl" };
   }
-  const verifiedTurns: Record<string, (string | null)[]> = options.seedVerifiedTurns
-    ? { "c-rlm-old": [...options.seedVerifiedTurns] }
-    : {};
   const memories = [
     { id: "m-median", kind: "memory", title: "Median latency", content: "Use p50 on runs.csv, not the mean.", path: "general",
       scope: "global", scopeLabel: "Global", source: "agent", createdAt: "2026-10-03T10:00:00.000Z", updatedAt: "2026-10-03T10:00:00.000Z", version: 1 },
