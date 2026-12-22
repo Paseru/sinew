@@ -730,6 +730,8 @@ test('Game layer: the ghost of the median sits beside a verified turn and leaves
   await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
   expect(await page.locator('.turn-grade').count()).toBe(0);
   expect(await page.locator('.turn-ghost').count()).toBe(0);
+});
+
 test('Game layer: sub-agents share one goal and the room celebrates only a verified turn', async ({ app, browser, screen }) => {
   await openApp(app);
   const page = surfaceOf(engine)!.page();
