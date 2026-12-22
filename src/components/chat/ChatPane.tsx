@@ -92,6 +92,7 @@ import {
   appendUserMessage,
   beginTurn,
   initialStateFromHistory,
+  withoutLiveCompaction,
   type ChatBlock,
   type ChatViewState,
   type SubAgentBlock,
@@ -2086,7 +2087,7 @@ export function ChatPane({
   ]);
 
   const compactDisabled =
-    isRlm ||
+    isStreaming ||
     view.status === "streaming" ||
     activeSubAgentId !== null ||
     history.length === 0 ||
@@ -2106,16 +2107,18 @@ export function ChatPane({
         setCompactInstructionOpen(false);
         setCompactInstruction("");
       } catch (err) {
+        if (viewConversationIdRef.current !== conversationId) return;
         setView((prev) => ({
           ...prev,
+          blocks: withoutLiveCompaction(prev.blocks),
           status: "stopped",
           streamPhase: "idle",
-          lastError: String(err),
+          lastError: err === "nothing to compact" ? t.chat.composer.nothingToCompact : String(err),
           turnStartedAtMs: null,
         }));
       }
     },
-    [compactDisabled, model, onCompact, serviceTier, thinking],
+    [compactDisabled, conversationId, model, onCompact, serviceTier, t, thinking],
   );
 
   const handleCompact = useCallback(() => {
@@ -4245,21 +4248,19 @@ export function ChatPane({
             <div className="composer__actions-right">
               <VoiceMicButton voice={voice} />
               {voice.active && <DeafenButton deafened={voice.deafened} onToggle={voice.toggleDeafen} />}
-              {!isRlm && (
-                <button
-                  type="button"
-                  className="composer__iconbtn composer__compact"
-                  onClick={handleCompact}
-                  disabled={compactDisabled}
-                  aria-label={t.chat.composer.compactContext}
-                  aria-expanded={compactInstructionOpen}
-                >
-                  <Icon icon="solar:archive-linear" width={16} height={16} />
-                  <span className="composer__iconbtn-tip" role="tooltip" aria-hidden="true">
-                    {t.chat.composer.compaction}
-                  </span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="composer__iconbtn composer__compact"
+                onClick={handleCompact}
+                disabled={compactDisabled}
+                aria-label={t.chat.composer.compactContext}
+                aria-expanded={compactInstructionOpen}
+              >
+                <Icon icon="solar:archive-linear" width={16} height={16} />
+                <span className="composer__iconbtn-tip" role="tooltip" aria-hidden="true">
+                  {t.chat.composer.compaction}
+                </span>
+              </button>
               <ContextMeter state={visibleContextEstimate} rlm={isRlm} />
               {view.status === "streaming" ? (
                 <button
@@ -4398,7 +4399,7 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
   const t = useT();
   const estimate = state.estimate;
   const hasEstimate = estimate !== null;
-  // RLM: Prime compacts at the preferred window and does not report the model's full window.
+  // RLM: the preferred window is the size at which Prime compacts this chat by itself.
   const windowSize = estimate
     ? rlm
       ? estimate.preferredWindow

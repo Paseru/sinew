@@ -242,6 +242,11 @@ function liveCompactionBlockId(toolCallId: string): string {
   return `s-compact-${toolCallId}`;
 }
 
+/** A compaction that ended without a summary leaves no spinning card behind. */
+export function withoutLiveCompaction(blocks: ChatBlock[]): ChatBlock[] {
+  return blocks.filter((block) => block.kind !== "compaction-summary" || !block.streaming);
+}
+
 function liveCompactionBlockIndex(blocks: ChatBlock[], toolCallId: string): number {
   const blockId = liveCompactionBlockId(toolCallId);
   return blocks.findIndex(
@@ -1671,7 +1676,7 @@ export function applyEvent(
       });
       return withStreamPhase(state, "idle", {
         status: "stopped",
-        blocks,
+        blocks: withoutLiveCompaction(blocks),
       });
     }
 
@@ -1688,7 +1693,15 @@ export function applyEvent(
       return state;
 
     case "context_compacted":
-      return state;
+      // The spinning card becomes the mark that the history keeps.
+      return {
+        ...state,
+        blocks: state.blocks.map((block) =>
+          block.kind === "compaction-summary" && block.streaming
+            ? { kind: "compaction-marker", id: block.id, compactedAtMs: Date.now() }
+            : block,
+        ),
+      };
 
     case "compaction_failed":
       // The engine retries on every turn: keep only the latest notice.

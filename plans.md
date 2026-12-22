@@ -36,8 +36,10 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 ## Version 0.7.5 (décision de William, 22 décembre 2026)
 
 La 0.7.5 contient Taff et la correction du contexte : compactage pendant une longue tâche RLM, jauge à la vraie taille, compactage
-des Sonnet 5.5 et 5.6. Moteur épinglé dans `scripts/prepare-prime-sidecar.mjs`, à pousser sur le fork avant la CI.
-Rien n'est poussé, publié ni mis en ligne sans l'accord de William.
+des Sonnet 5.5 et 5.6, seuil automatique à 900 000 au lieu de 128 000 (choix de William, qui compacte lui-même vers 500 000), et
+bouton Compact dans les chats RLM. Pas de commande `/compact` (sa demande). Moteur épinglé dans `scripts/prepare-prime-sidecar.mjs`
+et poussé sur le fork. William a donné son accord pour publier. Le serveur de partage passe en ligne avant,
+sur le compte Cloudflare de la version téléphone et avec son autorisation.
 
 ## Demande de William du 22 décembre 2026 (une tâche à la fois, sans sous-agent)
 

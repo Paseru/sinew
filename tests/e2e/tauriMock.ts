@@ -401,12 +401,12 @@ export function installTauriMock(options: MockOptions) {
           send({ type: "tool_finished", id: "t0", output: "ok", is_error: false, file_changes: [], images: [] });
         }
         cell("t2", "import missing_module", "ModuleNotFoundError: No module named 'missing_module'", true, { kernelRestarted: true });
-        send({ type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
+        send({ type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 900000, max_output_tokens: 0,
           usage: { input_tokens: 2000, output_tokens: 900, total_tokens: 64000, cache_read_tokens: 58000, cache_creation_tokens: 3100 } });
       }
       if (input.text.includes("huge context")) {
-        agentEvent(input.conversationId, { type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
-          usage: { input_tokens: 2, output_tokens: 201, total_tokens: 781821, cache_read_tokens: 780000, cache_creation_tokens: 1618 } });
+        agentEvent(input.conversationId, { type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 900000, max_output_tokens: 0,
+          usage: { input_tokens: 2, output_tokens: 201, total_tokens: 990000, cache_read_tokens: 988179, cache_creation_tokens: 1618 } });
       }
       agentEvent(input.conversationId, { type: "text_started" });
       for (const word of words) {
@@ -447,6 +447,28 @@ export function installTauriMock(options: MockOptions) {
     },
     stop_rlm_turn: () => {
       stopRequested = true;
+      return null;
+    },
+    // The Compact button: "slow" in the instruction lasts until Stop, "empty" finds nothing to do.
+    compact_conversation: async ({ input }) => {
+      const c = conversations.find((x) => x.summary.id === input.conversationId)!;
+      const send = (event: Record<string, unknown>) => agentEvent(input.conversationId, event);
+      const instruction: string = input.instruction ?? "";
+      stopRequested = false;
+      send({ type: "turn_started" });
+      send({ type: "tool_started", id: "context-compaction-1", name: "context_compaction" });
+      for (let i = 0; i < (instruction.includes("slow") ? 400 : 30) && !stopRequested; i += 1) await new Promise((r) => setTimeout(r, 25));
+      if (stopRequested) {
+        send({ type: "interrupted" });
+        return null;
+      }
+      if (instruction.includes("empty")) {
+        send({ type: "turn_finished", duration_ms: null });
+        throw "nothing to compact";
+      }
+      c.saved.history.push({ role: "user", parts: [{ type: "text", text: "", meta: { compaction_marker: true, ui_only: true, compacted_at_ms: Date.now() } }] });
+      send({ type: "context_compacted" });
+      send({ type: "turn_finished", duration_ms: null });
       return null;
     },
     estimate_context: () => ({

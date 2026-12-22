@@ -43,7 +43,7 @@ fn rejection(kind: &str, frame: &Value) -> String {
     let kind = match kind {
         "create" | "attach" | "abort" | "set_model" | "set_thinking_level" | "prompt" |
         "prompt_and_wait" | "list" | "shutdown" | "get_messages" | "get_available_models" |
-        "wait_for_headless_completion" | "abort_and_clear_queue" => kind,
+        "wait_for_headless_completion" | "abort_and_clear_queue" | "abort_compaction" | "compact" => kind,
         _ => "unknown",
     };
     if frame["errorInfo"]["code"].as_str() == Some("session_already_active") {
@@ -213,8 +213,6 @@ fn tool_result_text(result: &Value) -> String {
 
 /// Longest text of a Python cell or its output sent to the chat; the middle is dropped.
 const TOOL_TEXT_CAP: usize = 20_000;
-/// Prime compacts an RLM conversation at this context size.
-const RLM_CONTEXT_WINDOW: u32 = 128_000;
 
 /// At most `max` characters of `text`, head and tail kept, never splitting a character.
 fn cap_text(text: &str, max: usize) -> String {
@@ -296,8 +294,10 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
         }
         "compaction_end" | "auto_compaction_end" => PrimeEvent::CompactionEnded {
             compacted: event["result"].is_object(),
-            // Automatic failures carry a message without severity; a skip is a "warning".
-            failure: event["errorMessage"].as_str().filter(|_| event["errorSeverity"] != "warning").map(str::to_owned),
+            // Automatic failures carry a message without severity; a skip is a "warning". A manual one
+            // is reported by the command that asked for it.
+            failure: event["errorMessage"].as_str()
+                .filter(|_| event["errorSeverity"] != "warning" && event["reason"] != "manual").map(str::to_owned),
         },
         other => PrimeEvent::Other(other.into()),
     };
@@ -427,9 +427,9 @@ impl RlmStream {
             PrimeEvent::AssistantText { text } => self.push_text(text, &mut out),
             PrimeEvent::AssistantEnd { text, provider, model, usage } => {
                 self.push_text(text, &mut out);
-                // Prime owns the context window: the real size is unknown, Prime compacts at 128K.
+                // Prime owns the context window; the chat lowers the preferred one for a smaller model.
                 if let Some(usage) = usage {
-                    out.push(E::TokenUsage { provider, model, context_window: 0, preferred_window: RLM_CONTEXT_WINDOW,
+                    out.push(E::TokenUsage { provider, model, context_window: 0, preferred_window: COMPACTION_TRIGGER_TOKENS,
                         max_output_tokens: 0, usage });
                 }
             }
@@ -515,8 +515,9 @@ pub async fn abort_session(socket: &std::path::Path, session_id: &str) -> Result
 }
 
 /// Selects the session model. Prime refuses unknown or signed-out providers; that refusal is
-/// surfaced (never a silent fallback to another model).
-pub async fn set_model(socket: &std::path::Path, session_id: &str, provider: &str, model_id: &str) -> Result<()> {
+/// surfaced (never a silent fallback to another model). Returns the context size at which Prime
+/// compacts with this model.
+pub async fn set_model(socket: &std::path::Path, session_id: &str, provider: &str, model_id: &str) -> Result<u32> {
     call(
         socket,
         json!({"type":"set_model","activeSessionId":session_id,"provider":provider,"modelId":model_id}),
@@ -524,7 +525,55 @@ pub async fn set_model(socket: &std::path::Path, session_id: &str, provider: &st
         |_| {},
     )
     .await
-    .map(|_| ())
+    .map(|model| compacts_at(&model))
+}
+
+/// How a compaction asked from the chat ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualCompaction {
+    Done,
+    NothingToCompact,
+    Stopped,
+}
+
+/// Compacts the conversation now. Prime interrupts a running turn for it, so call it between turns,
+/// then `resume_queue`. The end event is awaited, not the answer: Prime answers only after its own
+/// memory review.
+pub async fn compact_session(socket: &std::path::Path, session_id: &str, instruction: Option<&str>) -> Result<ManualCompaction> {
+    let mut connection = Connection::connect(socket).await?;
+    let attach = connection.send(json!({"type":"attach","activeSessionId":session_id})).await?;
+    wait_response(&mut connection, &attach).await?;
+    let mut command = json!({"type":"compact","activeSessionId":session_id});
+    if let Some(instruction) = instruction { command["customInstructions"] = json!(instruction); }
+    let command = connection.send(command).await?;
+    loop {
+        let frame = connection.receive().await?;
+        if frame["type"] == "response" && frame["id"] == command {
+            if frame["success"] != true { bail!("{}", rejection("compact", &frame)); }
+            return Ok(ManualCompaction::Done);
+        }
+        let event = &frame["event"];
+        if event["type"] != "compaction_end" || frame["activeSessionId"] != session_id || frame["meta"]["replayed"] == true { continue; }
+        if event["result"].is_object() { return Ok(ManualCompaction::Done); }
+        if event["aborted"] == true { return Ok(ManualCompaction::Stopped); }
+        if event["errorSeverity"] == "warning" { return Ok(ManualCompaction::NothingToCompact); }
+        bail!("{}", event["errorMessage"].as_str().unwrap_or("Compaction failed"));
+    }
+}
+
+/// Prime holds its queue back after a manual compaction, whatever its outcome: a finished program or
+/// a sub-agent's message would no longer wake the chat. It answers with an error on an empty queue.
+pub async fn resume_queue(socket: &std::path::Path, session_id: &str) {
+    let _ = call(socket, json!({"type":"resume_queue","activeSessionId":session_id}), Duration::from_secs(10), |_| {}).await;
+}
+
+/// Stops the turn, what waits behind it, and a compaction: an aborted turn leaves that one running,
+/// for minutes on a large chat.
+pub async fn stop_session(socket: &std::path::Path, session_id: &str) -> Result<()> {
+    for command in ["abort_and_clear_queue", "abort_compaction"] {
+        call(socket, json!({"type":command,"activeSessionId":session_id}), Duration::from_secs(10), |_| {}).await?;
+    }
+    Ok(())
 }
 
 /// True when Prime refused a model because it is not in its catalog (as opposed to a missing
@@ -606,8 +655,20 @@ pub fn declare_model(agent_dir: &std::path::Path, model: &ModelDeclaration) -> R
     Ok(())
 }
 
-/// Context size at which Prime compacts, even when the model window is larger.
-const COMPACTION_TRIGGER_TOKENS: u64 = 128_000;
+/// Context size at which Prime compacts by itself, even when the model window is larger.
+const COMPACTION_TRIGGER_TOKENS: u32 = 900_000;
+/// What Prime keeps free below the model window: the next reply and a safety margin.
+const COMPACTION_ROOM: (u64, u64) = (32_000, 16_384);
+
+/// Context size at which Prime compacts with this model (its wire description): the trigger, or
+/// sooner when the window is smaller. Same rule as Prime's `compaction_threshold`.
+fn compacts_at(model: &Value) -> u32 {
+    let window = model["contextWindow"].as_u64().unwrap_or(0);
+    let (reply, margin) = COMPACTION_ROOM;
+    let reply = model["maxTokens"].as_u64().unwrap_or(0).min(reply);
+    let ceiling = (window * 95 / 100).min(window.saturating_sub(reply + margin));
+    u32::try_from(ceiling).ok().filter(|size| *size > 0).map_or(COMPACTION_TRIGGER_TOKENS, |size| size.min(COMPACTION_TRIGGER_TOKENS))
+}
 /// Bench-only early compaction: bench tasks are far shorter than the standard trigger.
 const EARLY_TRIGGER_TOKENS: u64 = 30_000;
 const EARLY_KEEP_RECENT_TOKENS: u64 = 6_000;
@@ -1620,7 +1681,7 @@ mod tests {
         let usage = events.iter().find_map(|e| match e { E::TokenUsage { usage, model, .. } if model == "gpt-6.3-astra" => Some(*usage), _ => None })
             .expect("token usage event");
         assert_eq!((usage.input_tokens, usage.output_tokens, usage.cache_read_tokens, usage.total_tokens), (1200, 30, 8800, 10030));
-        assert!(events.iter().any(|e| matches!(e, E::TokenUsage { context_window: 0, preferred_window: 128_000, .. })));
+        assert!(events.iter().any(|e| matches!(e, E::TokenUsage { context_window: 0, preferred_window: 900_000, .. })));
         // A message without usage still renders its text and reports nothing.
         let bare = json!({"role":"assistant","content":[{"type":"text","text":"OK"}]});
         let mapped = map_session_event(&session_event(json!({"type":"message_end","message":bare}))).unwrap();
@@ -1843,6 +1904,72 @@ mod tests {
         assert!(events.is_empty() && !ended);
     }
 
+    #[test]
+    fn a_smaller_model_compacts_before_its_window_is_full() {
+        let size = |window: u64, reply: u64| compacts_at(&json!({"contextWindow":window,"maxTokens":reply}));
+        assert_eq!(size(1_000_000, 128_000), 900_000);
+        assert_eq!(size(272_000, 128_000), 223_616);
+        assert_eq!(size(200_000, 8_192), 175_424);
+        assert_eq!(compacts_at(&Value::Null), 900_000);
+    }
+
+    /// A daemon that never answers `compact` itself: Prime does so only after its memory review.
+    #[cfg(unix)]
+    async fn compact_with(end: Value) -> (Result<ManualCompaction>, Vec<Value>) {
+        use tokio::net::UnixListener;
+        let path = std::env::temp_dir().join(format!("cc-prime-{}.sock", uuid::Uuid::new_v4()));
+        let listener = UnixListener::bind(&path).unwrap();
+        let (seen, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (seen, end) = (seen.clone(), end.clone());
+                tokio::spawn(async move {
+                    let (reader, mut writer) = stream.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let frame: Value = serde_json::from_str(&line).unwrap();
+                        let command = frame["command"].clone();
+                        let answer = if command["type"] == "compact" {
+                            let event = |session: &str, event: &Value| json!({"type":"session_event","activeSessionId":session,"event":event});
+                            let done = json!({"type":"compaction_end","reason":"manual","result":{"summary":"other"}});
+                            format!("{}\n{}\n{}\n", event("other", &done), event("s", &json!({"type":"compaction_start"})), event("s", &end))
+                        } else {
+                            format!("{}\n", json!({"type":"response","id":frame["id"],"success":command["type"] == "attach","data":{}}))
+                        };
+                        seen.send(command).unwrap();
+                        writer.write_all(answer.as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        let outcome = compact_session(&path, "s", Some("keep the names")).await;
+        server.abort();
+        std::fs::remove_file(path).unwrap();
+        let mut sent = Vec::new();
+        while let Ok(command) = commands.try_recv() { sent.push(command); }
+        (outcome, sent)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_manual_compaction_ends_with_its_event() {
+        let (outcome, sent) = compact_with(json!({"type":"compaction_end","reason":"manual","aborted":false,"result":{"summary":"s"}})).await;
+        assert_eq!(outcome.unwrap(), ManualCompaction::Done);
+        assert_eq!(sent.iter().map(|command| command["type"].as_str().unwrap()).collect::<Vec<_>>(), ["attach", "compact"]);
+        assert_eq!(sent[1]["customInstructions"], "keep the names");
+
+        let skipped = json!({"type":"compaction_end","reason":"manual","aborted":false,"errorMessage":"Nothing to compact","errorSeverity":"warning"});
+        assert_eq!(compact_with(skipped).await.0.unwrap(), ManualCompaction::NothingToCompact);
+        let stopped = json!({"type":"compaction_end","reason":"manual","aborted":true,"errorSeverity":"error"});
+        assert_eq!(compact_with(stopped).await.0.unwrap(), ManualCompaction::Stopped);
+
+        let failed = json!({"type":"compaction_end","reason":"manual","aborted":false,"errorMessage":"Compaction failed: 400","errorSeverity":"error"});
+        assert_eq!(compact_with(failed.clone()).await.0.unwrap_err().to_string(), "Compaction failed: 400");
+        let shown = map_session_event(&json!({"type":"session_event","activeSessionId":"s","event":failed})).unwrap();
+        assert_eq!(shown.event, PrimeEvent::CompactionEnded { compacted: false, failure: None }, "the command already reports it");
+    }
+
     /// Daemon drops the stream mid-turn; the client reattaches with a resume cursor,
     /// never resends the prompt, and completes the turn from the snapshot.
     #[cfg(unix)]
@@ -2014,10 +2141,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cc-prime-settings-{}", uuid::Uuid::new_v4()));
         apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
         let read = || serde_json::from_slice::<Value>(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
-        assert_eq!(read(), json!({"compaction": {"triggerTokens": 128000}}));
+        assert_eq!(read(), json!({"compaction": {"triggerTokens": 900000}}));
         std::fs::write(dir.join("settings.json"), r#"{"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":1}}"#).unwrap();
         apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
-        assert_eq!(read(), json!({"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":128000}}));
+        assert_eq!(read(), json!({"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":900000}}));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2035,7 +2162,7 @@ mod tests {
         assert_eq!(read_reasoning_after_compaction(&dir), ReasoningAfterCompaction::Keep);
         write_reasoning_after_compaction(&dir, ReasoningAfterCompaction::Default).unwrap();
         let read: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
-        assert_eq!(read, json!({"defaultThinkingLevel":"high","compaction":{"triggerTokens":128000}}));
+        assert_eq!(read, json!({"defaultThinkingLevel":"high","compaction":{"triggerTokens":900000}}));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2050,7 +2177,7 @@ mod tests {
         let read = |dir: &std::path::Path| -> Value { serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap() };
         assert_eq!(read(&keep), json!({"compaction": {"triggerTokens": 30000, "keepRecentTokens": 6000, "dropKeptThinking": false}}));
         assert_eq!(read(&drop), json!({"compaction": {"triggerTokens": 30000, "keepRecentTokens": 6000, "dropKeptThinking": true}}));
-        assert_eq!(read(&user), json!({"compaction": {"triggerTokens": 128000}}));
+        assert_eq!(read(&user), json!({"compaction": {"triggerTokens": 900000}}));
         assert_eq!(std::fs::read(user.join("settings.json")).unwrap(), before);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -2170,6 +2297,7 @@ mod tests {
             ("openrouter".into(), PrimeCredential::ApiKey("sk-or-test".into())),
             ("anthropic".into(), PrimeCredential::OAuth { access: "sk-ant-oat-test".into(), expires_ms: far, account_id: None }),
             ("google".into(), PrimeCredential::ApiKey("gemini-test".into())),
+            ("groq".into(), PrimeCredential::ApiKey("gsk-test".into())),
         ]).unwrap();
         let sidecar = Sidecar::start(&SidecarConfig {
             binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![], compaction: CompactionProfile::Standard,
@@ -2179,6 +2307,8 @@ mod tests {
         assert_eq!(refused, "RLM engine rejected command `set_model`: model unavailable");
         assert!(!refused.contains("SECRET"));
         set_model(&sidecar.socket, &sid, "google", "gemini-4-neon").await.unwrap();
+        let small = set_model(&sidecar.socket, &sid, "groq", "llama-3.1-8b-instant").await.unwrap();
+        assert_eq!(small, 82_688, "a 131K model compacts before its window is full");
         let (native, file) = create_rlm_session_with(&sidecar.socket, &root, "native-memory", None,
             "Use native rlm.harness memory mechanisms; do not claim model-weight training.").await.unwrap();
         assert!(!native.is_empty());
@@ -2230,6 +2360,80 @@ mod tests {
         let messages = call(&sidecar.socket, json!({"type":"get_messages","activeSessionId":resumed}),
             Duration::from_secs(30), |_| {}).await.unwrap();
         assert!(messages.to_string().contains("FINAL-TEXT"), "resumed session lost history: {messages}");
+        sidecar.stop().await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The Compact button against a live engine: nothing to do, done, then stopped; the chat answers
+    /// after each of them.
+    #[tokio::test]
+    #[ignore]
+    async fn real_sidecar_compacts_on_request() {
+        let Ok(binary) = std::env::var("PRIME_AGENT_BIN") else { return };
+        let dir = std::path::PathBuf::from(format!("/tmp/cc-compact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        let sidecar = Sidecar::start(&SidecarConfig {
+            binary: binary.into(), data_dir: root.clone(), uv_dir: None, credentials: vec![], compaction: CompactionProfile::Standard,
+        }).await.unwrap();
+        let socket = sidecar.socket.clone();
+        let long = "a long message ".repeat(12_000);
+        let session = |name: &'static str, summary: Value| {
+            let script = root.join(format!("{name}.json"));
+            // Prime's memory review after a compaction also asks the model: the last answer repeats.
+            std::fs::write(&script, json!({"engine":"faux","repeatLastResponse":true,
+                "responses":["SHORT", "LONG", summary, "AFTER"]}).to_string()).unwrap();
+            let (socket, root) = (socket.clone(), root.clone());
+            async move { create_session_with(&socket, &root, name, Some(&script), None).await.unwrap().0 }
+        };
+        // Sent like the chat does: Prime refuses a prompt without `streamingBehavior` after a compaction.
+        let ask = |session: String, text: String| {
+            let socket = socket.clone();
+            async move {
+                let (ready, attached) = tokio::sync::oneshot::channel();
+                let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+                let watch = tokio::spawn({
+                    let (socket, session) = (socket.clone(), session.clone());
+                    async move { observe_session(&socket, &session, ready, |event| { let _ = tx.send(event); }).await }
+                });
+                attached.await.unwrap();
+                call(&socket, json!({"type":"prompt","activeSessionId":session,"message":text,"streamingBehavior":"followUp"}),
+                    Duration::from_secs(30), |_| {}).await.unwrap();
+                let mut said = String::new();
+                while let Some(event) = tokio::time::timeout(Duration::from_secs(60), events.recv()).await.unwrap() {
+                    match event {
+                        crate::AgentEvent::TextChunk { delta } => said.push_str(&delta),
+                        crate::AgentEvent::TurnFinished { .. } => break,
+                        _ => {}
+                    }
+                }
+                watch.abort();
+                said
+            }
+        };
+
+        let done = session("done", json!("THE-SUMMARY")).await;
+        assert_eq!(ask(done.clone(), "hi".into()).await, "SHORT");
+        assert_eq!(compact_session(&socket, &done, None).await.unwrap(), ManualCompaction::NothingToCompact);
+        assert_eq!(ask(done.clone(), long.clone()).await, "LONG");
+        assert_eq!(compact_session(&socket, &done, Some("keep the names")).await.unwrap(), ManualCompaction::Done);
+        resume_queue(&socket, &done).await;
+        assert_eq!(ask(done.clone(), "and now?".into()).await, "AFTER");
+        let messages = call(&socket, json!({"type":"get_messages","activeSessionId":done}), Duration::from_secs(30), |_| {}).await.unwrap();
+        assert!(messages.to_string().contains("THE-SUMMARY"), "{}", &messages.to_string()[..600]);
+
+        let stopped = session("stopped", json!({"text":"TOO-LATE","delayMs":60_000})).await;
+        ask(stopped.clone(), "hi".into()).await;
+        ask(stopped.clone(), long).await;
+        let started = std::time::Instant::now();
+        let (outcome, stop) = tokio::join!(compact_session(&socket, &stopped, None), async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            stop_session(&socket, &stopped).await
+        });
+        stop.unwrap();
+        assert_eq!(outcome.unwrap(), ManualCompaction::Stopped);
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert_eq!(ask(stopped, "still there?".into()).await, "AFTER");
         sidecar.stop().await.unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -19,6 +19,18 @@ pub fn mode_notice_message(text: &str) -> ChatMessage {
     }
 }
 
+/// Marks where the user compacted the conversation. The chat keeps every message: only the engine
+/// works from the summary.
+pub fn compaction_marker(compacted_at_ms: i64) -> ChatMessage {
+    ChatMessage {
+        role: Role::User,
+        parts: vec![Part::Text {
+            text: String::new(),
+            meta: Some(json!({ "compaction_marker": true, "ui_only": true, "compacted_at_ms": compacted_at_ms })),
+        }],
+    }
+}
+
 #[derive(Default)]
 pub struct TurnRecord {
     /// Parts of the assistant message being built.

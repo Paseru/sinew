@@ -368,7 +368,7 @@ test('RLM context meter: the real size over the limit, then cleared by the compa
   const composer = browser.locator('textarea').first();
   await composer.fill('huge context');
   await composer.press('Enter');
-  await page.getByLabel('Contexte 611 %').waitFor();
+  await page.getByLabel('Contexte 110 %').waitFor();
   await meter.hover();
   await meter.getByText('Seuil dépassé', { exact: false }).waitFor();
   const inside = await meter.locator('.context-meter__segments').evaluate((bar) =>
@@ -387,6 +387,55 @@ test('RLM context meter: the real size over the limit, then cleared by the compa
   await meter.getByText('Contexte compacté', { exact: false }).waitFor();
   await page.waitForTimeout(400);
   await page.screenshot({ path: '.e2e/shots/rlm-context-compacted.png' });
+});
+
+test('RLM chat: the Compact button keeps the messages, leaves a mark and wakes nothing else', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const button = page.locator('.composer__compact');
+  await button.waitFor();
+  expect(await button.isDisabled()).toBe(true);
+  const composer = browser.locator('textarea').first();
+  await composer.fill('huge context');
+  await composer.press('Enter');
+  await page.getByLabel('Contexte 110 %').waitFor();
+  await expect(browser.locator('.composer__send-label', { hasText: 'Envoyer' }).first()).toBeVisible();
+
+  const compactWith = async (instruction: string) => {
+    await button.click();
+    await page.locator('.compact-pill__input').fill(instruction);
+    await page.locator('.compact-pill__input').press('Enter');
+    await page.getByText('Compactage du contexte…').waitFor();
+    await page.locator('.compact-pill').waitFor({ state: 'detached' });
+  };
+  // Nothing to compact: a sentence, and no card left spinning.
+  await compactWith('empty');
+  await page.getByText('Rien à compacter pour l\'instant', { exact: false }).waitFor();
+  expect(await page.locator('.tool-card__spinner').count()).toBe(0);
+  // Says what it does for as long as it lasts. Stop gives the chat back at once.
+  await compactWith('slow');
+  expect(await button.isDisabled()).toBe(true);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: '.e2e/shots/rlm-compact-running.png' });
+  expect(await page.getByText('Compactage du contexte…').isVisible()).toBe(true);
+  await browser.locator('.composer__send-label', { hasText: 'Arrêter' }).first().tap();
+  await expect(browser.locator('.composer__send-label', { hasText: 'Envoyer' }).first()).toBeVisible();
+  expect(await page.locator('.tool-card__spinner').count()).toBe(0);
+  expect(await page.locator('.compaction-marker').count()).toBe(0);
+
+  await compactWith('garde les décisions');
+  await page.locator('.compaction-marker').waitFor();
+  await page.locator('.context-meter[data-status="empty"]').waitFor();
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  const sent = await calls(browser, 'compact_conversation');
+  expect(sent.map((args: any) => args.input.instruction)).toEqual(['empty', 'slow', 'garde les décisions']);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/rlm-compact-done.png' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/rlm-compact-done-dark.png' });
 });
 
 test('Settings: RLM details brings cells, usage and finished sub-agents back, and survives a reload', async ({ app, browser, screen }) => {
@@ -433,7 +482,7 @@ test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, br
     'aria-label',
     /0\.8x ta médiane/,
   );
-  // Prime owns the RLM context: the classic estimate and compaction stay out of it.
+  // Prime owns the RLM context: the app never compacts it by itself.
   expect(await calls(browser, 'compact_conversation')).toHaveLength(0);
 });
 

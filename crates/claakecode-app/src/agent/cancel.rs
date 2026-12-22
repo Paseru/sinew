@@ -45,6 +45,11 @@ impl TurnCancel {
         Self::default()
     }
 
+    /// Whether both handles belong to the same turn.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
+
     /// Nobody is in front of the screen for this turn.
     pub fn is_unattended(&self) -> bool {
         self.state.lock().map(|state| state.unattended).unwrap_or(false)
