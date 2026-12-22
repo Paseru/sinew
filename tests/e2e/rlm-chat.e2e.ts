@@ -354,6 +354,7 @@ test('RLM chat says when the engine could not compact the conversation', async (
   await composer.press('Enter');
   await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
   await expect(screen.getByText('Le résumé automatique du chat a échoué', { exact: false })).toBeVisible();
+  await page.waitForTimeout(600);
   await page.screenshot({ path: '.e2e/shots/rlm-compaction-failed.png' });
 });
 
