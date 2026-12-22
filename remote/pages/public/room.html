@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Claake</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <link rel="stylesheet" href="/room.css">
+  <script type="module" src="/room.js"></script>
+</head>
+<body>
+  <header><h1 id="title"></h1><p id="state" role="status"></p></header>
+  <main id="messages" aria-live="polite"></main>
+  <form id="join" hidden>
+    <label><span id="ask"></span><input id="name" maxlength="40" autocomplete="given-name" required></label>
+    <button></button>
+  </form>
+  <form id="write" hidden>
+    <textarea id="text" rows="1" maxlength="8000" required></textarea>
+    <button></button>
+  </form>
+</body>
+</html>

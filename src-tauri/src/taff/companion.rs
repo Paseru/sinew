@@ -3,7 +3,7 @@
 
 use super::alone::{self, Alone};
 use super::automations::RUN_GATE;
-use super::{now_ms, root};
+use super::{news, now_ms, root};
 use crate::*;
 use chrono::Local;
 use claakecode_core::{ChatMessage, Part, Role};
@@ -90,13 +90,13 @@ pub(crate) async fn taff_companion_set(app: AppHandle, settings: Settings) -> st
 /// The user opened the conversation.
 #[tauri::command]
 pub(crate) async fn taff_companion_seen(app: AppHandle) -> std::result::Result<(), String> {
-    show_badge(&app, false);
-    if Companion::load(&root()?).map_err(error_to_string)?.unread {
+    if unread() {
         change(&app, |companion| {
             companion.unread = false;
             Ok(())
         })?;
     }
+    news::update(&app, false);
     Ok(())
 }
 
@@ -178,7 +178,7 @@ pub(super) async fn tell(app: &AppHandle, label: &str, text: &str) -> Option<Str
         Ok(())
     });
     alone::announce(app, &workspace_id);
-    show_badge(app, true);
+    news::update(app, true);
     remote::notify_phones(app, &workspace_id, &id, "Claaky", "J'ai quelque chose à te dire.");
     Some(id)
 }
@@ -191,16 +191,7 @@ pub(super) fn discard(app: &AppHandle, id: &str) {
     alone::announce(app, &workspace_id);
 }
 
-/// A dot on the icon of the app, and one bounce, unless the user is looking at the window.
-fn show_badge(app: &AppHandle, news: bool) {
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
-    if news && window.is_focused().unwrap_or(false) {
-        return;
-    }
-    let _ = window.set_badge_count(news.then_some(1));
-    if news {
-        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
-    }
+/// True while something Claaky said waits to be read.
+pub(super) fn unread() -> bool {
+    root().ok().and_then(|root| Companion::load(&root).ok()).is_some_and(|companion| companion.unread)
 }

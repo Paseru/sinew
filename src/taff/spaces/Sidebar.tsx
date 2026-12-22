@@ -8,6 +8,7 @@ import type { SpaceChat } from "../chat/useSpaceChat";
 import type { Companion } from "../companion/api";
 import { COMPANION_TEXT } from "../companion/text";
 import "../companion/companion.css";
+import { useRooms } from "../rooms/api";
 import { APP_PAGES } from "../slices";
 import { useText } from "../useText";
 import type { TaffHome, TaffProject } from "./api";
@@ -84,6 +85,7 @@ export function Sidebar({ home, spacePath, page, chat, companion, onOpenSpace, o
   const then = (action: Promise<void>) => action.then(close);
   const activeChat = chat.boot?.activeConversation.id;
   const claaky = useText(COMPANION_TEXT);
+  const unread = useRooms()?.reduce((sum, room) => sum + room.unread, 0) ?? 0;
   const withClaaky = spacePath === home.companionPath;
   return (
     <nav className="taff-side" aria-label="Claake Taff">
@@ -138,7 +140,7 @@ export function Sidebar({ home, spacePath, page, chat, companion, onOpenSpace, o
       <footer>
         {[...APP_PAGES.map(({ id, icon, label }) => ({ id, icon, label: label })),
           { id: "settings", icon: "solar:settings-linear", label: { fr: SPACES_TEXT.fr.settings, en: SPACES_TEXT.en.settings } }]
-          .map((item) => <PageLink key={item.id} item={item} active={page === item.id} onOpen={() => onOpenPage(item.id)} />)}
+          .map((item) => <PageLink key={item.id} item={item} count={item.id === "discussions" ? unread : 0} active={page === item.id} onOpen={() => onOpenPage(item.id)} />)}
       </footer>
 
       {dialog?.kind === "new-project" && (
@@ -164,8 +166,10 @@ export function Sidebar({ home, spacePath, page, chat, companion, onOpenSpace, o
   );
 }
 
-function PageLink({ item, active, onOpen }: {
+function PageLink({ item, count, active, onOpen }: {
   item: { icon: string; label: { fr: string; en: string } };
+  /** Messages that wait to be read. */
+  count: number;
   active: boolean;
   onOpen: () => void;
 }) {
@@ -174,6 +178,7 @@ function PageLink({ item, active, onOpen }: {
     <button type="button" className="taff-side__page" aria-current={active || undefined} onClick={onOpen}>
       <Icon icon={item.icon} width={17} height={17} />
       {label}
+      {count > 0 && <span className="taff-side__count">{count}</span>}
     </button>
   );
 }

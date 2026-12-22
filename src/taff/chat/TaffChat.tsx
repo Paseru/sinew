@@ -6,6 +6,7 @@ import { documentsApi } from "../documents/api";
 import { DOCUMENTS_TEXT } from "../documents/text";
 import { TurnFiles } from "../documents/TurnFiles";
 import { Dialog } from "../ui/Dialog";
+import { AnswerActions } from "../rooms/AnswerActions";
 import { ApprovalCard } from "../safety/ApprovalCard";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
@@ -35,6 +36,7 @@ export function TaffChat({ welcome, spacePath, projectId, chat, onOpenSettings, 
     shows: showsInTaff,
     step: (blocks) => t.steps[currentStep(blocks)],
     placeholder: welcome.placeholder,
+    answerActions: (text, last) => <AnswerActions text={text} last={last} />,
     turnEnd: (startedAtMs) => <TurnFiles spacePath={spacePath} startedAtMs={startedAtMs} />,
     approval: (block, onDecide) => <ApprovalCard block={block} onDecide={onDecide} />,
     empty: (

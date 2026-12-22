@@ -41,7 +41,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 | 2 | Applications : Gmail et tout ce qui est possible | fait : 43 applications, clé Google à créer une fois |
 | 3 | Artefacts à partager : une page créée par Claaky, avec un lien | fait dans l'app ; serveur `remote/pages` à mettre en ligne avec l'accord de William |
 | 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
-| 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | à faire |
+| 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | fait : page Discussions, invitation par lien, réponse possible depuis un navigateur ; même serveur à mettre en ligne que le point 3 |
 | 6 | Voix adaptée à Taff | à faire |
 | 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | fait sur ordinateur, avec alerte sur le téléphone ; l'écran mobile vient avec le point 4 |
 | 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | fait : troisième mode « Recherche » |
@@ -82,6 +82,12 @@ grande conversation que ce qui compte. Il répond `RIEN` sinon. Rien n'est actif
 Au plus 6 regards par jour, plus le point du matin. L'alerte envoyée au téléphone ne contient rien de privé, car le relais peut la
 lire. L'outil `plan_request` crée un rappel ou une automatisation depuis n'importe quelle conversation, avec accord.
 **À voir dans la vraie app** : un point du matin réel avec un agenda connecté, et la pastille sur l'icône.
+
+**Discussions.** La Party de Claake Code demande un compte GitHub et un dépôt : elle reste pour les développeurs. Dans Taff, une
+discussion s'ouvre par un lien `…/s/<id>#<clé>&<nom>`. Le serveur (`remote/pages/room.ts`, un Durable Object par discussion) garde
+500 messages chiffrés qu'il ne peut pas lire, et efface tout après 180 jours sans message. `src-tauri/src/taff/rooms.rs` garde une
+connexion par discussion ; `remote/pages/public/room.html` est la page du collègue sans Claake. Essai réel des deux côtés : test
+ignoré `two_people_talk_then_the_owner_closes`, comme pour les pages.
 
 Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
 

@@ -119,6 +119,7 @@ function installTaffMock(options: TaffMockOptions) {
       companionChanged();
     },
     taff_companion_look: () => true,
+    taff_rooms: () => [],
     taff_home: () => ({ freePath: FREE, researchPath: `${ROOT}/Recherche`, companionPath: CLAAKY, projects: structuredClone(projects) }),
     taff_create_project: ({ kind, name }) => {
       const project = { id: `p-${++counter}`, kind, name, path: `${ROOT}/Projets/${name}`, createdAtMs: 1000 + counter };

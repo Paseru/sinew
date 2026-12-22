@@ -10,8 +10,10 @@ pub(super) mod companion;
 pub(super) mod documents;
 pub(super) mod memory;
 pub(super) mod methods;
+pub(super) mod news;
 pub(super) mod pages;
 pub(super) mod research;
+pub(super) mod rooms;
 pub(super) mod safety;
 pub(super) mod spaces;
 

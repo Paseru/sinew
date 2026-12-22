@@ -1,4 +1,4 @@
-# Shared creations of Claake Taff. A Worker of its own: what people share must not live on the address of the
+# Shared creations and discussions of Claake Taff. A Worker of its own: what people share must not live on the address of the
 # mobile app, where sessions are stored.
 name = "claake-pages"
 main = "worker.ts"
@@ -13,6 +13,14 @@ run_worker_first = true
 [[kv_namespaces]]
 binding = "FILES"
 id = "to-create"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
 
 [[ratelimits]]
 name = "UPLOADS"
