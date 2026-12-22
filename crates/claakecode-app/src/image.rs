@@ -672,6 +672,9 @@ impl CreateImageTool {
 
     fn save_image(&self, bytes: &[u8], extension: &str, idx: usize) -> Result<String> {
         let dir = self.workspace_root.join(".claakecode/images");
+        if let Some(policy) = crate::space_policy::space_policy(&self.workspace_root) {
+            policy.ensure_inside(&dir)?;
+        }
         fs::create_dir_all(&dir).context("unable to create .claakecode/images")?;
         let name = format!("{}-{}.{}", now_ms(), idx + 1, extension);
         let relative_path = format!(".claakecode/images/{name}");

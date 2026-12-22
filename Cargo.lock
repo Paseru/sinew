@@ -645,6 +645,7 @@ dependencies = [
  "claakecode-core",
  "claakecode-factory",
  "claakecode-openai",
+ "claakecode-taff",
  "directories",
  "eventsource-stream",
  "flate2",

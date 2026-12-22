@@ -27,6 +27,8 @@ pub(crate) struct ScriptedProvider {
     pub(crate) calls: AtomicUsize,
     /// The system prompt of each request, in order.
     pub(crate) system_prompts: Mutex<Vec<String>>,
+    /// The tool names of the last request.
+    pub(crate) tools: Mutex<Vec<String>>,
 }
 
 impl ScriptedProvider {
@@ -36,6 +38,7 @@ impl ScriptedProvider {
             responses: Mutex::new(responses),
             calls: AtomicUsize::new(0),
             system_prompts: Mutex::new(Vec::new()),
+            tools: Mutex::new(Vec::new()),
         })
     }
 
@@ -62,6 +65,7 @@ impl Provider for ScriptedProvider {
     async fn stream(&self, request: ProviderRequest) -> Result<ProviderStream, AppError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.system_prompts.lock().unwrap().push(request.system_prompt.unwrap_or_default());
+        *self.tools.lock().unwrap() = request.tools.into_iter().map(|tool| tool.name).collect();
         let events = self.responses.lock().unwrap().pop().unwrap_or_else(|| text_response(""));
         Ok(futures_util::stream::iter(events.into_iter().map(Ok)).boxed())
     }
@@ -134,6 +138,7 @@ pub(crate) fn test_turn_context(
         teams: None,
         party: None,
         tool_settings: Default::default(),
+        policy: None,
         event_scope: None,
         max_tool_rounds: 20,
         event_tx,

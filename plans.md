@@ -18,10 +18,10 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Tranche | Branche | Contenu | État |
 |---|---|---|---|
 | Socle | `work/taff-shell` | Bouton Code/Taff, projets, conversations, chat simple, prompt de Claaky | fusionné |
-| Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | en cours |
+| Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | fusionné |
 | Documents | `work/taff-documents` | Onglets Documents et Créations, import, aperçu, cartes dans le chat | en cours |
 | Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | en cours |
-| Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | en cours |
+| Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | fusionné |
 | Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | en cours |
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | en cours |
 | Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | en cours |
@@ -66,6 +66,20 @@ Les conversations restent dans la base SQLite, rangées par chemin de dossier. U
 - **Pas de compaction suivie d'une relance automatique** : dans Taff, le résumé du chat ne renvoie pas de message.
 - Code reste monté derrière Taff : terminaux et fichiers non enregistrés survivent au changement de mode.
 - Direction artistique « vert noisette » : seulement par les variables CSS de `src/taff/taff.css`.
+
+## À prouver avant toute distribution
+
+- **Bac à sable macOS de Taff** : le profil compile, mais aucune commande n'a encore tourné dedans (un agent est déjà dans
+  un bac à sable, et macOS ne permet pas de les imbriquer). Depuis le Terminal, ce test doit passer **sans afficher « skipped »** :
+
+  ```sh
+  cd /tmp/claake-wt/taff && touch crates/*/src/lib.rs && CARGO_TARGET_DIR=~/ClaakeCode/sinew/target cargo test -p claakecode-app --lib confined -- --nocapture
+  ```
+- **Bac à sable Linux de Taff** : seuls les arguments de `bwrap` sont testés, jamais une vraie commande.
+- **Vraie app** : créer un projet, demander un petit calcul en Python, joindre un document.
+
+Limites connues : un serveur MCP installé sur l'ordinateur tourne hors du bac à sable (l'accord est sa seule limite), le réseau
+reste ouvert aux commandes, et les dossiers temporaires sont partagés entre les projets.
 
 ## Vérifier
 

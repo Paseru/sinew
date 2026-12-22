@@ -236,6 +236,11 @@ export type SimpleChat = {
   step: (blocks: ChatBlock[]) => string;
   empty: ReactNode;
   placeholder: string;
+  /** Replaces the card of an action that waits for the user. */
+  approval: (
+    block: Extract<ChatBlock, { kind: "tool" }>,
+    onDecide: (decision: "once" | "reject") => void,
+  ) => ReactNode;
 };
 
 /** What a turn shows after its last message; it is not part of the saved history. */
@@ -3509,6 +3514,7 @@ export function ChatPane({
                     viewingSubAgent ? null : rewriteState?.historyIndex ?? null
                   }
                   shows={simple?.shows}
+                  approval={simple?.approval}
                   onOpenFile={onOpenFile}
                   onAnswerQuestion={viewingSubAgent ? () => {} : handleQuestionAnswer}
                   onToolApproval={handleToolApproval}
@@ -3557,7 +3563,11 @@ export function ChatPane({
                   : [],
               ),
             )
-            .map(({ record, block }) => (
+            .map(({ record, block }) => simple ? (
+              <div key={block.id} className="msg" data-role="assistant">
+                {simple.approval(block, (decision) => void handleToolApproval(block.id, decision))}
+              </div>
+            ) : (
               <div key={block.id} className="tool-card__pre" style={{ margin: 0 }}>
                 {t.chat.composer.approvalRequest(record.name, block.name, block.summary)}{" "}
                 {([
@@ -3827,9 +3837,10 @@ export function ChatPane({
               }
               value={text}
               placeholder={
-                view.status === "streaming" || isStreaming
+                simple?.placeholder ??
+                (view.status === "streaming" || isStreaming
                   ? t.chat.composer.queuePlaceholder
-                  : simple?.placeholder ?? t.chat.composer.messagePlaceholder
+                  : t.chat.composer.messagePlaceholder)
               }
               onChange={handleTextChange}
               onKeyDown={handleKeyDown}
@@ -6237,9 +6248,11 @@ function ChatBlocks({
   activeAgentName,
   onStopVerify,
   shows,
+  approval,
 }: {
   blocks: ChatBlock[];
   shows?: SimpleChat["shows"];
+  approval?: SimpleChat["approval"];
   onPreviewImage: (path: string) => void;
   onRewindMessage: (block: Extract<ChatBlock, { kind: "user-text" }>) => void;
   rewindDisabled: boolean;
@@ -6293,6 +6306,14 @@ function ChatBlocks({
                 disabled={answerQuestionDisabled}
                 allowStopQuestions={allowStopQuestions}
               />
+            </div>
+          );
+        }
+        const { block } = item;
+        if (approval && block.kind === "tool" && block.approvalPending && block.status === "running") {
+          return (
+            <div key={block.id} className="msg" data-role="assistant">
+              {approval(block, (decision) => void onToolApproval(block.id, decision))}
             </div>
           );
         }

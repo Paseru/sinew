@@ -37,23 +37,35 @@ pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
-/// Program and arguments to actually spawn for `program args..` in `workspace_root`.
-pub fn wrap(workspace_root: &Path, program: &str, args: &[String]) -> (String, Vec<String>) {
+/// Whether this computer can sandbox a command.
+pub fn is_available() -> bool {
     #[cfg(target_os = "macos")]
-    if is_enabled() && Path::new(SANDBOX_EXEC).is_file() {
+    return Path::new(SANDBOX_EXEC).is_file();
+    #[cfg(target_os = "linux")]
+    return bwrap_path().is_some();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    false
+}
+
+/// Program and arguments to actually spawn for `program args..` in `workspace_root`. A Taff space is
+/// always sandboxed, whatever the setting.
+pub fn wrap(workspace_root: &Path, program: &str, args: &[String]) -> (String, Vec<String>) {
+    let enabled = is_enabled() || crate::space_policy::space_policy(workspace_root).is_some();
+    #[cfg(target_os = "macos")]
+    if enabled && Path::new(SANDBOX_EXEC).is_file() {
         let mut wrapped = vec!["-p".to_string(), profile(workspace_root), program.to_string()];
         wrapped.extend(args.iter().cloned());
         return (SANDBOX_EXEC.to_string(), wrapped);
     }
     #[cfg(target_os = "linux")]
-    if is_enabled() {
+    if enabled {
         if let Some(bwrap) = bwrap_path() {
             return (bwrap, bwrap_args(workspace_root, program, args));
         }
         static WARNED: std::sync::Once = std::sync::Once::new();
         WARNED.call_once(|| tracing::warn!("write sandbox is on but `bwrap` is not installed: commands run unsandboxed"));
     }
-    let _ = workspace_root;
+    let _ = enabled;
     (program.to_string(), args.to_vec())
 }
 
@@ -73,7 +85,7 @@ pub(crate) fn bwrap_path() -> Option<String> {
 /// Credential locations are hidden and the git config and hooks are bound read-only on top.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn bwrap_args(workspace_root: &Path, program: &str, args: &[String]) -> Vec<String> {
-    bwrap_args_in(workspace_root, &Scope::current(), program, args)
+    bwrap_args_in(workspace_root, &Scope::current(workspace_root), program, args)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -85,6 +97,19 @@ pub(crate) fn bwrap_args_in(workspace_root: &Path, scope: &Scope, program: &str,
     for dir in layout.writable.iter().filter(|dir| dir.is_dir()) {
         let dir = dir.display().to_string();
         out.extend(["--bind".to_string(), dir.clone(), dir]);
+    }
+    if let Some(confined) = &layout.confined {
+        for dir in &confined.personal {
+            out.extend(["--tmpfs".to_string(), dir.display().to_string()]);
+        }
+        for dir in &confined.readable {
+            let dir = dir.display().to_string();
+            out.extend(["--ro-bind".to_string(), dir.clone(), dir]);
+        }
+        let space = canonical(workspace_root).display().to_string();
+        out.extend(["--bind".to_string(), space.clone(), space]);
+        // `/proc/<pid>/root` of a process outside the sandbox leads back to the real files.
+        out.push("--unshare-pid".to_string());
     }
     for path in layout.hidden.iter().filter(|path| path.exists()) {
         let path_arg = path.display().to_string();
@@ -108,7 +133,7 @@ pub(crate) fn bwrap_args_in(workspace_root: &Path, scope: &Scope, program: &str,
 /// writes of credential locations, and writes to the git config and hooks.
 #[cfg(target_os = "macos")]
 pub fn profile(workspace_root: &Path) -> String {
-    profile_in(workspace_root, &Scope::current())
+    profile_in(workspace_root, &Scope::current(workspace_root))
 }
 
 #[cfg(target_os = "macos")]
@@ -126,10 +151,27 @@ pub(crate) fn profile_in(workspace_root: &Path, scope: &Scope) -> String {
     let rule = |action: &str, filters: String| {
         if filters.is_empty() { String::new() } else { format!("({action} {filters})\n") }
     };
+    let confined = layout.confined.as_ref().map_or_else(String::new, |confined| {
+        let space = canonical(workspace_root);
+        // Programs look at each parent of the space to resolve a path; its content stays hidden.
+        let mut parents: Vec<PathBuf> = std::iter::once(&space)
+            .chain(&confined.readable)
+            .flat_map(|dir| dir.ancestors().skip(1).map(Path::to_path_buf))
+            .collect();
+        parents.sort();
+        parents.dedup();
+        format!(
+            "{}{}{}{}{CONFINED_ACTIONS}",
+            rule("deny file-read* file-write*", filters("subpath", &confined.personal)),
+            rule("allow file-read-metadata", filters("literal", &parents)),
+            rule("allow file-read*", filters("subpath", &confined.readable)),
+            rule("allow file-read* file-write*", filters("subpath", &[space])),
+        )
+    });
     // Later rules win: the denies come after the allow. The last rule blocks connections to the
     // Prime daemon socket (`prime::new_endpoint`): its `ExecuteBash` runs outside the sandbox.
     format!(
-        "(version 1)\n(allow default)\n(deny file-write*)\n{}{}{}{}",
+        "(version 1)\n(allow default)\n(deny file-write*)\n{}{confined}{}{}{}",
         rule("allow file-write*", filters("subpath", &layout.writable)),
         rule("deny file-read* file-write*", filters("subpath", &layout.hidden)),
         rule(
@@ -164,6 +206,23 @@ fn daemon_socket_dirs() -> Vec<PathBuf> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const PRIME_CONFIG: [&str; 2] = ["settings.json", "models.json"];
 
+/// Folders with the files of the users and their disks. The home directory is always added.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const PERSONAL_ROOTS: [&str; 8] = [
+    "/Users", "/System/Volumes/Data/Users", "/Volumes", "/home", "/media", "/mnt", "/run/media", "/run/user",
+];
+
+/// Below the home directory: interpreters and their packages, which a Taff command may read.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const HOME_INTERPRETERS: [&str; 13] = [
+    ".pyenv", ".local/bin", ".local/lib", ".local/share/uv", "Library/Python", "miniconda3", "miniforge3",
+    "anaconda3", "opt/anaconda3", ".nvm", ".volta", ".bun", ".asdf",
+];
+
+/// Ways to make another process, which is not sandboxed, open a file or run a program.
+#[cfg(target_os = "macos")]
+const CONFINED_ACTIONS: &str = "(deny lsopen)\n(deny appleevent-send)\n(deny job-creation)\n";
+
 /// Where the user's files live, and what a sandboxed command may write beyond its workspace.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) struct Scope {
@@ -176,17 +235,20 @@ pub(crate) struct Scope {
     /// RLM kernel: a linked git worktree may also write to the repository's main worktree, and a
     /// workspace that covers the home directory is not made writable.
     pub kernel: bool,
+    /// Taff space: the personal folders are hidden, except the workspace.
+    pub confined: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 impl Scope {
     /// The classic agent: the real directories of this process, nothing extra.
-    pub fn current() -> Self {
+    pub fn current(workspace_root: &Path) -> Self {
         Self {
             home: crate::sensitive::real_home(),
             data: crate::sensitive::real_data_dir(),
             writable: Vec::new(),
             kernel: false,
+            confined: crate::space_policy::space_policy(workspace_root).is_some(),
         }
     }
 }
@@ -211,6 +273,16 @@ struct Layout {
     locked_entries: Vec<PathBuf>,
     /// Same, with everything below: the git `hooks`. Objects, refs and the index stay writable.
     locked_trees: Vec<PathBuf>,
+    /// Only in a Taff space.
+    confined: Option<Confined>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+struct Confined {
+    /// Neither read nor written, except `readable` and the workspace.
+    personal: Vec<PathBuf>,
+    /// Read-only.
+    readable: Vec<PathBuf>,
 }
 
 /// Workspace, the platform's temp directories, existing tool caches, and the git common dir
@@ -225,7 +297,7 @@ fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
     }
     writable.extend(system.iter().cloned());
     writable.extend(scope.writable.iter().map(|dir| canonical(dir)));
-    if let Some(home) = &scope.home {
+    if let Some(home) = scope.home.as_ref().filter(|_| !scope.confined) {
         let home = canonical(home);
         for cache in [".cargo", ".npm", ".cache", "Library/Caches"] {
             let dir = home.join(cache);
@@ -237,7 +309,8 @@ fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
     let mut locked_entries = vec![workspace.join(".git")];
     let mut locked_trees = Vec::new();
     // A git worktree keeps its real `.git` in the main repository, outside the workspace.
-    if let Some(git) = git_dirs(&workspace) {
+    // In a Taff space, a repository around it or a planted `.git` file gives no access outside.
+    if let Some(git) = git_dirs(&workspace).filter(|git| !scope.confined || git.common.starts_with(&workspace)) {
         if !git.common.starts_with(&workspace) {
             writable.push(git.common.clone());
         }
@@ -266,7 +339,15 @@ fn layout(workspace_root: &Path, system: &[PathBuf], scope: &Scope) -> Layout {
         let agent = canonical(data).join("prime").join("agent");
         locked_entries.extend(PRIME_CONFIG.iter().map(|name| agent.join(name)));
     }
-    Layout { writable, hidden, locked_entries, locked_trees }
+    let confined = scope.confined.then(|| {
+        let home = scope.home.as_deref().map(canonical);
+        let existing = |paths: Vec<PathBuf>| paths.iter().filter(|path| path.is_dir()).map(|path| canonical(path)).collect();
+        Confined {
+            personal: existing(PERSONAL_ROOTS.iter().map(PathBuf::from).chain(home.clone()).collect()),
+            readable: existing(home.iter().flat_map(|home| HOME_INTERPRETERS.iter().map(|dir| home.join(dir))).collect()),
+        }
+    });
+    Layout { writable, hidden, locked_entries, locked_trees, confined }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -382,6 +463,7 @@ mod shield_tests {
             data: Some(data.to_path_buf()),
             writable: vec![data.join("prime")],
             kernel,
+            confined: false,
         }
     }
 
@@ -445,7 +527,7 @@ mod shield_tests {
         let dir = PathBuf::from("/tmp").join(format!("ccp-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
         std::fs::create_dir(&dir).unwrap();
         let canonical_dir = canonical(&dir);
-        let hidden = layout(Path::new("/tmp"), &[], &Scope::current()).hidden;
+        let hidden = layout(Path::new("/tmp"), &[], &Scope::current(Path::new("/tmp"))).hidden;
         let args = bwrap_args(Path::new("/tmp"), "/bin/true", &[]);
         std::fs::remove_dir(&dir).unwrap();
         assert!(hidden.contains(&canonical_dir));
@@ -506,7 +588,7 @@ mod seatbelt_tests {
     fn profile_denies_credential_reads_and_writes_and_allows_extra_dirs() {
         let repo = shield_repo();
         let (home, data) = (repo.join("home"), repo.join("data"));
-        let scope = Scope { home: Some(home.clone()), data: Some(data.clone()), writable: vec![data.join("prime")], kernel: false };
+        let scope = Scope { home: Some(home.clone()), data: Some(data.clone()), writable: vec![data.join("prime")], kernel: false, confined: false };
         let text = profile_in(&repo, &scope);
         assert!(text.contains(&format!("(allow file-write* (subpath \"{}\")", repo.display())));
         assert!(text.contains(&format!("(subpath \"{}\")", data.join("prime").display())));
@@ -604,6 +686,112 @@ mod seatbelt_tests {
         assert!(!run(&repo, &script).status.success());
         assert!(std::process::Command::new("/bin/sh").args(["-c", &script]).status().unwrap().success());
         std::fs::remove_dir_all(&repo).unwrap();
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod confined_tests {
+    use super::*;
+
+    /// A home directory with two Taff projects, a personal folder and an interpreter folder.
+    fn home_with_projects() -> (PathBuf, PathBuf, Scope) {
+        let home = canonical(&std::env::temp_dir()).join(format!("claakecode-confined-{}", uuid::Uuid::new_v4()));
+        for dir in ["Claake/Projets/A", "Claake/Projets/B", "Documents", ".pyenv/bin", ".cache", "data"] {
+            std::fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        for file in ["Claake/Projets/A/mine.txt", "Claake/Projets/B/notes.txt", "Documents/letter.txt", ".pyenv/bin/tool"] {
+            std::fs::write(home.join(file), "content").unwrap();
+        }
+        let scope = Scope {
+            home: Some(home.clone()),
+            data: Some(home.join("data")),
+            writable: Vec::new(),
+            kernel: false,
+            confined: true,
+        };
+        (home.clone(), home.join("Claake/Projets/A"), scope)
+    }
+
+    fn command(space: &Path, scope: &Scope, script: &str) -> Option<std::process::Command> {
+        let args = ["-c".to_string(), script.to_string()];
+        #[cfg(target_os = "macos")]
+        let (program, args) = {
+            if !seatbelt_usable() {
+                return None;
+            }
+            (SANDBOX_EXEC.to_string(), [&["-p".to_string(), profile_in(space, scope), "/bin/bash".to_string()][..], &args].concat())
+        };
+        #[cfg(target_os = "linux")]
+        let (program, args) = (bwrap_path()?, bwrap_args_in(space, scope, "/bin/bash", &args));
+        let mut command = std::process::Command::new(program);
+        command.args(args).current_dir(space);
+        Some(command)
+    }
+
+    /// Runs the real sandbox: skipped where it cannot start.
+    #[test]
+    fn a_confined_command_only_reaches_its_space_and_the_interpreters() {
+        let (home, space, scope) = home_with_projects();
+        std::os::unix::fs::symlink(home.join("Documents"), space.join("link")).unwrap();
+        let ok = |script: &str| command(&space, &scope, script).map(|mut command| command.output().unwrap().status.success());
+        if ok("true") != Some(true) {
+            std::fs::remove_dir_all(&home).unwrap();
+            return;
+        }
+        let (other, letter) = (home.join("Claake/Projets/B"), home.join("Documents/letter.txt"));
+        for script in [
+            "cat mine.txt && echo new > new.txt && cat new.txt".to_string(),
+            "python3 -c 'import os; os.path.realpath(\"mine.txt\"); open(\"py.txt\", \"w\").write(\"x\")'".to_string(),
+            format!("cat '{}'", home.join(".pyenv/bin/tool").display()),
+        ] {
+            assert_eq!(ok(&script), Some(true), "{script}");
+        }
+        for script in [
+            format!("cat '{}/notes.txt'", other.display()),
+            "cat ../B/notes.txt".to_string(),
+            "cat link/letter.txt".to_string(),
+            format!("cat '{}'", letter.display()),
+            format!("ln '{}' hard.txt && cat hard.txt", letter.display()),
+            format!("test -n \"$(ls -A '{}')\"", other.display()),
+            format!("echo x > '{}/notes.txt' && test -s '{}/notes.txt'", other.display(), other.display()),
+        ] {
+            assert_eq!(ok(&script), Some(false), "{script}");
+        }
+        assert_eq!(std::fs::read_to_string(other.join("notes.txt")).unwrap(), "content");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn bwrap_hides_the_home_before_it_binds_the_space() {
+        let (home, space, mut scope) = home_with_projects();
+        let position = |args: &[String], option: &str, path: &Path| {
+            let path = path.display().to_string();
+            args.windows(2).rposition(|pair| pair[0] == option && pair[1] == path)
+        };
+        let args = bwrap_args_in(&space, &scope, "/bin/true", &[]);
+        let hidden = position(&args, "--tmpfs", &home).unwrap();
+        assert!(hidden < position(&args, "--bind", &space).unwrap());
+        assert!(hidden < position(&args, "--ro-bind", &home.join(".pyenv")).unwrap());
+        assert!(position(&args, "--bind", &home.join(".cache")).is_none());
+
+        // Claake Code: the home stays readable and the tool caches writable.
+        scope.confined = false;
+        let args = bwrap_args_in(&space, &scope, "/bin/true", &[]);
+        assert!(position(&args, "--tmpfs", &home).is_none());
+        assert!(position(&args, "--bind", &home.join(".cache")).is_some());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A repository above the space, such as versioned dotfiles, must not become writable.
+    #[test]
+    fn a_repository_around_the_space_gives_no_access() {
+        let (home, space, mut scope) = home_with_projects();
+        let status = std::process::Command::new("git").args(["init", "-q"]).current_dir(&home).status().unwrap();
+        assert!(status.success());
+        assert!(!layout(&space, &[], &scope).writable.contains(&home.join(".git")));
+        scope.confined = false;
+        assert!(layout(&space, &[], &scope).writable.contains(&home.join(".git")));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }
 
