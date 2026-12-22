@@ -1618,6 +1618,30 @@ fn workspace_display_name(workspace_id: &str) -> String {
         .unwrap_or_else(|| workspace_id.to_string())
 }
 
+/// Conversations that work in silence: phones get no notification about them.
+static QUIET: StdMutex<Vec<String>> = StdMutex::new(Vec::new());
+
+pub(super) fn keep_quiet(conversation_id: &str) {
+    QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(conversation_id.to_string());
+}
+
+fn is_quiet(conversation_id: &str) -> bool {
+    QUIET.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|id| id == conversation_id)
+}
+
+/// A notification on the phones that are not showing the app. The relay can read `body`: nothing private in it.
+pub(super) fn notify_phones(app: &AppHandle, workspace_id: &str, conversation_id: &str, title: &str, body: &'static str) {
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    let runtime = state.remote.clone();
+    let (workspace_id, conversation_id, title) =
+        (workspace_id.to_string(), conversation_id.to_string(), title.to_string());
+    tauri::async_runtime::spawn(async move {
+        runtime.notify_away_devices(&workspace_id, &conversation_id, title, body).await;
+    });
+}
+
 pub(super) fn forward_agent_events(
     app: &AppHandle,
     workspace_id: &str,
@@ -1632,7 +1656,7 @@ pub(super) fn forward_agent_events(
     }
     let runtime = state.remote.clone();
     // The notification title names the conversation, so the user knows which task it is about.
-    let push = events.iter().find_map(|(_, event)| push_body(event)).map(|body| {
+    let push = events.iter().find_map(|(_, event)| push_body(event)).filter(|_| !is_quiet(conversation_id)).map(|body| {
         let title = state
             .store
             .list_conversations(workspace_id)

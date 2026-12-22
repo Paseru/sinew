@@ -14,6 +14,7 @@ export function approvalSentence(tool: string, summary: string | undefined, t: S
   }
   if (["bash", "bash_input", "python"].includes(tool)) return t.code;
   if (["write_file", "edit_file"].includes(tool)) return t.write;
+  if (tool === "plan_request") return t.plan;
   return t.other;
 }
 

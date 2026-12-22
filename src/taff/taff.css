@@ -76,6 +76,9 @@ html[data-theme="light"] .taff {
 .taff-welcome h1 { margin: 10px 0 0; color: var(--text-0); font: 400 34px/1.15 var(--taff-serif); }
 .taff-welcome p { margin: 0; max-width: 46ch; color: var(--text-2); font-size: 15px; line-height: 1.5; }
 
+.taff-welcome__starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.taff-welcome__starts .taff-btn { height: 34px; border-radius: var(--r-pill); font-size: 13px; }
+
 .taff-dialog { width: min(480px, 90vw); margin: auto; padding: 28px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg-float); color: var(--text-1); }
 .taff-dialog::backdrop { background: rgba(30, 28, 24, 0.45); }
 .taff-dialog h2 { margin: 0 0 20px; color: var(--text-0); font: 400 24px/1.2 var(--taff-serif); letter-spacing: normal; text-transform: none; }

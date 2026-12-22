@@ -7,6 +7,7 @@ use claakecode_taff::spaces::{self, Kind, Project};
 pub(crate) struct TaffHome {
     free_path: PathBuf,
     research_path: PathBuf,
+    companion_path: PathBuf,
     projects: Vec<Project>,
 }
 
@@ -16,6 +17,7 @@ pub(crate) async fn taff_home() -> std::result::Result<TaffHome, String> {
     Ok(TaffHome {
         free_path: spaces::free_space(&root).map_err(error_to_string)?,
         research_path: spaces::research_space(&root).map_err(error_to_string)?,
+        companion_path: spaces::companion_space(&root).map_err(error_to_string)?,
         projects: spaces::list(&root).map_err(error_to_string)?,
     })
 }

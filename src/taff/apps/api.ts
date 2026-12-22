@@ -13,12 +13,13 @@ export type CatalogueApp = {
   /** Google only signs in apps it knows: the user must first create a key there. */
   needsKey: boolean;
 };
-/** `free` is the free conversations; its name is empty. */
+/** `claaky` and `free` (conversations without project) have an empty name. */
 export type SpaceChoice = { id: string; name: string };
 export type AppsView = { connected: ConnectedApp[]; catalogue: CatalogueApp[]; spaces: SpaceChoice[] };
 export type ConnectInput = { appId?: string; name?: string; url?: string };
 
 export const FREE_SPACE = "free";
+export const COMPANION_SPACE = "claaky";
 
 export const appsApi = {
   list: () => invoke<AppsView>("taff_apps_list"),

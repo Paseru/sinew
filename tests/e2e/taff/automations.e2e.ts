@@ -26,8 +26,10 @@ const MOCK = `
       taff_update_automation: ({ id, draft }) => void Object.assign(find(id), draft),
       taff_enable_automation: ({ id, enabled }) => void Object.assign(find(id), { enabled, offReason: null, nextRunMs: enabled ? next : null }),
       taff_delete_automation: ({ id }) => void list.splice(list.findIndex((a) => a.id === id), 1),
-      taff_run_automation: ({ id }) => {
-        Object.assign(find(id), { lastRunMs: Date.now(), lastResult: 'done', lastConversation: 't-1' });
+      taff_run_automation: async ({ id }) => {
+        const input = { workspacePath: find(id).spacePath };
+        const [conversation] = await w.__TAURI_INTERNALS__.invoke('list_conversations', { input });
+        Object.assign(find(id), { lastRunMs: Date.now(), lastResult: 'done', lastConversation: conversation.id });
         return 'started';
       },
     });

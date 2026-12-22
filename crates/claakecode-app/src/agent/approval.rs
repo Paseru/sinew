@@ -66,6 +66,15 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn nobody_in_front_of_the_screen_means_no() {
+        let cancel = TurnCancel::empty();
+        cancel.set_unattended();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        assert!(!request_approval(&cancel, &tx, None, "t", "mcp__gmail__send_message", "{}".into(), false).await);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
     async fn approval_blocks_until_answer() {
         let cancel = TurnCancel::empty();
         let (tx, mut rx) = mpsc::unbounded_channel();

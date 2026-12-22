@@ -1,4 +1,4 @@
-import { FREE_SPACE, type Access, type SpaceChoice } from "./api";
+import { COMPANION_SPACE, FREE_SPACE, type Access, type SpaceChoice } from "./api";
 import { spaceName } from "./access";
 import type { AppsText } from "./text";
 
@@ -36,4 +36,4 @@ export function AccessChoice({ t, spaces, value, onChange }: {
   );
 }
 
-export const defaultAccess = (projectId: string | null): Access => ({ everywhere: false, spaces: [projectId ?? FREE_SPACE] });
+export const defaultAccess = (projectId: string | null): Access => ({ everywhere: false, spaces: projectId ? [projectId] : [COMPANION_SPACE, FREE_SPACE] });

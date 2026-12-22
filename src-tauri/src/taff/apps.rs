@@ -87,10 +87,12 @@ pub(crate) async fn taff_apps_list(
             })
         })
         .collect::<std::result::Result<_, String>>()?;
-    let spaces = std::iter::once(SpaceChoice {
-        id: apps::FREE_SPACE.into(),
-        name: String::new(),
-    })
+    let spaces = [apps::COMPANION_SPACE, apps::FREE_SPACE]
+        .into_iter()
+        .map(|id| SpaceChoice {
+            id: id.into(),
+            name: String::new(),
+        })
     .chain(
         spaces::list(&root)
             .map_err(error_to_string)?

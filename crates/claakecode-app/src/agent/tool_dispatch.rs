@@ -143,6 +143,11 @@ pub(super) async fn run_tool(
             return ToolRunResult::err(format!("{canonical_name} is unavailable here"), Vec::new());
         }
         crate::office::run(read.workspace_root(), canonical_name, input).await
+    } else if canonical_name == tool_names::PLAN_REQUEST {
+        if policy.is_none() || mode == AgentMode::Plan {
+            return ToolRunResult::err("plan_request is unavailable here", Vec::new());
+        }
+        crate::planning::run(read.workspace_root(), input)
     } else if crate::research::is_research_tool(canonical_name) {
         if !crate::research::is_research_space(read.workspace_root()) {
             return ToolRunResult::err(format!("{canonical_name} is unavailable here"), Vec::new());

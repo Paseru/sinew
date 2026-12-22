@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type SpaceKind = "everyday" | "research";
 export type TaffProject = { id: string; name: string; kind: SpaceKind; path: string; createdAtMs: number };
-export type TaffHome = { freePath: string; researchPath: string; projects: TaffProject[] };
+export type TaffHome = { freePath: string; researchPath: string; companionPath: string; projects: TaffProject[] };
 
 export const spacesApi = {
   home: () => invoke<TaffHome>("taff_home"),

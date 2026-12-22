@@ -40,7 +40,7 @@ export function AutomationsPage({ spacePath, openConversation }: SliceProps) {
   }, [load]);
 
   const spaceName = (path: string) =>
-    path === home?.freePath ? t.noProject : home?.projects.find((project) => project.path === path)?.name ?? t.missingProject;
+    path === home?.companionPath ? t.withClaaky : path === home?.freePath || path === home?.researchPath ? t.noProject : home?.projects.find((project) => project.path === path)?.name ?? t.missingProject;
   const close = () => setDialog(null);
   const test = async (automation: Automation) => {
     const result = await automationsApi.run(automation.id);

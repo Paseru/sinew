@@ -18,6 +18,7 @@ pub const READ_DOCUMENT: &str = "read_document";
 pub const CREATE_DOCUMENT: &str = "create_document";
 pub const SEARCH_PAPERS: &str = "search_papers";
 pub const READ_PAPER: &str = "read_paper";
+pub const PLAN_REQUEST: &str = "plan_request";
 pub const QUESTION: &str = "question";
 pub const TODO_LIST: &str = "todo_list";
 pub const CLEAN_CONTEXT: &str = "clean_context";

@@ -4,6 +4,7 @@ export const SAFETY_TEXT = {
     app: (action: string, app: string) => `Claaky veut utiliser ${app} pour faire ceci : « ${action} ».`,
     code: "Claaky veut lancer un calcul sur ton ordinateur. Ce calcul pourrait ouvrir ou modifier d'autres fichiers que ceux du projet.",
     write: "Claaky veut enregistrer un document dans ton projet.",
+    plan: "Claaky veut programmer cette demande. Il la fera tout seul à l'heure prévue, avec ton abonnement.",
     other: "Claaky veut faire une action qui demande ton accord.",
     detail: "Voir le détail",
     noDetail: "Rien de plus à montrer.",
@@ -31,6 +32,7 @@ export const SAFETY_TEXT = {
       to: "À", cc: "Copie", bcc: "Copie cachée", subject: "Objet", body: "Message", attachments: "Pièces jointes", replyAll: "Répondre à tous",
       summary: "Titre", title: "Titre", name: "Nom", content: "Contenu", text: "Texte", notes: "Notes", due: "Échéance",
       startTime: "Début", endTime: "Fin", location: "Lieu", attendees: "Invités", attendeeEmails: "Invités", email: "E-mail",
+      request: "Demande", repeat: "Répétition", date: "Date", days: "Jours (1 = lundi)", day: "Jour du mois", time: "Heure",
     } as Record<string, string>,
   },
   en: {
@@ -38,6 +40,7 @@ export const SAFETY_TEXT = {
     app: (action: string, app: string) => `Claaky wants to use ${app} to do this: "${action}".`,
     code: "Claaky wants to run a calculation on your computer. It could open or change files outside this project.",
     write: "Claaky wants to save a document in your project.",
+    plan: "Claaky wants to plan this request. It will do it by itself at that time, with your subscription.",
     other: "Claaky wants to do something that needs your approval.",
     detail: "Show the details",
     noDetail: "Nothing more to show.",
