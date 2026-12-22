@@ -197,6 +197,52 @@ test('Benchmark: compares keeping and dropping reasoning', async ({ app, browser
   expect(await calls(browser, 'start_bench_run')).toHaveLength(0);
 });
 
+const showsText = (page: any, selector: string, text: string) =>
+  page.waitForFunction(([s, t]: string[]) => document.querySelector(s)?.textContent?.includes(t), [selector, text]);
+
+async function openDuel(app: any, browser: any, screen: any, options: object) {
+  await openApp(app, options);
+  await browser.locator('[title="Réglages"]').first().tap();
+  await screen.getByRole('button', 'Performance', { exact: false }).tap();
+  const page = surfaceOf(engine)!.page();
+  await page.locator('[data-testid="auto-tune"]').scrollIntoViewIfNeeded();
+  return page;
+}
+
+test('Auto-tuning: a conclusive duel offers Apply, nothing changes before the click, undo and reset work', async ({ app, browser, screen }) => {
+  const page = await openDuel(app, browser, screen, { benchRuns: true, benchVerdict: 'better' });
+  await showsText(page, '[data-testid="auto-tune-advice"]', 'supprimer le raisonnement');
+  expect(await page.locator('[data-testid="auto-tune"] li').count()).toBe(1);
+  expect(await calls(browser, 'set_compaction_reasoning')).toHaveLength(0);
+  await page.locator('[data-testid="auto-tune"] .duel-go').click();
+  expect(await calls(browser, 'set_compaction_reasoning')).toEqual([{ choice: 'drop' }]);
+  await showsText(page, '[data-testid="auto-tune-current"]', 'Supprimer le raisonnement');
+  await showsText(page, '[data-testid="auto-tune-notice"]', 'Appliqué');
+  await showsText(page, '[data-testid="auto-tune-advice"]', 'suppriment déjà');
+  expect(await page.locator('[data-testid="auto-tune"] .duel-go').count()).toBe(0);
+  await page.screenshot({ path: '.e2e/shots/auto-tune.png' });
+
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  expect(await calls(browser, 'set_compaction_reasoning')).toEqual([{ choice: 'drop' }, { choice: 'default' }]);
+  await showsText(page, '[data-testid="auto-tune-current"]', 'Défaut du moteur');
+
+  await page.locator('[data-testid="auto-tune"] .duel-go').click();
+  await page.getByRole('button', { name: 'Revenir au défaut du moteur' }).click();
+  expect((await calls(browser, 'set_compaction_reasoning')).at(-1)).toEqual({ choice: 'default' });
+
+  // Game layer off: the advice and Apply go away, the current setting stays.
+  await page.evaluate(() => { localStorage.setItem('claake.gameLayer', 'off'); window.dispatchEvent(new Event('storage')); });
+  expect(await page.locator('[data-testid="auto-tune-advice"], [data-testid="auto-tune"] li, [data-testid="auto-tune"] .duel-go').count()).toBe(0);
+  expect(await page.locator('[data-testid="auto-tune-current"]').count()).toBe(1);
+});
+
+test('Auto-tuning: an inconclusive duel gives no Apply button', async ({ app, browser, screen }) => {
+  const page = await openDuel(app, browser, screen, { benchRuns: true });
+  await showsText(page, '[data-testid="auto-tune-advice"]', 'Pas de recommandation');
+  expect(await page.locator('[data-testid="auto-tune"] .duel-go').count()).toBe(0);
+  expect(await calls(browser, 'set_compaction_reasoning')).toHaveLength(0);
+});
+
 test('Settings: model performance table, n warning and filters', async ({ app, browser, screen }) => {
   await openApp(app);
   await browser.locator('[title="Réglages"]').first().tap();

@@ -1107,6 +1107,24 @@ pub(super) struct MemoryRef {
     content: String,
 }
 
+/// Keep or drop the reasoning of messages kept across a compaction, as stored for the real chat.
+#[tauri::command]
+pub(super) fn get_compaction_reasoning(
+    state: State<'_, DesktopState>,
+) -> std::result::Result<prime::ReasoningAfterCompaction, String> {
+    let root = state.store.path().parent().ok_or("no data dir")?;
+    Ok(prime::read_reasoning_after_compaction(&root.join("prime").join("agent")))
+}
+
+/// Only called after the user picks it: nothing in the app changes this setting on its own.
+#[tauri::command]
+pub(super) fn set_compaction_reasoning(
+    state: State<'_, DesktopState>, choice: prime::ReasoningAfterCompaction,
+) -> std::result::Result<(), String> {
+    let root = state.store.path().parent().ok_or("no data dir")?;
+    prime::write_reasoning_after_compaction(&root.join("prime").join("agent"), choice).map_err(error_to_string)
+}
+
 /// Memory, skills, prompt notes and subagent specs Prime saved: global plus every RLM chat.
 #[tauri::command]
 pub(super) async fn list_rlm_memories(

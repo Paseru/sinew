@@ -33,6 +33,8 @@ export type MockOptions = {
   seedLessons?: boolean;
   /** Two finished bench runs of the reasoning comparison. */
   benchRuns?: boolean;
+  /** Verdict the bench comparison returns for those two runs (default: noConclusion). */
+  benchVerdict?: "better" | "worse" | "noConclusion" | "noCompaction" | "incomplete";
   /** Party state at start; inactive on "github.com/acme/app" with no invites or friends by default. */
   party?: SeedParty;
 };
@@ -124,6 +126,7 @@ export function installTauriMock(options: MockOptions) {
   // Ticket threads by id, shared by the owner and admin views.
   const ticketMessages: Record<string, any[]> = {};
   let statsCleared = false;
+  let compactionReasoning = "default";
   let factoryRuns: unknown[] = [];
   let prices: any[] = [];
   let claakyOn = true;
@@ -472,7 +475,9 @@ export function installTauriMock(options: MockOptions) {
       outcomes: run.passed.map((passed, i) => ({ taskId: `task-${i}`, passed, compactions: run.compactions, toolRounds: 6, inputTokens: run.input,
         outputTokens: 1800, cacheReadTokens: 0, cacheCreationTokens: 0, promptTokens: run.input, usage: "complete", durationMs: 42000, error: null })),
     })) : []),
-    compare_bench_runs: () => ({ verdict: "noConclusion", firstCompactions: 8, secondCompactions: 8 }),
+    compare_bench_runs: () => ({ verdict: options.benchVerdict ?? "noConclusion", firstCompactions: 8, secondCompactions: 8 }),
+    get_compaction_reasoning: () => compactionReasoning,
+    set_compaction_reasoning: (input: { choice: string }) => { compactionReasoning = input.choice; return null; },
     count_bench_tasks: () => 3,
     factory_list: () => factoryRuns,
     factory_start: (input: { workspace: string; mode: "feature" | "bug"; intent: string }) => {

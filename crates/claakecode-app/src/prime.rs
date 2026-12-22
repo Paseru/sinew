@@ -613,10 +613,10 @@ pub enum CompactionProfile {
     EarlyDropReasoning,
 }
 
-/// Merges the compaction settings into Prime's `settings.json`, keeping every other key (Prime
-/// stores its own preferences there). A missing file is created; content that is not a JSON
-/// object is left untouched.
-fn apply_prime_settings(agent_dir: &std::path::Path, profile: CompactionProfile) -> Result<()> {
+/// Reads Prime's `settings.json`, applies `edit`, and writes it back atomically. Every other key
+/// is kept (Prime stores its own preferences there). A missing file is created; content that is
+/// not a JSON object is left untouched.
+fn edit_prime_settings(agent_dir: &std::path::Path, edit: impl FnOnce(&mut Value)) -> Result<()> {
     std::fs::create_dir_all(agent_dir).context("create RLM agent dir")?;
     let target = agent_dir.join("settings.json");
     let mut document = match std::fs::read(&target) {
@@ -630,22 +630,66 @@ fn apply_prime_settings(agent_dir: &std::path::Path, profile: CompactionProfile)
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
         Err(error) => return Err(error).context("read RLM settings file"),
     };
-    if !document["compaction"].is_object() {
-        document["compaction"] = json!({});
-    }
-    let compaction = &mut document["compaction"];
-    match profile {
-        CompactionProfile::Standard => compaction["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS),
-        CompactionProfile::EarlyKeepReasoning | CompactionProfile::EarlyDropReasoning => {
-            compaction["triggerTokens"] = json!(EARLY_TRIGGER_TOKENS);
-            compaction["keepRecentTokens"] = json!(EARLY_KEEP_RECENT_TOKENS);
-            compaction["dropKeptThinking"] = json!(profile == CompactionProfile::EarlyDropReasoning);
-        }
-    }
+    edit(&mut document);
     let temp = agent_dir.join(".settings.json.tmp");
     std::fs::write(&temp, serde_json::to_vec_pretty(&document)?).context("write RLM settings file")?;
     std::fs::rename(&temp, &target).context("install RLM settings file")?;
     Ok(())
+}
+
+fn apply_prime_settings(agent_dir: &std::path::Path, profile: CompactionProfile) -> Result<()> {
+    edit_prime_settings(agent_dir, |document| {
+        if !document["compaction"].is_object() {
+            document["compaction"] = json!({});
+        }
+        let compaction = &mut document["compaction"];
+        match profile {
+            CompactionProfile::Standard => compaction["triggerTokens"] = json!(COMPACTION_TRIGGER_TOKENS),
+            CompactionProfile::EarlyKeepReasoning | CompactionProfile::EarlyDropReasoning => {
+                compaction["triggerTokens"] = json!(EARLY_TRIGGER_TOKENS);
+                compaction["keepRecentTokens"] = json!(EARLY_KEEP_RECENT_TOKENS);
+                compaction["dropKeptThinking"] = json!(profile == CompactionProfile::EarlyDropReasoning);
+            }
+        }
+    })
+}
+
+/// What happens to the reasoning of the messages kept across a compaction. `Default` leaves the
+/// engine's own behaviour: the key is absent from `settings.json`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningAfterCompaction {
+    #[default]
+    Default,
+    Keep,
+    Drop,
+}
+
+/// The user's choice, stored as `compaction.dropKeptThinking` in the real chat's `settings.json`.
+/// Standard compaction never touches that key, so the choice survives engine restarts.
+pub fn read_reasoning_after_compaction(agent_dir: &std::path::Path) -> ReasoningAfterCompaction {
+    let document = std::fs::read(agent_dir.join("settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    match document.as_ref().and_then(|d| d["compaction"]["dropKeptThinking"].as_bool()) {
+        Some(true) => ReasoningAfterCompaction::Drop,
+        Some(false) => ReasoningAfterCompaction::Keep,
+        None => ReasoningAfterCompaction::Default,
+    }
+}
+
+pub fn write_reasoning_after_compaction(agent_dir: &std::path::Path, choice: ReasoningAfterCompaction) -> Result<()> {
+    edit_prime_settings(agent_dir, |document| {
+        if !document["compaction"].is_object() {
+            document["compaction"] = json!({});
+        }
+        let compaction = document["compaction"].as_object_mut().expect("compaction is an object");
+        match choice {
+            ReasoningAfterCompaction::Default => { compaction.remove("dropKeptThinking"); }
+            ReasoningAfterCompaction::Keep => { compaction.insert("dropKeptThinking".into(), json!(false)); }
+            ReasoningAfterCompaction::Drop => { compaction.insert("dropKeptThinking".into(), json!(true)); }
+        }
+    })
 }
 
 /// Returns the response `data`. Session events arriving before the response are dropped:
@@ -1951,6 +1995,24 @@ mod tests {
         std::fs::write(dir.join("settings.json"), r#"{"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":1}}"#).unwrap();
         apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
         assert_eq!(read(), json!({"defaultThinkingLevel":"high","compaction":{"enabled":false,"triggerTokens":128000}}));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reasoning_choice_is_stored_with_the_compaction_settings_and_survives_a_start() {
+        let dir = std::env::temp_dir().join(format!("cc-prime-reasoning-{}", uuid::Uuid::new_v4()));
+        assert_eq!(read_reasoning_after_compaction(&dir), ReasoningAfterCompaction::Default);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), r#"{"defaultThinkingLevel":"high"}"#).unwrap();
+        write_reasoning_after_compaction(&dir, ReasoningAfterCompaction::Drop).unwrap();
+        assert_eq!(read_reasoning_after_compaction(&dir), ReasoningAfterCompaction::Drop);
+        apply_prime_settings(&dir, CompactionProfile::Standard).unwrap();
+        assert_eq!(read_reasoning_after_compaction(&dir), ReasoningAfterCompaction::Drop);
+        write_reasoning_after_compaction(&dir, ReasoningAfterCompaction::Keep).unwrap();
+        assert_eq!(read_reasoning_after_compaction(&dir), ReasoningAfterCompaction::Keep);
+        write_reasoning_after_compaction(&dir, ReasoningAfterCompaction::Default).unwrap();
+        let read: Value = serde_json::from_slice(&std::fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(read, json!({"defaultThinkingLevel":"high","compaction":{"triggerTokens":128000}}));
         let _ = std::fs::remove_dir_all(dir);
     }
 
