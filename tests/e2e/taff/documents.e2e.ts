@@ -13,7 +13,7 @@ const MOCK = `
     Creations: [],
   };
   const all = () => [...files.Documents, ...files.Creations];
-  const dto = (d) => ({ ...d, fullPath: '/home/e2e/Claake/Projets/Classe/' + d.path });
+  const dto = (d) => ({ ...d, fullPath: '/home/e2e/Claake Taff/Projets/Classe/' + d.path });
   const realFetch = window.fetch.bind(window);
   window.fetch = (url, init) => String(url).endsWith('notes.txt') ? Promise.resolve(new Response('Penser aux sorties de juin.')) : realFetch(url, init);
   Object.assign(window.__taff.handlers, {
@@ -69,7 +69,7 @@ test('Taff documents: add, preview, rename and delete a document', async ({ app,
   await screen.getByText('Ajouter').tap();
   await expect(screen.getByText('Planning.txt', { exact: true }).first()).toBeVisible();
   expect(await rows.count()).toBe(4);
-  expect(await calls(page, 'taff_import_documents')).toEqual([{ space: '/home/e2e/Claake/Projets/Classe', sources: ['/home/e2e/Bureau/Planning.txt'] }]);
+  expect(await calls(page, 'taff_import_documents')).toEqual([{ space: '/home/e2e/Claake Taff/Projets/Classe', sources: ['/home/e2e/Bureau/Planning.txt'] }]);
 
   await page.locator('[aria-label="Renommer : Élèves.xlsx"]').click();
   expect(await page.locator('.taff-dialog input').inputValue()).toBe('Élèves');
@@ -100,7 +100,7 @@ test('Taff documents: a turn shows a card for each new creation and the tab list
   await page.screenshot({ path: '.e2e/shots/taff-documents-card-light.png' });
   await card.getByText('Ouvrir').click();
   await card.getByText('Voir dans le dossier').click();
-  expect(await calls(page, 'taff_open_document')).toEqual([{ space: '/home/e2e/Claake/Projets/Classe', path: 'Creations/Fiche.docx' }]);
+  expect(await calls(page, 'taff_open_document')).toEqual([{ space: '/home/e2e/Claake Taff/Projets/Classe', path: 'Creations/Fiche.docx' }]);
   expect((await calls(page, 'taff_reveal_document')).length).toBe(1);
 
   await screen.getByText('Créations', { exact: true }).tap();

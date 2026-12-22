@@ -696,10 +696,10 @@ mod confined_tests {
     /// A home directory with two Taff projects, a personal folder and an interpreter folder.
     fn home_with_projects() -> (PathBuf, PathBuf, Scope) {
         let home = canonical(&std::env::temp_dir()).join(format!("claakecode-confined-{}", uuid::Uuid::new_v4()));
-        for dir in ["Claake/Projets/A", "Claake/Projets/B", "Documents", ".pyenv/bin", ".cache", "data"] {
+        for dir in ["Claake Taff/Projets/A", "Claake Taff/Projets/B", "Documents", ".pyenv/bin", ".cache", "data"] {
             std::fs::create_dir_all(home.join(dir)).unwrap();
         }
-        for file in ["Claake/Projets/A/mine.txt", "Claake/Projets/B/notes.txt", "Documents/letter.txt", ".pyenv/bin/tool"] {
+        for file in ["Claake Taff/Projets/A/mine.txt", "Claake Taff/Projets/B/notes.txt", "Documents/letter.txt", ".pyenv/bin/tool"] {
             std::fs::write(home.join(file), "content").unwrap();
         }
         let scope = Scope {
@@ -709,7 +709,7 @@ mod confined_tests {
             kernel: false,
             confined: true,
         };
-        (home.clone(), home.join("Claake/Projets/A"), scope)
+        (home.clone(), home.join("Claake Taff/Projets/A"), scope)
     }
 
     fn command(space: &Path, scope: &Scope, script: &str) -> Option<std::process::Command> {
@@ -742,7 +742,7 @@ mod confined_tests {
             eprintln!("skipped: the sandbox does not start here");
             return;
         }
-        let (other, letter) = (home.join("Claake/Projets/B"), home.join("Documents/letter.txt"));
+        let (other, letter) = (home.join("Claake Taff/Projets/B"), home.join("Documents/letter.txt"));
         for script in [
             "cat mine.txt && echo new > new.txt && cat new.txt".to_string(),
             "python3 -c 'import os; os.path.realpath(\"mine.txt\"); open(\"py.txt\", \"w\").write(\"x\")'".to_string(),

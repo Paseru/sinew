@@ -47,9 +47,9 @@ struct Meta {
     created_at_ms: u64,
 }
 
-/// Folder that holds everything Taff creates.
+/// Folder that holds everything Taff creates. Not `Claake`: that name can already be a code project.
 pub fn root_in(home: &Path) -> PathBuf {
-    home.join("Claake")
+    home.join("Claake Taff")
 }
 
 /// True when `workspace` is a Taff space (free conversations or a project).

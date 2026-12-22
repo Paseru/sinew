@@ -28,7 +28,7 @@ function installTaffMock(options: TaffMockOptions) {
   const emit = (event: string, payload: unknown) =>
     (listeners.get(event) ?? []).forEach((id) => callbacks.get(id)?.({ event, id, payload }));
 
-  const ROOT = '/home/e2e/Claake';
+  const ROOT = '/home/e2e/Claake Taff';
   const FREE = `${ROOT}/Conversations`;
   const model = { provider: 'anthropic', name: 'claude-sonnet-5' };
   const modes = { act: model, ask: model, plan: model, goal: model };

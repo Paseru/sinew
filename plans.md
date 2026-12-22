@@ -52,7 +52,7 @@ Points d'accroche communs, une ligne par tranche :
 ## Données
 
 ```text
-~/Claake/
+~/Claake Taff/
   Conversations/            conversations sans projet
   Projets/<nom>/            .claake.json (id, titre, date), AGENTS.md (mémoire), Documents/, Creations/
   Archives/                 projets archivés, jamais supprimés par l'app

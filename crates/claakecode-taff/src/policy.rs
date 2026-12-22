@@ -127,10 +127,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// `<temp>/Claake` with the projects A and B.
+    /// `<temp>/Claake Taff` with the projects A and B.
     fn two_projects() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
         let home = tempfile::tempdir().unwrap();
-        let root = home.path().canonicalize().unwrap().join("Claake");
+        let root = spaces::root_in(&home.path().canonicalize().unwrap());
         let a = spaces::create(&root, "A", "", 1).unwrap().path;
         let b = spaces::create(&root, "B", "", 2).unwrap().path;
         fs::write(b.join("Documents/notes.txt"), "secret").unwrap();

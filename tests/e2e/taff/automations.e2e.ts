@@ -6,7 +6,7 @@ import { openTaff } from './taffMock';
 const MOCK = `
   (() => {
     const w = window;
-    const FREE = '/home/e2e/Claake/Conversations';
+    const FREE = '/home/e2e/Claake Taff/Conversations';
     const next = Date.now() + 86400000;
     let counter = 0;
     const list = [{
@@ -55,7 +55,7 @@ test('Taff automations: create, test, open the result, switch off and delete', a
   await expect(screen.getByText('Chaque lundi et mardi à 08:00', { exact: false })).toBeVisible();
   const [created] = await calls(page, 'taff_create_automation');
   expect(created.draft).toEqual({
-    title: 'Planning de la semaine', request: 'Prépare le planning.', spacePath: '/home/e2e/Claake/Conversations',
+    title: 'Planning de la semaine', request: 'Prépare le planning.', spacePath: '/home/e2e/Claake Taff/Conversations',
     schedule: { repeat: { kind: 'weekly', days: [1, 2] }, hour: 8, minute: 0 },
   });
 
