@@ -708,7 +708,7 @@ mod run_loop {
     async fn a_turn_that_nobody_watches_only_reads() {
         let base = std::env::temp_dir().join(format!("claakecode-unattended-{}", uuid::Uuid::new_v4()));
         let taff = claakecode_taff::spaces::root_in(&base);
-        let space = claakecode_taff::spaces::companion_space(&taff).unwrap();
+        let space = claakecode_taff::spaces::companion_space(&taff).unwrap().canonicalize().unwrap();
         std::fs::write(space.join("Documents/note.txt"), "needle").unwrap();
         let address = json!({ "url": "http://127.0.0.1:9/?secret" });
         // The two pages in a row would run side by side, and the file would be written early.
