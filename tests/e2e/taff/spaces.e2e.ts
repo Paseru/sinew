@@ -47,6 +47,48 @@ test('Taff: create, rename then archive a project', async ({ app, screen, browse
   expect(await page.locator('.taff-side').innerText()).toContain('Coaching');
 });
 
+test('The conversations look the same in Taff and in Code', async ({ app, screen, browser }) => {
+  const page = await openTaff(app, {
+    projects: [{ id: 'p1', name: 'Classe de CM2' }, { id: 'p2', name: 'Coaching' }],
+    conversations: [
+      { title: 'Préparer la réunion de rentrée', minutesAgo: 0 },
+      { title: 'Exercices sur les fractions pour jeudi', minutesAgo: 12 },
+      { title: 'Lettre aux parents', minutesAgo: 190 },
+      { title: 'Budget de la sortie', minutesAgo: 1600 },
+      { title: 'Idées de jeux de cour', minutesAgo: 14000 },
+    ],
+  });
+  await expect(screen.getByText('Lettre aux parents')).toBeVisible();
+  await browser.locator('.taff textarea').first().fill('Bonjour');
+  await browser.locator('.taff textarea').first().press('Enter');
+  await expect(browser.locator('.taff-side__chats .conv-row__spinner')).toBeVisible();
+  await page.locator('.taff-side__chats .conv-row').nth(2).hover();
+  await page.screenshot({ path: '.e2e/shots/taff-side-light.png' });
+  await page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: '.e2e/shots/taff-side-dark.png' });
+  await page.evaluate("window.__taff.finish(); document.documentElement.setAttribute('data-theme', 'light')");
+
+  const look = (list: string) => page.evaluate(`(() => {
+    const row = document.querySelector('${list} .conv-row[data-active="true"]');
+    const css = (el, names) => names.map((name) => getComputedStyle(el)[name]);
+    const [box, list] = [row.getBoundingClientRect(), row.closest('.sidebar__body').getBoundingClientRect()];
+    return [
+      [box.height, box.left - list.left, list.right - box.right],
+      css(row, ['minHeight', 'padding', 'gap', 'borderRadius', 'boxShadow']),
+      css(row.querySelector('.conv-row__title'), ['fontFamily', 'fontSize', 'fontWeight']),
+      css(row.querySelector('.conv-row__time'), ['fontSize']),
+      css(row.querySelector('.conv-row__sub'), ['fontSize']),
+      Boolean(row.querySelector('.conv-row__avatar svg')),
+    ];
+  })()`);
+  const inTaff = await look('.taff-side__chats');
+  await page.locator('.taff .app-mode button').first().click();
+  await expect(browser.locator('.app-code .conv-row[data-active="true"]')).toBeVisible();
+  await page.screenshot({ path: '.e2e/shots/code-side-light.png' });
+  expect(inTaff).toEqual(await look('.app-code'));
+});
+
 test('The switch goes from Taff to Code and back without losing the draft in Code', async ({ app, screen, browser }) => {
   const page = await openTaff(app);
   await expect(screen.getByText('On travaille sur quoi ?')).toBeVisible();

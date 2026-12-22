@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "@iconify/react";
+import { BlobAvatar, shortRelativeTime } from "../../components/BlobAvatar";
+import { useT } from "../../lib/i18n";
 import type { ConversationSummary } from "../../types";
 import type { SpaceChat } from "../chat/useSpaceChat";
 import { APP_PAGES } from "../slices";
@@ -13,26 +15,40 @@ type OpenDialog =
   | { kind: "rename-project" | "archive-project"; project: TaffProject }
   | { kind: "rename-chat" | "remove-chat"; conversation: ConversationSummary };
 
-/** Row with its main action and, on hover or focus, its two secondary actions. */
-function Row({ label, active, busy, onOpen, actions }: {
+/** Same look as the conversation list of Claake Code (`conv-row`), with real buttons for the keyboard. */
+function Row({ avatar, label, kind, time, active, busy, onOpen, actions }: {
+  avatar: ReactNode;
   label: string;
+  kind?: string;
+  time?: string;
   active: boolean;
-  busy?: string;
+  busy?: boolean;
   onOpen: () => void;
   actions?: { icon: string; label: string; onClick: () => void }[];
 }) {
   return (
-    <li className="taff-row" data-active={active || undefined}>
-      <button type="button" className="taff-row__open" aria-current={active || undefined} onClick={onOpen}>
-        <span>{label}</span>
-        {busy && <span className="taff-row__busy" role="status" aria-label={busy} />}
+    <li className="conv-row taff-row" data-active={active} data-streaming={busy}>
+      <span className="conv-row__avatar">
+        {avatar}
+        {busy && <span className="conv-row__spinner" />}
+      </span>
+      <button type="button" className="conv-row__text taff-row__open" aria-current={active || undefined} onClick={onOpen}>
+        <span className="conv-row__line">
+          <span className="conv-row__title">{label}</span>
+          {time && <span className="conv-row__time">{time}</span>}
+        </span>
+        {kind && <span className="conv-row__sub">{kind}</span>}
       </button>
-      {actions?.map((action) => (
-        <button key={action.label} type="button" className="taff-row__action" title={action.label}
-          aria-label={`${action.label} : ${label}`} onClick={action.onClick}>
-          <Icon icon={action.icon} width={14} height={14} />
-        </button>
-      ))}
+      {actions && (
+        <span className="conv-row__actions">
+          {actions.map((action) => (
+            <button key={action.label} type="button" className="conv-row__btn" title={action.label}
+              aria-label={`${action.label} : ${label}`} onClick={action.onClick}>
+              <Icon icon={action.icon} width={13} height={13} />
+            </button>
+          ))}
+        </span>
+      )}
     </li>
   );
 }
@@ -54,6 +70,7 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
   };
 }) {
   const t = useText(SPACES_TEXT);
+  const shared = useT().chat.conversations;
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const close = () => setDialog(null);
   const then = (action: Promise<void>) => action.then(close);
@@ -65,36 +82,41 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
         {t.newChat}
       </button>
 
-      <header>
-        <h2>{t.projects}</h2>
-        <button type="button" title={t.newProject} aria-label={t.newProject} onClick={() => setDialog({ kind: "new-project" })}>
-          <Icon icon="solar:add-circle-linear" width={17} height={17} />
+      <header className="sidebar__head">
+        <h2 className="sidebar__head-title">{t.projects}</h2>
+        <button type="button" className="sidebar__head-btn" title={t.newProject} aria-label={t.newProject}
+          onClick={() => setDialog({ kind: "new-project" })}>
+          <Icon icon="solar:add-square-linear" width={15} height={15} />
         </button>
       </header>
-      <ul>
-        <Row label={t.noProject} active={!page && spacePath === home.freePath} onOpen={() => onOpenSpace(home.freePath)} />
+      <div className="sidebar__body taff-side__projects"><ul className="conv-list">
+        <Row avatar={<Icon icon="solar:chat-round-dots-linear" width={16} height={16} />} label={t.noProject}
+          active={!page && spacePath === home.freePath} onOpen={() => onOpenSpace(home.freePath)} />
         {home.projects.map((project) => (
-          <Row key={project.id} label={project.name} active={!page && spacePath === project.path}
-            onOpen={() => onOpenSpace(project.path)}
+          <Row key={project.id} avatar={<BlobAvatar seed={project.id} size={22} />} label={project.name}
+            active={!page && spacePath === project.path} onOpen={() => onOpenSpace(project.path)}
             actions={[
               { icon: "solar:pen-linear", label: t.rename, onClick: () => setDialog({ kind: "rename-project", project }) },
               { icon: "solar:archive-linear", label: t.archive, onClick: () => setDialog({ kind: "archive-project", project }) },
             ]} />
         ))}
-      </ul>
+      </ul></div>
 
-      <header><h2>{t.conversations}</h2></header>
-      <ul className="taff-side__chats">
-        {chat.boot?.conversations.map((conversation) => (
-          <Row key={conversation.id} label={conversation.title} active={!page && conversation.id === activeChat}
-            busy={chat.running.has(conversation.id) ? t.working : undefined}
-            onOpen={() => onOpenChat(conversation.id)}
-            actions={[
-              { icon: "solar:pen-linear", label: t.rename, onClick: () => setDialog({ kind: "rename-chat", conversation }) },
-              { icon: "solar:trash-bin-trash-linear", label: t.remove, onClick: () => setDialog({ kind: "remove-chat", conversation }) },
-            ]} />
-        ))}
-      </ul>
+      <header className="sidebar__head"><h2 className="sidebar__head-title">{t.conversations}</h2></header>
+      <div className="sidebar__body taff-side__chats"><ul className="conv-list">
+        {chat.boot?.conversations.map((conversation) => {
+          const busy = chat.running.has(conversation.id);
+          return (
+            <Row key={conversation.id} avatar={<BlobAvatar seed={conversation.id} size={22} />} label={conversation.title}
+              kind={shared.conversation} time={busy ? t.working : shortRelativeTime(conversation.updatedAtMs)} busy={busy}
+              active={!page && conversation.id === activeChat} onOpen={() => onOpenChat(conversation.id)}
+              actions={[
+                { icon: "solar:pen-linear", label: t.rename, onClick: () => setDialog({ kind: "rename-chat", conversation }) },
+                { icon: "solar:trash-bin-minimalistic-linear", label: t.remove, onClick: () => setDialog({ kind: "remove-chat", conversation }) },
+              ]} />
+          );
+        })}
+      </ul></div>
 
       <footer>
         {[...APP_PAGES.map(({ id, icon, label }) => ({ id, icon, label: label })),

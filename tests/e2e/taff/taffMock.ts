@@ -5,6 +5,8 @@ import { installTauriMock } from '../tauriMock';
 export type TaffMockOptions = {
   /** Projects on disk at start, newest first. */
   projects?: { id: string; name: string }[];
+  /** Free conversations at start, newest first. */
+  conversations?: { title: string; minutesAgo: number }[];
   /** Tool names the fake agent runs before it answers. */
   tools?: string[];
 };
@@ -35,15 +37,16 @@ function installTaffMock(options: TaffMockOptions) {
   let counter = 0;
   const projects = (options.projects ?? []).map((p, i) => ({ ...p, path: `${ROOT}/Projets/${p.name}`, createdAtMs: 100 - i }));
   const spaces = new Map<string, any[]>();
-  const conversation = (path: string) => ({
-    id: `t-${++counter}`, workspaceId: path, title: 'Nouvelle conversation', model, modeModelSettings: modes, systemPrompt: '',
+  const conversation = (path: string, title = 'Nouvelle conversation', minutesAgo = 0) => ({
+    id: `t-${++counter}`, workspaceId: path, title, updatedAtMs: Date.now() - minutesAgo * 60_000, model, modeModelSettings: modes, systemPrompt: '',
     planWorkflow: { status: 'idle' }, goalWorkflow: { status: 'idle' }, history: [] as any[],
   });
+  if (options.conversations) spaces.set(FREE, options.conversations.map((c) => conversation(FREE, c.title, c.minutesAgo)));
   const chats = (path: string) => {
     if (!spaces.has(path)) spaces.set(path, [conversation(path)]);
     return spaces.get(path)!;
   };
-  const summaries = (path: string) => chats(path).map((c) => ({ id: c.id, title: c.title, updatedAtMs: 1, harness: 'classic' }));
+  const summaries = (path: string) => chats(path).map((c) => ({ id: c.id, title: c.title, updatedAtMs: c.updatedAtMs, harness: 'classic' }));
   const boot = (path: string, active = chats(path)[0]) => ({
     workspace: { path, name: path.split('/').pop() }, conversations: summaries(path),
     activeConversation: structuredClone(active), modeModelSettings: modes,
