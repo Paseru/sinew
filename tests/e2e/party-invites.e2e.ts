@@ -126,3 +126,47 @@ test('Party friends: accepting an incoming friend request calls party_accept_fri
   await invite.waitFor();
   expect(await invite.isDisabled()).toBe(true);
 });
+
+const openChat = async (page: any) => {
+  await openPartyCenter(page);
+  await page.getByRole('tab', { name: 'Chat commun' }).click();
+};
+
+test('Party chat: messages show truthfully whether an agent post was approved', async ({ app }) => {
+  const msg = (id: string, origin: string) => ({ id, senderLogin: 'octocat', kind: 'intent', body: `status ${id}`, origin });
+  const page = await openApp(app, {
+    party: { active: true, messages: [msg('a', 'human'), msg('b', 'agent_posted'), msg('c', 'agent_draft_approved')] },
+  });
+  await openChat(page);
+  const bubble = (id: string) => page.locator('.xblade-bubble').filter({ hasText: `status ${id}` });
+  await bubble('b').waitFor();
+  expect(await bubble('a').getByTestId('party-origin-badge').count()).toBe(0);
+  await bubble('b').getByText('Agent · non approuvé').waitFor();
+  expect(await bubble('b').getByTestId('party-origin-badge').getAttribute('data-approved')).toBe('false');
+  await bubble('c').getByText('Agent · approuvé').waitFor();
+  expect(await bubble('c').getByTestId('party-origin-badge').getAttribute('data-approved')).toBe('true');
+});
+
+test('Party chat: the approved marker needs a click on the unchanged agent draft', async ({ app }) => {
+  const page = await openApp(app, { seedClassic: true, party: { active: true } });
+  await openChat(page);
+  const box = page.locator('textarea.xblade-textarea');
+  const send = page.locator('.xblade-composer__row').getByRole('button', { name: 'Envoyer', exact: true });
+
+  // Typed text is the user's own.
+  await box.fill('hello team');
+  await send.click();
+  // The agent draft, sent unchanged, is approved by that click.
+  await page.getByRole('button', { name: 'Synthèse agent' }).click();
+  await send.click();
+  // An edited draft is the user's text again.
+  await page.getByRole('button', { name: 'Synthèse agent' }).click();
+  await box.fill('Il faut charger runs.csv pour la calculer. Edited.');
+  await send.click();
+  // The banner button sends the agent summary as is, on an explicit click.
+  await page.getByRole('button', { name: 'Envoyer au chat commun' }).click();
+
+  await page.waitForFunction(() => (window as any).__mock.calls.filter((c: any) => c.cmd === 'party_post_message').length === 4);
+  const posts = await calls(page, 'party_post_message');
+  expect(posts.map((p: any) => p.origin)).toEqual(['human', 'agent_draft_approved', 'human', 'agent_draft_approved']);
+});

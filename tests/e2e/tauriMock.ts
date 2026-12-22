@@ -43,6 +43,8 @@ export type SeedParty = {
   /** Fingerprint of the open repository (the workspace). */
   repoFingerprint?: string;
   localLogin?: string;
+  /** Messages already in the shared chat (only used when active). */
+  messages?: Array<{ id: string; senderLogin: string; kind: string; body: string; origin: string }>;
   invites?: Array<{ id: string; slug: string; fromLogin: string; repoFingerprint?: string }>;
   friends?: Array<{ id: string; login: string; status: "pending_in" | "pending_out" | "accepted"; online?: boolean }>;
 };
@@ -200,7 +202,8 @@ export function installTauriMock(options: MockOptions) {
     active: !!seedParty.active, partyId: seedParty.active ? "p-1" : null, slug: seedParty.active ? "feature" : null,
     baseBranch: seedParty.active ? "main" : null, repoFingerprint: partyFingerprint, publishMode: "manual",
     maxAutoReplies: 3, autoRepliesUsed: 0, shareContextWithAgent: false,
-    members: seedParty.active ? [partyMember(partyLocal, true)] : [], messages: [],
+    members: seedParty.active ? [partyMember(partyLocal, true)] : [],
+    messages: (seedParty.messages ?? []).map((m) => ({ claimedFiles: [], createdAtMs: now, ...m })),
     connection: seedParty.active ? "connected" : "offline", keyReady: !!seedParty.active, localLogin: partyLocal,
     pendingInvites: [] as Array<{ login: string; expiresAtMs: number }>,
   };

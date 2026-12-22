@@ -645,7 +645,7 @@ export const api = {
     kind: PartyMessageKind,
     body: string,
     claimedFiles: string[],
-    origin: PartyMessageOrigin,
+    origin: Extract<PartyMessageOrigin, "human" | "agent_draft_approved">,
   ) {
     return invoke<PartyStateView>("party_post_message", { workspacePath, kind, body, claimedFiles, origin });
   },

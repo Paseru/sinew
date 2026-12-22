@@ -5,6 +5,7 @@ import {
   MAX_PARTY_CONFLICT_CHARS,
   MAX_PARTY_MEMBERS,
   MAX_PARTY_MESSAGE_CHARS,
+  agentOriginBadge,
   canPublishToParty,
   formatPartyBannerSummary,
   friendInviteAction,
@@ -190,6 +191,7 @@ export function PartyCenterView({
   const [friendInput, setFriendInput] = useState("");
   const [msgKind, setMsgKind] = useState<PartyMessageKind>("chat");
   const [msgBody, setMsgBody] = useState("");
+  const [agentDraft, setAgentDraft] = useState<string | null>(null);
   const [claimInput, setClaimInput] = useState("");
   const [clock, setClock] = useState(() => formatClock(new Date()));
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -233,7 +235,9 @@ export function PartyCenterView({
       .split(",")
       .map((f) => f.trim())
       .filter(Boolean);
-    onPostMessage(msgKind, msgBody, files, false);
+    // Approved only when the user sends the agent draft unchanged; any edit makes it their own text.
+    onPostMessage(msgKind, msgBody, files, agentDraft !== null && msgBody === agentDraft);
+    setAgentDraft(null);
     setMsgBody("");
     setClaimInput("");
   };
@@ -670,6 +674,7 @@ export function PartyCenterView({
                       (member) => member.login.toLowerCase() === m.senderLogin.toLowerCase(),
                     );
                     const tag = harnessTag(senderMember?.harness ?? surface);
+                    const agentBadge = agentOriginBadge(m.origin);
                     return (
                       <div
                         key={m.id}
@@ -686,6 +691,15 @@ export function PartyCenterView({
                               >
                                 {tag}
                               </span>
+                              {agentBadge && (
+                                <span
+                                  className="xblade-bubble__kind"
+                                  data-testid="party-origin-badge"
+                                  data-approved={agentBadge.approved}
+                                >
+                                  {agentBadge.label}
+                                </span>
+                              )}
                             </span>
                             <span>{shortRelativeTime(m.createdAtMs)}</span>
                           </div>
@@ -781,8 +795,10 @@ export function PartyCenterView({
                             type="button"
                             className="party-btn party-btn--sm"
                             onClick={() => {
+                              const draft = lastAgentExcerpt.slice(0, maxLen);
                               setMsgKind("intent");
-                              setMsgBody(lastAgentExcerpt.slice(0, maxLen));
+                              setMsgBody(draft);
+                              setAgentDraft(draft);
                             }}
                           >
                             Synthèse agent
