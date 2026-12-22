@@ -458,6 +458,8 @@ export function installTauriMock(options: MockOptions) {
       ];
     },
     get_claaky_enabled: () => claakyOn,
+    get_sandbox_enabled: () => true,
+    get_verify_command: () => "",
     set_claaky_enabled: ({ enabled }) => { claakyOn = enabled; return null; },
     list_rlm_memories: () => memories.map((m) => ({ ...m })),
     edit_rlm_memory: ({ input }) => {

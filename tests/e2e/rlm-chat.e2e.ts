@@ -348,7 +348,7 @@ test('Settings: RLM details brings cells, usage and finished sub-agents back, an
   await openApp(app);
   const page = surfaceOf(engine)!.page();
   await page.locator('[title="Réglages"]').first().click();
-  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /^\s*Outils\s*$/ }).click();
+  await page.locator('nav[aria-label="Sections des réglages"] button', { hasText: /^\s*Outils/ }).first().click();
   const toggle = page.getByLabel('Détails RLM');
   expect(await toggle.isChecked()).toBe(false);
   await toggle.click();
