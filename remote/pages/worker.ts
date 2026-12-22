@@ -1,10 +1,12 @@
 /// <reference types="@cloudflare/workers-types" />
-// Keeps the encrypted files behind the links of Claake Taff. The key is in the part of the link after `#`, which
+export { Room } from "./room";
+// Keeps the encrypted files and discussions behind the links of Claake Taff. The key is in the part of the link after `#`, which
 // browsers never send: this Worker cannot read what it stores. Format of a file: `crates/claakecode-taff/src/share.rs`.
 
 interface Env {
   ASSETS: Fetcher;
   FILES: KVNamespace;
+  ROOMS: DurableObjectNamespace;
   UPLOADS: RateLimit;
 }
 
@@ -29,9 +31,18 @@ export default {
     if (pathname === "/v1/files") return request.method === "POST" ? create(request, env) : status(405);
     const id = pathname.match(/^\/v1\/files\/([^/]+)$/)?.[1];
     if (id !== undefined) return ID.test(id) ? file(request, env, id) : status(404);
+    if (pathname === "/v1/rooms") return request.method === "POST" ? createRoom(request, env) : status(405);
+    const room = pathname.match(/^\/v1\/rooms\/([^/]+)$/)?.[1];
+    if (room !== undefined) return ID.test(room) ? env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request) : status(404);
     if (request.method !== "GET") return status(405);
     if (pathname === "/frame") return asset(request, env, "/frame.html", CONTENT_POLICY);
-    if (pathname === "/viewer.js" || pathname === "/viewer.css") return asset(request, env, pathname, VIEWER_POLICY);
+    if (/^\/(viewer|room|seal)\.(js|css)$/.test(pathname)) return asset(request, env, pathname, VIEWER_POLICY);
+    if (pathname.startsWith("/s/") && ID.test(pathname.slice(3))) {
+      // Safari does not count a socket to this same address as 'self'.
+      const { host, protocol } = new URL(request.url);
+      const socket = `${protocol === "https:" ? "wss" : "ws"}://${host}`;
+      return asset(request, env, "/room.html", VIEWER_POLICY.replace("connect-src 'self'", `connect-src 'self' ${socket}`));
+    }
     return ID.test(pathname.slice(1)) ? asset(request, env, "/viewer.html", VIEWER_POLICY) : status(404);
   },
 } satisfies ExportedHandler<Env>;
@@ -55,6 +66,16 @@ async function create(request: Request, env: Env): Promise<Response> {
   const editToken = random(32);
   await env.FILES.put(id, bytes, { expirationTtl: KEPT_SECONDS, metadata: { token: await digest(editToken) } });
   return Response.json({ id, editToken }, { status: 201 });
+}
+
+async function createRoom(request: Request, env: Env): Promise<Response> {
+  const { success } = await env.UPLOADS.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" });
+  if (!success) return status(429);
+  const id = random(12);
+  const ownerToken = random(32);
+  const headers = { authorization: `Bearer ${ownerToken}` };
+  await env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(request.url, { method: "POST", headers });
+  return Response.json({ id, ownerToken }, { status: 201 });
 }
 
 async function file(request: Request, env: Env, id: string): Promise<Response> {

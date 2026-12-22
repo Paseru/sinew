@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -238,6 +239,8 @@ export type SimpleChat = {
   placeholder: string;
   /** Shown after a turn ends, given the time the turn started. */
   turnEnd?: (startedAtMs: number) => ReactNode;
+  /** Shown under the last words of each answer, while no turn runs. */
+  answerActions?: (text: string, last: boolean) => ReactNode;
   /** Replaces the card of an action that waits for the user. */
   approval: (
     block: Extract<ChatBlock, { kind: "tool" }>,
@@ -3525,6 +3528,7 @@ export function ChatPane({
                   }
                   shows={simple?.shows}
                   approval={simple?.approval}
+                  answerActions={turnBusy ? undefined : simple?.answerActions}
                   onOpenFile={onOpenFile}
                   onAnswerQuestion={viewingSubAgent ? () => {} : handleQuestionAnswer}
                   onToolApproval={handleToolApproval}
@@ -6264,10 +6268,12 @@ function ChatBlocks({
   onStopVerify,
   shows,
   approval,
+  answerActions,
 }: {
   blocks: ChatBlock[];
   shows?: SimpleChat["shows"];
   approval?: SimpleChat["approval"];
+  answerActions?: SimpleChat["answerActions"];
   onPreviewImage: (path: string) => void;
   onRewindMessage: (block: Extract<ChatBlock, { kind: "user-text" }>) => void;
   rewindDisabled: boolean;
@@ -6332,7 +6338,7 @@ function ChatBlocks({
             </div>
           );
         }
-        return (
+        const view = (
           <BlockView
             key={item.block.id + ":" + index}
             block={item.block}
@@ -6357,6 +6363,15 @@ function ChatBlocks({
             activeAgentName={activeAgentName}
             onStopVerify={onStopVerify}
           />
+        );
+        const next = items[index + 1];
+        const endsAnswer = block.kind === "assistant-text" && (!next || (next.kind !== "questionnaire" && next.block.kind === "user-text"));
+        if (!answerActions || !endsAnswer) return view;
+        return (
+          <Fragment key={block.id + ":" + index}>
+            {view}
+            {answerActions(block.text, !next)}
+          </Fragment>
         );
       })}
     </>

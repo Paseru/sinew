@@ -166,7 +166,7 @@ pub fn renamed(root: &Path, from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn random(bytes: &mut [u8]) -> Result<()> {
+pub(crate) fn random(bytes: &mut [u8]) -> Result<()> {
     SystemRandom::new()
         .fill(bytes)
         .map_err(|_| anyhow!("no random numbers"))

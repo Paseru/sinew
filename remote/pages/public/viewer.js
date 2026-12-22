@@ -1,3 +1,5 @@
+import { openSealed } from "/seal.js";
+
 // Opens a shared creation: downloads the encrypted file, decrypts it with the key of the link, shows it.
 
 const TEXT = {
@@ -16,18 +18,6 @@ const TEXT = {
 };
 
 const PICTURES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
-
-const fromBase64Url = (text) =>
-  Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
-
-/** The reverse of `seal` in crates/claakecode-taff/src/share.rs. Fails when the key is not the right one. */
-export async function openSealed(bytes, key) {
-  const secret = await crypto.subtle.importKey("raw", fromBase64Url(key), "AES-GCM", false, ["decrypt"]);
-  const additionalData = new TextEncoder().encode("claake-page-v1");
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12), additionalData }, secret, bytes.slice(12));
-  const start = 4 + new DataView(plain).getUint32(0);
-  return { name: new TextDecoder().decode(plain.slice(4, start)), content: plain.slice(start) };
-}
 
 async function main() {
   const language = navigator.language.startsWith("fr") ? "fr" : "en";
@@ -100,4 +90,4 @@ function show({ name, content }, place, t) {
   }
 }
 
-if (globalThis.document) void main();
+void main();

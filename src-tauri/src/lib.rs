@@ -394,6 +394,7 @@ pub fn run() {
             account::spawn_ticket_watcher(app.handle().clone());
             ticket_events::spawn(app.handle().clone());
             taff::automations::spawn(app.handle().clone());
+            taff::rooms::spawn(app.handle());
             conversations::spawn_skill_repository_auto_update(app.handle().clone());
             companion_entry::setup(app.handle())?;
 
@@ -493,6 +494,13 @@ pub fn run() {
             taff::companion::taff_companion_set,
             taff::companion::taff_companion_seen,
             taff::companion::taff_companion_look,
+            taff::rooms::taff_rooms,
+            taff::rooms::taff_room_messages,
+            taff::rooms::taff_room_create,
+            taff::rooms::taff_room_join,
+            taff::rooms::taff_room_send,
+            taff::rooms::taff_room_seen,
+            taff::rooms::taff_room_leave,
             taff::research::taff_sources,
             taff::research::taff_remove_source,
             taff::pages::taff_links,

@@ -31,7 +31,7 @@ pub(crate) fn serve(request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 }
 
 /// Address of the sharing server. The variable is for local tests.
-fn server() -> String {
+pub(super) fn server() -> String {
     std::env::var("CLAAKE_PAGES_URL")
         .unwrap_or_else(|_| "https://claake-pages.claakecode.workers.dev".into())
 }
@@ -160,7 +160,7 @@ async fn call(
 }
 
 /// Codes the screen turns into sentences.
-fn refusal(status: reqwest::StatusCode) -> String {
+pub(super) fn refusal(status: reqwest::StatusCode) -> String {
     match status.as_u16() {
         413 => "too_big",
         429 => "too_many",
