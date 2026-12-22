@@ -352,6 +352,7 @@ type InlineMention = {
 type ContextEstimateState =
   | { status: "loading"; estimate: ContextEstimate | null }
   | { status: "ready"; estimate: ContextEstimate }
+  | { status: "compacted"; estimate: null }
   | { status: "error"; estimate: ContextEstimate | null };
 
 type ConversationContextEstimateState = ContextEstimateState & {
@@ -1592,6 +1593,12 @@ export function ChatPane({
         const estimate = contextEstimateFromTokenUsageEvent(event);
         if (cid === contextEstimateConversationIdRef.current) {
           setContextEstimate({ conversationId: cid, status: "ready", estimate });
+        }
+        return;
+      }
+      if (event.type === "context_compacted") {
+        if (cid === contextEstimateConversationIdRef.current) {
+          setContextEstimate({ conversationId: cid, status: "compacted", estimate: null });
         }
         return;
       }
@@ -4397,22 +4404,22 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
       ? estimate.preferredWindow
       : estimate.contextWindow
     : 0;
-  const ratio = estimate
-    ? Math.min(1, estimate.usedTokens / Math.max(windowSize, 1))
-    : 0;
-  const percent = Math.round(ratio * 100);
-  const status =
-    state.status === "loading"
-      ? "loading"
-      : state.status === "error" && hasEstimate
-        ? "error"
-        : !hasEstimate
-          ? "loading"
-          : ratio >= 0.95
-          ? "danger"
-          : ratio >= 0.8
-            ? "warn"
-            : "ok";
+  const compacted = state.status === "compacted";
+  const share = estimate ? estimate.usedTokens / Math.max(windowSize, 1) : 0;
+  const ratio = Math.min(1, share);
+  const percent = Math.round(share * 100);
+  // RLM: the size comes with each answer, so nothing is loading while there is none.
+  const status = !hasEstimate
+    ? rlm
+      ? "empty"
+      : "loading"
+    : state.status === "loading" || state.status === "error"
+      ? state.status
+      : ratio >= 0.95
+        ? "danger"
+        : ratio >= 0.8
+          ? "warn"
+          : "ok";
   const breakdown = estimate?.breakdown?.filter((item) => item.tokens > 0) ?? [];
   return (
     <div
@@ -4423,9 +4430,9 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
           "--context-fill": `${Math.round(ratio * 360)}deg`,
         } as CSSProperties
       }
-      tabIndex={hasEstimate ? 0 : -1}
-      aria-hidden={hasEstimate ? undefined : true}
-      aria-label={estimate ? t.chat.context.label(percent) : undefined}
+      tabIndex={hasEstimate || compacted ? 0 : -1}
+      aria-hidden={hasEstimate || compacted ? undefined : true}
+      aria-label={estimate ? t.chat.context.label(percent) : compacted ? t.chat.context.title : undefined}
     >
       <span className="context-meter__ring" aria-hidden="true" />
       {estimate ? (
@@ -4443,7 +4450,11 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
           </div>
           {rlm && (
             <div className="context-meter__summary">
-              <span>{t.chat.context.rlmAuto(formatCompactTokenCount(windowSize))}</span>
+              <span>
+                {share > 1
+                  ? t.chat.context.rlmOver
+                  : t.chat.context.rlmAuto(formatCompactTokenCount(windowSize))}
+              </span>
             </div>
           )}
           {breakdown.length > 0 && (
@@ -4458,7 +4469,7 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
                         "--segment-color": contextBreakdownColor(item.key),
                         "--segment-width": `${Math.max(
                           1,
-                          (item.tokens / Math.max(windowSize, 1)) *
+                          (item.tokens / Math.max(windowSize, estimate.usedTokens, 1)) *
                             100,
                         )}%`,
                       } as CSSProperties
@@ -4489,6 +4500,15 @@ function ContextMeter({ state, rlm = false }: { state: ContextEstimateState; rlm
               </div>
             </>
           )}
+        </div>
+      ) : compacted ? (
+        <div className="context-meter__popover" role="tooltip">
+          <div className="context-meter__head">
+            <span className="context-meter__title">{t.chat.context.title}</span>
+          </div>
+          <div className="context-meter__summary">
+            <span>{t.chat.context.compacted}</span>
+          </div>
         </div>
       ) : null}
     </div>

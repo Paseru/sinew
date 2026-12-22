@@ -96,6 +96,8 @@ pub enum AgentEvent {
     CompactionFailed {
         message: String,
     },
+    /// The RLM engine compacted the chat: its last known context size is out of date.
+    ContextCompacted,
     /// Direct sub-agents of an RLM chat, whole list each time it changes.
     RlmAgents {
         agents: Vec<RlmAgentInfo>,

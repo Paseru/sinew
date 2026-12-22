@@ -368,6 +368,8 @@ export const chat: typeof en = {
     label: (percent: number) => `Contexte ${percent} %`,
     full: (percent: number) => `${percent} % plein`,
     rlmAuto: (window: string) => `Prime compacte ce chat automatiquement à ${window} tokens.`,
+    rlmOver: "Seuil dépassé : ce chat sera compacté à la prochaine étape.",
+    compacted: "Contexte compacté. Sa nouvelle taille s'affichera à la prochaine réponse.",
     item_input: "Entrée",
     item_output: "Sortie",
     item_reasoning: "Raisonnement",

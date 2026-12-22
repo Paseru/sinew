@@ -1687,6 +1687,9 @@ export function applyEvent(
     case "sub_agent_event":
       return state;
 
+    case "context_compacted":
+      return state;
+
     case "compaction_failed":
       // The engine retries on every turn: keep only the latest notice.
       return {

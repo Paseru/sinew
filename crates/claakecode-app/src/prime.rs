@@ -171,7 +171,8 @@ pub enum PrimeEvent {
     TurnEnded { error: Option<String> },
     /// Prime compacted the transcript: earlier prompt text may be gone from the model's context.
     /// `failure` is set when it gave up on an error: the context then keeps growing.
-    CompactionEnded { failure: Option<String> },
+    /// Neither one: there was nothing to compact yet.
+    CompactionEnded { compacted: bool, failure: Option<String> },
     /// Valid but unmapped: kept out of the transcript, never shown as success.
     Other(String),
 }
@@ -294,6 +295,7 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
             PrimeEvent::TurnEnded { error }
         }
         "compaction_end" | "auto_compaction_end" => PrimeEvent::CompactionEnded {
+            compacted: event["result"].is_object(),
             // Automatic failures carry a message without severity; a skip is a "warning".
             failure: event["errorMessage"].as_str().filter(|_| event["errorSeverity"] != "warning").map(str::to_owned),
         },
@@ -454,8 +456,11 @@ impl RlmStream {
                     None => out.push(E::TurnFinished { duration_ms: None }),
                 }
             }
-            PrimeEvent::CompactionEnded { failure: Some(message) } => out.push(E::CompactionFailed { message }),
-            PrimeEvent::CompactionEnded { failure: None } => self.compacted = true,
+            PrimeEvent::CompactionEnded { failure: Some(message), .. } => out.push(E::CompactionFailed { message }),
+            PrimeEvent::CompactionEnded { compacted, failure: None } => {
+                self.compacted = true;
+                if compacted { out.push(E::ContextCompacted); }
+            }
             PrimeEvent::Other(_) => {}
         }
         out
@@ -1568,12 +1573,13 @@ mod tests {
         json!({"type":"session_event","activeSessionId":"s1","meta":{"sequence":7,"replayed":true},"event":event})
     }
     #[test]
-    fn a_compaction_end_is_reported_without_any_chat_event() {
+    fn a_compaction_end_tells_the_chat_that_its_context_size_changed() {
         for kind in ["compaction_end", "auto_compaction_end"] {
-            let envelope = map_session_event(&session_event(json!({"type": kind}))).unwrap();
-            assert_eq!(envelope.event, PrimeEvent::CompactionEnded { failure: None });
+            let done = json!({"type": kind, "reason": "threshold", "result": {"summary": "s", "tokensBefore": 130_000}});
+            let envelope = map_session_event(&session_event(done)).unwrap();
             let mut stream = RlmStream::default();
-            assert!(stream.push(PrimeEnvelope { sequence: Some(1), replayed: false, ..envelope }).is_empty());
+            let events = stream.push(PrimeEnvelope { sequence: Some(1), replayed: false, ..envelope });
+            assert_eq!(serde_json::to_value(events).unwrap(), json!([{"type": "context_compacted"}]));
             assert!(stream.take_compacted() && !stream.take_compacted());
         }
     }

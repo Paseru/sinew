@@ -8506,7 +8506,7 @@ button.settings-pane__about-link:disabled {
     radial-gradient(circle at center, var(--bg-0) 0 50%, transparent 52%),
     conic-gradient(
       var(--context-color) var(--context-fill),
-      rgba(232, 233, 236, 0.22) 0
+      color-mix(in srgb, var(--text-3) 45%, transparent) 0
     );
   transition: background 180ms ease;
 }
@@ -8596,7 +8596,7 @@ button.settings-pane__about-link:disabled {
   background: var(--bg-4);
 }
 .context-meter__segment {
-  flex: 0 0 var(--segment-width);
+  flex: 0 1 var(--segment-width);
   min-width: 3px;
   background: var(--segment-color);
   opacity: 0.92;
@@ -8604,7 +8604,7 @@ button.settings-pane__about-link:disabled {
 .context-meter__rows {
   margin-top: 9px;
   padding: 8px 11px 9px;
-  background: #0d0e11;
+  background: var(--bg-0);
   display: grid;
   gap: 5px;
 }

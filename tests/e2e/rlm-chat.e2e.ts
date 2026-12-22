@@ -358,6 +358,37 @@ test('RLM chat says when the engine could not compact the conversation', async (
   await page.screenshot({ path: '.e2e/shots/rlm-compaction-failed.png' });
 });
 
+test('RLM context meter: the real size over the limit, then cleared by the compaction', async ({ app, browser }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const meter = page.locator('.context-meter');
+  expect(await meter.getAttribute('data-status')).toBe('empty');
+  const composer = browser.locator('textarea').first();
+  await composer.fill('huge context');
+  await composer.press('Enter');
+  await page.getByLabel('Contexte 611 %').waitFor();
+  await meter.hover();
+  await meter.getByText('Seuil dépassé', { exact: false }).waitFor();
+  const inside = await meter.locator('.context-meter__segments').evaluate((bar) =>
+    [...bar.children].every((part) => part.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1));
+  expect(inside).toBe(true);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/rlm-context-over.png' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/rlm-context-over-dark.png' });
+
+  await composer.fill('huge context, then compacted');
+  await composer.press('Enter');
+  await page.locator('.context-meter[data-status="empty"]').waitFor();
+  await meter.hover();
+  await meter.getByText('Contexte compacté', { exact: false }).waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/rlm-context-compacted.png' });
+});
+
 test('Settings: RLM details brings cells, usage and finished sub-agents back, and survives a reload', async ({ app, browser, screen }) => {
   await openApp(app);
   const page = surfaceOf(engine)!.page();

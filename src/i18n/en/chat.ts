@@ -367,6 +367,8 @@ export const chat = {
     label: (percent: number) => `Context ${percent}%`,
     full: (percent: number) => `${percent}% Full`,
     rlmAuto: (window: string) => `Prime compacts this chat automatically at ${window} tokens.`,
+    rlmOver: "Over the limit: this chat will be compacted at the next step.",
+    compacted: "Context compacted. Its new size will show with the next answer.",
     item_input: "Input",
     item_output: "Output",
     item_reasoning: "Reasoning",
