@@ -6513,6 +6513,23 @@ button.settings-pane__about-link:disabled {
   color: var(--text-3);
 }
 
+.mode-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.mode-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
 .agent-status-line {
   display: flex;
   align-items: center;

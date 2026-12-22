@@ -94,3 +94,22 @@ test("firstCodeLine skips blanks and comments and cuts long lines", () => {
   assert.equal(firstCodeLine("# only"), undefined);
   assert.equal(firstCodeLine("y".repeat(200))?.length, 120);
 });
+
+test("an Ask or Plan change warning saved with the chat is shown again after a reload", () => {
+  const history: ChatMessage[] = [
+    { role: "user", parts: [{ type: "text", text: "explain" }] },
+    { role: "assistant", parts: [{ type: "text", text: "Here it is." }] },
+    {
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          text: "The agent changed files in Ask mode: a.rs. Ask is an instruction, not a lock. Nothing was reverted.",
+          meta: { mode_change_notice: true, ui_only: true },
+        },
+      ],
+    },
+  ];
+  const kinds = initialStateFromHistory(history).blocks.map((block) => block.kind);
+  assert.deepEqual(kinds, ["user-text", "assistant-text", "mode-notice"]);
+});

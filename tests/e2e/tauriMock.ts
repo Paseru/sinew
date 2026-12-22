@@ -81,7 +81,7 @@ export function installTauriMock(options: MockOptions) {
       systemPrompt: "",
       planWorkflow: { status: "idle" },
       goalWorkflow: { status: "idle" },
-      history: [] as Array<{ role: string; parts: Array<{ type: string; text: string }> }>,
+      history: [] as Array<{ role: string; parts: Array<{ type: string; text: string; meta?: Record<string, unknown> }> }>,
     },
   });
   const conversations = [conv("c-classic", "Classic chat", "classic")];
@@ -97,6 +97,14 @@ export function installTauriMock(options: MockOptions) {
     seeded.saved.history.push(
       { role: "user", parts: [{ type: "text", text: "question d'hier" }] },
       { role: "assistant", parts: [{ type: "text", text: "réponse persistée d'hier" }] },
+      {
+        role: "assistant",
+        parts: [{
+          type: "text",
+          text: "The agent changed files in Ask mode: notes.md. Ask is an instruction, not a lock. Nothing was reverted.",
+          meta: { mode_change_notice: true, ui_only: true },
+        }],
+      },
     );
     conversations.push(seeded);
     bindings["c-rlm-old"] = { worktreePath: "/tmp/e2e-workspace-claakecode-rlm-old", sessionPath: "/data/s.jsonl" };

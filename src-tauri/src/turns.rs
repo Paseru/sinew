@@ -126,22 +126,22 @@ pub(super) async fn send_message(
         &input.attachments,
         plan_control,
     )?;
-    let mut turn_system_prompt = with_turn_plan_reminder(&effective_system_prompt, turn_plan_reminder);
-    if state.store.learning_enabled_for(&input.conversation_id) {
-        if let Some(block) = state.store.lessons_prompt_for(&input.conversation_id, text) {
-            turn_system_prompt = format!("{turn_system_prompt}\n\n{block}");
-        }
-    }
-    if input.voice {
-        turn_system_prompt = format!("{turn_system_prompt}\n\n{}", crate::voice::VOICE_TURN_NOTE);
-    }
+    let lessons_block = if state.store.learning_enabled_for(&input.conversation_id) {
+        state
+            .store
+            .lessons_prompt_for(&input.conversation_id, &lessons_query(&conversation.history, text))
+    } else {
+        None
+    };
     let party_digest = crate::party::context_digest_for_workspace(&state, &workspace_root);
-    turn_system_prompt = format!(
-        "{turn_system_prompt}\n\n{}\nIdentifiant du chat courant : `{}`",
-        claakecode_app::PARTY_COMMUNICATION_RULE,
-        conversation.id
+    let turn_system_prompt = classic_turn_system_prompt(
+        &effective_system_prompt,
+        &conversation.id,
+        lessons_block.as_deref(),
+        turn_plan_reminder,
+        input.voice,
+        party_digest.as_deref(),
     );
-    turn_system_prompt = crate::party::append_party_context(&turn_system_prompt, party_digest.as_deref());
     let mut mode_model_settings = conversation.mode_model_settings.clone();
     let selected_model = model_with_optional_selection(
         mode_model_settings.get(policy.mode),
@@ -1356,6 +1356,46 @@ pub(super) fn with_turn_plan_reminder(base: &str, reminder: Option<String>) -> S
         return base.to_string();
     };
     format!("{base}\n\n<plan_implementation_turn>\n{reminder}\n</plan_implementation_turn>")
+}
+
+/// The classic chat system prompt. Providers cache the longest unchanged prefix of a request
+/// (tools, system prompt, then messages), so what is the same every turn comes first and what can
+/// change from one turn to the next (plan reminder, voice note, Party digest) comes last.
+pub(super) fn classic_turn_system_prompt(
+    base: &str,
+    conversation_id: &str,
+    lessons_block: Option<&str>,
+    plan_reminder: Option<String>,
+    voice: bool,
+    party_digest: Option<&str>,
+) -> String {
+    let mut prompt = format!(
+        "{base}\n\n{}\nIdentifiant du chat courant : `{conversation_id}`",
+        claakecode_app::PARTY_COMMUNICATION_RULE
+    );
+    if let Some(block) = lessons_block {
+        prompt = format!("{prompt}\n\n{block}");
+    }
+    prompt = with_turn_plan_reminder(&prompt, plan_reminder);
+    if voice {
+        prompt = format!("{prompt}\n\n{}", crate::voice::VOICE_TURN_NOTE);
+    }
+    crate::party::append_party_context(&prompt, party_digest)
+}
+
+/// What the lessons are ranked against. The first message of the chat, not the latest one: the
+/// ranking only matters past the prompt's lesson limit, and a query that changes every turn would
+/// change the lessons block, and so the whole prompt, every turn.
+pub(super) fn lessons_query(history: &[ChatMessage], current_text: &str) -> String {
+    history
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .flat_map(|message| message.parts.iter())
+        .find_map(|part| match part {
+            Part::Text { text, meta: None } if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| current_text.to_string())
 }
 
 pub(super) fn plan_reference_from_artifact(

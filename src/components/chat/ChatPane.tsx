@@ -6560,6 +6560,15 @@ function BlockView({
           </div>
         </div>
       );
+    case "mode-notice":
+      return (
+        <div className="msg" data-role="assistant">
+          <div className="mode-notice" role="status">
+            <Icon icon="solar:danger-triangle-linear" width={14} height={14} />
+            <span>{block.text}</span>
+          </div>
+        </div>
+      );
     case "turn-verify":
       return <TurnVerifyBlock block={block} onStop={onStopVerify} />;
     case "turn-grade":

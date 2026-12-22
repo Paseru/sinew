@@ -200,7 +200,15 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         let tool_descriptors = tool_settings.apply_to_descriptors(tool_descriptors);
         let question_enabled = question.is_some() && tool_settings.is_enabled(tool_names::QUESTION);
 
-        let mut current_system_prompt = system_prompt_with_todo(&system_prompt, &todo_list);
+        // Stable parts first (base, mode, goal), then what changes during the turn (todo list,
+        // team and run state): the longest unchanged prefix is what provider caching reuses.
+        let stable_system_prompt = system_prompt_for_turn(
+            &system_prompt,
+            mode,
+            &goal_workflow,
+            tool_settings.plan_mode_prompt(),
+        );
+        let mut current_system_prompt = system_prompt_with_todo(&stable_system_prompt, &todo_list);
         if let Some(teams) = &teams {
             if let Some(team_reminder) = teams.current_agent_system_reminder().await {
                 current_system_prompt.push_str("\n\n");
@@ -211,12 +219,6 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
             current_system_prompt.push_str("\n\n");
             current_system_prompt.push_str(&system_block(active));
         }
-        let current_system_prompt = system_prompt_for_turn(
-            &current_system_prompt,
-            mode,
-            &goal_workflow,
-            tool_settings.plan_mode_prompt(),
-        );
 
         if auto_compact {
             match maybe_auto_compact_history(

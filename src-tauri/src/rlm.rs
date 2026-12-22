@@ -968,6 +968,10 @@ async fn ensure_observer(
             }
             let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &event);
             if let Some(message) = mode_notice {
+                let _ = state.store.append_conversation_messages(
+                    &workspace_id, &conversation_id,
+                    &[claakecode_app::rlm_turn::mode_notice_message(&message)],
+                );
                 let _ = emit_agent_event(&app, &workspace_id, &conversation_id, &AgentEvent::Error { message });
             }
         }
