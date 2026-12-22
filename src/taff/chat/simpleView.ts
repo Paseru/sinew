@@ -34,5 +34,6 @@ export function showsInTaff(block: ChatBlock): boolean {
 /** Everyday name of what the assistant is doing right now. */
 export function currentStep(blocks: ChatBlock[]): Step {
   const running = blocks.filter((block) => block.kind === "tool" && block.status === "running").at(-1);
+  if (running?.kind === "tool" && running.approvalPending) return "wait";
   return (running?.kind === "tool" && STEP_BY_TOOL[running.name]) || "think";
 }

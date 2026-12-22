@@ -1,0 +1,11 @@
+.taff-approval { display: grid; gap: 12px; margin: 8px 0; padding: 18px 20px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 2px; color: var(--text-1); font: 400 14px/1.5 var(--font-ui); }
+.taff-approval h3 { margin: 0; color: var(--text-0); font: 400 19px/1.25 var(--taff-serif); }
+.taff-approval p { margin: 0; }
+.taff-approval summary { width: fit-content; color: var(--text-2); cursor: pointer; }
+.taff-approval summary:hover { color: var(--text-0); }
+.taff-approval details > :not(summary) { margin: 10px 0 0; }
+.taff-approval dl { display: grid; gap: 8px; max-height: 260px; overflow-y: auto; }
+.taff-approval dl > div { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr); gap: 12px; }
+.taff-approval dt { color: var(--text-2); }
+.taff-approval dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.taff-approval__actions { display: flex; justify-content: flex-end; gap: 10px; }

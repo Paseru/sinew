@@ -98,6 +98,7 @@ function installTaffMock(options: TaffMockOptions) {
       return project;
     },
     taff_rename_project: ({ id, name }) => Object.assign(projects.find((p) => p.id === id)!, { name }),
+    taff_list_documents: () => [],
     taff_archive_project: ({ id }) => void projects.splice(projects.findIndex((p) => p.id === id), 1),
   };
   /** `finish()` ends the running turn: a test can look at the chat while the agent works. */

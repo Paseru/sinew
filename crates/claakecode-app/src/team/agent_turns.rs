@@ -176,6 +176,7 @@ impl TeamTool {
             teams: Some(team_tool),
             party: None,
             tool_settings: self.tool_settings.clone(),
+            policy: crate::space_policy::space_policy(&self.workspace_root),
             event_scope: Some(AgentEventScope {
                 id: tool_call_id.to_string(),
                 agent_id: agent.id.clone(),
