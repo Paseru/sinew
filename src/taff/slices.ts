@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { ApplicationsPage } from "./apps/ApplicationsPage";
 
 /** What a slice receives: the open space (a project, or the free conversations). */
 export type SliceProps = {
@@ -20,4 +21,6 @@ export type Slice = {
 export const PROJECT_TABS: Slice[] = [];
 
 /** Pages of the sidebar, above the settings. One line per slice. */
-export const APP_PAGES: Slice[] = [];
+export const APP_PAGES: Slice[] = [
+  { id: "applications", icon: "solar:widget-4-linear", label: { fr: "Applications", en: "Applications" }, Component: ApplicationsPage },
+];

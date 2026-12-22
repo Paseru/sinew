@@ -68,7 +68,7 @@ pub(super) async fn estimate_context(
     let mut mcp_tool_names = HashSet::new();
     let mut sub_agent_tool_names = HashSet::new();
     if mode != AgentMode::Ask {
-        let mcp_settings = state.store.load_mcp_settings().map_err(error_to_string)?;
+        let mcp_settings = crate::taff::apps::mcp_settings_for(&state, &workspace_root).map_err(error_to_string)?;
         let mcp = McpToolRegistry::new(mcp_settings.clone());
         let mcp_tools = mcp.refresh_catalog(&conversation.history).await;
         mcp_tool_names = tool_name_set(&mcp_tools);
@@ -171,7 +171,7 @@ pub(super) async fn estimate_sub_agent_context(
     let mut tools = tool_descriptors_for_workspace(&workspace_root, mode, &skill_settings);
     let mut mcp_tool_names = HashSet::new();
     if mode != AgentMode::Ask {
-        let mcp_settings = state.store.load_mcp_settings().map_err(error_to_string)?;
+        let mcp_settings = crate::taff::apps::mcp_settings_for(&state, &workspace_root).map_err(error_to_string)?;
         let mcp = McpToolRegistry::new(mcp_settings);
         let mcp_tools = mcp.refresh_catalog(&input.history).await;
         mcp_tool_names = tool_name_set(&mcp_tools);

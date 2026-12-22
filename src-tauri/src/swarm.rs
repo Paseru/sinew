@@ -324,7 +324,7 @@ pub(super) async fn wake_main_agent_for_swarm_notice(
             error_to_string(err)
         })?;
 
-    let mcp_settings = state.store.load_mcp_settings().map_err(error_to_string)?;
+    let mcp_settings = crate::taff::apps::mcp_settings_for(&state, &workspace_root).map_err(error_to_string)?;
     let sub_agent_settings = state
         .store
         .load_sub_agent_settings()
@@ -674,7 +674,7 @@ pub(super) async fn stop_agent_swarm_command(
             state.store.claaky_enabled(),
         )
             .map_err(error_to_string)?;
-    let mcp_settings = state.store.load_mcp_settings().map_err(error_to_string)?;
+    let mcp_settings = crate::taff::apps::mcp_settings_for(&state, &workspace_root).map_err(error_to_string)?;
     let sub_agent_settings = state
         .store
         .load_sub_agent_settings()
