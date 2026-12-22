@@ -170,7 +170,8 @@ pub enum PrimeEvent {
     /// Terminal for the run; `error` carries a bounded message when the turn failed.
     TurnEnded { error: Option<String> },
     /// Prime compacted the transcript: earlier prompt text may be gone from the model's context.
-    CompactionEnded,
+    /// `failure` is set when it gave up on an error: the context then keeps growing.
+    CompactionEnded { failure: Option<String> },
     /// Valid but unmapped: kept out of the transcript, never shown as success.
     Other(String),
 }
@@ -292,7 +293,10 @@ pub fn map_session_event(frame: &Value) -> Option<PrimeEnvelope> {
             let error = last.and_then(stop_error);
             PrimeEvent::TurnEnded { error }
         }
-        "compaction_end" | "auto_compaction_end" => PrimeEvent::CompactionEnded,
+        "compaction_end" | "auto_compaction_end" => PrimeEvent::CompactionEnded {
+            // Automatic failures carry a message without severity; a skip is a "warning".
+            failure: event["errorMessage"].as_str().filter(|_| event["errorSeverity"] != "warning").map(str::to_owned),
+        },
         other => PrimeEvent::Other(other.into()),
     };
     Some(PrimeEnvelope {
@@ -450,7 +454,8 @@ impl RlmStream {
                     None => out.push(E::TurnFinished { duration_ms: None }),
                 }
             }
-            PrimeEvent::CompactionEnded => self.compacted = true,
+            PrimeEvent::CompactionEnded { failure: Some(message) } => out.push(E::CompactionFailed { message }),
+            PrimeEvent::CompactionEnded { failure: None } => self.compacted = true,
             PrimeEvent::Other(_) => {}
         }
         out
@@ -1566,11 +1571,23 @@ mod tests {
     fn a_compaction_end_is_reported_without_any_chat_event() {
         for kind in ["compaction_end", "auto_compaction_end"] {
             let envelope = map_session_event(&session_event(json!({"type": kind}))).unwrap();
-            assert_eq!(envelope.event, PrimeEvent::CompactionEnded);
+            assert_eq!(envelope.event, PrimeEvent::CompactionEnded { failure: None });
             let mut stream = RlmStream::default();
             assert!(stream.push(PrimeEnvelope { sequence: Some(1), replayed: false, ..envelope }).is_empty());
             assert!(stream.take_compacted() && !stream.take_compacted());
         }
+    }
+    #[test]
+    fn a_failed_compaction_reaches_the_chat_and_a_skipped_one_does_not() {
+        let end = |severity: Option<&str>| {
+            let event = json!({"type":"compaction_end","reason":"threshold","errorMessage":"Summarization failed","errorSeverity":severity});
+            let envelope = map_session_event(&session_event(event)).unwrap();
+            let mut stream = RlmStream::default();
+            let events = stream.push(PrimeEnvelope { sequence: Some(1), replayed: false, ..envelope });
+            (serde_json::to_value(events).unwrap(), stream.take_compacted())
+        };
+        assert_eq!(end(None), (json!([{"type":"compaction_failed","message":"Summarization failed"}]), false));
+        assert_eq!(end(Some("warning")).0, json!([]));
     }
     #[test]
     fn maps_captured_turn_events() {

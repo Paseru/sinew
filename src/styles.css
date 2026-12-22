@@ -10917,15 +10917,8 @@ details.rlm-banner {
 .claaky-loader { width: 26px; height: 26px; margin: -3px 2px -3px 0; }
 .claaky-empty { gap: 10px; }
 .claaky-room { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 100%; }
-.claaky-room__team { position: absolute; left: 0; right: 0; bottom: 3%; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
-.claaky-room__coop { display: flex; flex-direction: column; align-items: center; max-width: 92%; margin: 0; padding: 2px 10px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); color: var(--text-2); font-size: 10.5px; line-height: 1.5; text-align: center; }
+.claaky-room__coop { position: absolute; left: 0; right: 0; bottom: 3%; display: flex; flex-direction: column; align-items: center; width: fit-content; max-width: 92%; margin: 0 auto; padding: 2px 10px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); color: var(--text-2); font-size: 10.5px; line-height: 1.5; text-align: center; }
 .claaky-room__coop strong { color: var(--text-1); font-weight: 600; }
-.claaky-room__visitors { display: flex; justify-content: center; align-items: flex-end; gap: 6px; }
-.claaky-room__visitor { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 68px; padding: 2px 0 3px; border: 0; border-radius: var(--r-card); background: transparent; color: var(--text-1); font: inherit; cursor: pointer; pointer-events: auto; animation: claaky-visitor-in .3s var(--ease-out) both; }
-.claaky-room__visitor:hover { background: var(--bg-3); }
-.claaky-room__visitor:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
-.claaky-room__visitor-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); font-size: 10.5px; line-height: 1.5; }
-.claaky-room__visitor[data-pose="error"] .claaky-room__visitor-name { color: var(--danger); }
 .claaky-room__dungeon { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; max-width: 100%; font-size: var(--fs-xs); color: var(--text-2); }
 .claaky-room__dungeon-title { font-weight: 600; color: var(--text-1); }
 .claaky-room__dungeon-hint { flex-basis: 100%; text-align: center; }
@@ -10934,11 +10927,6 @@ details.rlm-banner {
 .claaky-room__room[data-grade="S"], .claaky-room__room[data-grade="A"] { background: var(--accent); color: var(--accent-ink); }
 .claaky-room__room[data-state="shut"] { background: transparent; border: 1px dashed var(--text-2); }
 .claaky-room__more { align-self: center; padding: 1px 8px; border-radius: var(--r-pill); background: var(--bg-float); box-shadow: var(--shadow-soft); color: var(--text-2); font-size: var(--fs-xs); pointer-events: auto; }
-@keyframes claaky-visitor-in { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
-.claaky-room__team[data-celebrate="true"] .claaky-room__visitor[data-pose="done"] { animation: claaky-visitor-in .3s var(--ease-out) both, claaky-visitor-hop .6s var(--ease-out) 1; }
-@keyframes claaky-visitor-hop { 0%, 100% { transform: none; } 40% { transform: translateY(-6px); } }
-@media (prefers-reduced-motion: reduce) { .claaky-room__visitor, .claaky-room__team[data-celebrate="true"] .claaky-room__visitor[data-pose="done"] { animation: none; } }
-.rlm-agents__item[data-flash="true"] { background: var(--accent-soft); border-radius: var(--r-card); }
 .claaky-room__canvas { display: block; max-width: 100%; height: auto !important; aspect-ratio: 1; transition: opacity .4s ease; }
 .claaky-room__label { min-height: 1.4em; font-size: var(--fs-xs); color: var(--text-2, var(--text-1)); letter-spacing: .01em; }
 .claaky-empty__actions { display: flex; gap: 8px; margin-top: 8px; }

@@ -399,6 +399,7 @@ export const chat: typeof en = {
     editFromHere: "Cliquer pour modifier à partir d'ici",
     editFromMessage: "Modifier à partir de ce message",
     conversationCompacted: "Conversation compactée",
+    compactionFailed: "Le résumé automatique du chat a échoué : le contexte continue de grossir. Essayez un autre modèle ou ouvrez un nouveau chat.",
     preparingQuestion: "Préparation de la question",
     workedFor: (duration: string) => `Travaillé pendant ${duration}`,
     slept: "en veille",

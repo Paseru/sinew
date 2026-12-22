@@ -337,11 +337,24 @@ test('RLM chat stays quiet by default: finished work folds, failures and progres
   }
   await setTheme(page, 'light');
 
-  // A finished sub-agent picked in Claaky's room opens the folded lines.
-  await page.locator('.claaky-room__visitor', { hasText: 'audit-front' }).click();
-  expect(await page.locator('.rlm-agents__item[data-agent-id="a2"]').getAttribute('data-flash')).toBe('true');
+  // The finished sub-agents unfold on click, then fold again.
+  await screen.getByText('Sous-agents · 1 terminé').tap();
+  expect(await names()).toEqual(['audit-core', 'audit-front']);
   await screen.getByText('Sous-agents · 1 terminé').tap();
   expect(await names()).toEqual(['audit-core']);
+});
+
+test('RLM chat says when the engine could not compact the conversation', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('context too big');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  await expect(screen.getByText('Le résumé automatique du chat a échoué', { exact: false })).toBeVisible();
+  await page.screenshot({ path: '.e2e/shots/rlm-compaction-failed.png' });
 });
 
 test('Settings: RLM details brings cells, usage and finished sub-agents back, and survives a reload', async ({ app, browser, screen }) => {
@@ -706,70 +719,6 @@ test('Game layer: lesson cards get a rarity from the measured gain, candidates l
   await page.setViewportSize({ width: 1280, height: 720 });
 });
 
-test('Game layer: sub-agents visit Claaky\'s room, then leave with the switch off', async ({ app, browser, screen }) => {
-  await openApp(app);
-  const page = surfaceOf(engine)!.page();
-  await page.waitForFunction(() => {
-    const canvas = document.querySelector('.claaky-empty canvas.claaky-room__canvas') as HTMLCanvasElement | null;
-    return !!canvas && canvas.style.opacity === '1';
-  });
-  expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
-  await openRlmTab(browser);
-  await browser.locator('.rlm-empty__cta').tap();
-  const composer = browser.locator('textarea').first();
-  await composer.fill('count python files');
-  await composer.press('Enter');
-  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
-  await page.locator('.claaky-room__visitor').first().waitFor();
-  await page.waitForTimeout(900);
-  const visitors: Array<{ name: string; pose: string | null }> = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>('.claaky-room__visitor')).map((el) => ({
-      name: el.querySelector('.claaky-room__visitor-name')!.textContent!,
-      pose: el.querySelector('svg.claaky')!.getAttribute('data-state'),
-    })),
-  );
-  expect(visitors).toEqual([{ name: 'audit-core', pose: 'working' }, { name: 'audit-front', pose: 'done' }]);
-  expect(await page.locator('.claaky-empty filter').count()).toBe(0);
-  for (const theme of ['light', 'dark'] as const) {
-    await setTheme(page, theme);
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: `.e2e/shots/claaky-visitors-${theme}.png` });
-  }
-  await setTheme(page, 'light');
-
-  // Frame pacing with the visitors on screen.
-  const stats: { fps: number; long: number } = await page.evaluate(`new Promise((resolve) => {
-    let frames = 0, long = 0, last = performance.now();
-    const t0 = last;
-    function tick(t) {
-      frames++;
-      if (t - last > 50) long++;
-      last = t;
-      if (t - t0 < 2000) requestAnimationFrame(tick);
-      else resolve({ fps: (frames * 1000) / (t - t0), long });
-    }
-    requestAnimationFrame(tick);
-  })`);
-  console.log('claaky room with visitors, frame pacing', JSON.stringify(stats));
-  expect(stats.fps).toBeGreaterThan(20);
-
-  // Clicking a visitor marks its line in the sub-agent strip.
-  await page.locator('.claaky-room__visitor').first().click();
-  expect(await page.locator('.rlm-agents__item[data-agent-id="a1"]').getAttribute('data-flash')).toBe('true');
-
-  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
-  await page.reload();
-  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
-  await openRlmTab(browser);
-  await browser.locator('.rlm-empty__cta').tap();
-  await composer.fill('count python files');
-  await composer.press('Enter');
-  await page.locator('.rlm-agents').getByText('audit-core', { exact: false }).waitFor();
-  await page.waitForTimeout(600);
-  expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
-  expect(await page.locator('.claaky-empty canvas.claaky-room__canvas').count()).toBe(1);
-});
-
 test('Game layer: the ghost of the median sits beside a verified turn and leaves with the switch off', async ({ app, browser, screen }) => {
   await openApp(app);
   const page = surfaceOf(engine)!.page();
@@ -809,17 +758,17 @@ test('Game layer: sub-agents share one goal and the room celebrates only a verif
   await coop.waitFor();
   await expect(screen.getByText('RLM reply to: count python files together nocheck', { exact: false })).toBeVisible();
   await page.waitForTimeout(600);
-  expect(await coop.innerText()).toBe('Même objectif · 2 terminé · 1 échec');
-  expect(await page.locator('.claaky-room__team').getAttribute('data-celebrate')).toBeNull();
+  expect(await coop.innerText()).toBe('Même objectif · 2 terminés · 1 échec');
+  expect(await coop.locator('strong').count()).toBe(0);
 
   // The check passes: celebrated, with an honest note about individual shares.
   await composer.fill('count python files together');
   await composer.press('Enter');
   await coop.locator('strong').waitFor();
   expect(await coop.innerText()).toContain('Résultat vérifié. La part de chaque agent n\'est pas mesurée.');
-  expect(await page.locator('.claaky-room__team').getAttribute('data-celebrate')).toBe('true');
-  expect(await page.locator('.claaky-room__visitor').count()).toBe(3);
-  expect(await page.locator('.claaky-room__team').innerText()).not.toMatch(/\d+\s*(points?|pts|série)/i);
+  // One Claaky lives in the room (the canvas): sub-agents never add more.
+  expect(await page.locator('.claaky-room svg.claaky').count()).toBe(0);
+  expect(await coop.innerText()).not.toMatch(/\d+\s*(points?|pts|série)/i);
   for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.waitForTimeout(200);
@@ -841,7 +790,6 @@ test('Game layer: sub-agents share one goal and the room celebrates only a verif
   await composer.press('Enter');
   await page.locator('.rlm-agents').getByText('2 terminés · 1 échec', { exact: false }).waitFor();
   await page.waitForTimeout(600);
-  expect(await page.locator('.claaky-room__team').count()).toBe(0);
   expect(await page.locator('.claaky-room__coop').count()).toBe(0);
 });
 

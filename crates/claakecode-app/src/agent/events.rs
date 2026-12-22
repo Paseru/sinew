@@ -92,6 +92,10 @@ pub enum AgentEvent {
         event: Box<AgentEvent>,
     },
     AgentSlept,
+    /// The RLM engine could not compact the chat: its context keeps growing.
+    CompactionFailed {
+        message: String,
+    },
     /// Direct sub-agents of an RLM chat, whole list each time it changes.
     RlmAgents {
         agents: Vec<RlmAgentInfo>,

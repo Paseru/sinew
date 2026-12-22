@@ -113,3 +113,14 @@ test("an Ask or Plan change warning saved with the chat is shown again after a r
   const kinds = initialStateFromHistory(history).blocks.map((block) => block.kind);
   assert.deepEqual(kinds, ["user-text", "assistant-text", "mode-notice"]);
 });
+
+test("repeated compaction failures leave one notice and do not stop the turn", () => {
+  const state = reduce([
+    { type: "turn_started" },
+    { type: "compaction_failed", message: "first" },
+    { type: "compaction_failed", message: "second" },
+  ]);
+  const notices = state.blocks.filter((block) => block.kind === "compaction-failed");
+  assert.deepEqual(notices.map((block) => block.detail), ["second"]);
+  assert.equal(state.status, "streaming");
+});

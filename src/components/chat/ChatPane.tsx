@@ -6579,6 +6579,15 @@ function BlockView({
           </div>
         </div>
       );
+    case "compaction-failed":
+      return (
+        <div className="msg" data-role="assistant">
+          <div className="mode-notice" role="status" title={block.detail}>
+            <Icon icon="solar:danger-triangle-linear" width={14} height={14} />
+            <span>{t.chat.blocks.compactionFailed}</span>
+          </div>
+        </div>
+      );
     case "turn-verify":
       return <TurnVerifyBlock block={block} onStop={onStopVerify} />;
     case "turn-grade":

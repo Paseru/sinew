@@ -974,6 +974,7 @@ export type AgentEvent =
       event: AgentEvent;
     }
   | { type: "agent_slept" }
+  | { type: "compaction_failed"; message: string }
   | { type: "rlm_agents"; agents: RlmAgentInfo[] }
   | { type: "turn_finished"; duration_ms?: number | null }
   | {

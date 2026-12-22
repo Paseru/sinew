@@ -261,6 +261,7 @@ pub(super) fn is_flush_urgent(event: &AgentEvent) -> bool {
         | AgentEvent::Error { .. }
         | AgentEvent::TurnFinished { .. }
         | AgentEvent::Interrupted
+        | AgentEvent::CompactionFailed { .. }
         | AgentEvent::AgentSlept => true,
         AgentEvent::SubAgentEvent { event, .. } => is_flush_urgent(event),
         _ => false,

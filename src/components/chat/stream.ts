@@ -100,6 +100,7 @@ export type ChatBlock =
     }
   /** Warning saved with the chat: an Ask or Plan turn changed files. */
   | { kind: "mode-notice"; id: string; text: string }
+  | { kind: "compaction-failed"; id: string; detail: string }
   | {
       kind: "turn-verify";
       id: string;
@@ -1685,6 +1686,16 @@ export function applyEvent(
 
     case "sub_agent_event":
       return state;
+
+    case "compaction_failed":
+      // The engine retries on every turn: keep only the latest notice.
+      return {
+        ...state,
+        blocks: [
+          ...state.blocks.filter((block) => block.kind !== "compaction-failed"),
+          { kind: "compaction-failed", id: "compaction-failed", detail: event.message },
+        ],
+      };
 
     case "agent_slept":
       return state;

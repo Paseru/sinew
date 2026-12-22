@@ -398,6 +398,7 @@ export const chat = {
     editFromHere: "Click to edit from here",
     editFromMessage: "Edit from this message",
     conversationCompacted: "Conversation compacted",
+    compactionFailed: "Automatic chat compaction failed: the context keeps growing. Try another model or start a new chat.",
     preparingQuestion: "Preparing question",
     workedFor: (duration: string) => `Worked for ${duration}`,
     slept: "slept",

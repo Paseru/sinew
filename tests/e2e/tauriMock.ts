@@ -434,6 +434,9 @@ export function installTauriMock(options: MockOptions) {
       } else if (input.text.includes("failing")) {
         agentEvent(input.conversationId, { type: "turn_verification", state: "failed", command: "npm test", output: "1 failed" });
       }
+      if (input.text.includes("context too big")) {
+        agentEvent(input.conversationId, { type: "compaction_failed", message: "Summarization failed: 400" });
+      }
       c.saved.history.push({ role: "assistant", parts: [{ type: "text", text: reply }] });
       return null;
     },
