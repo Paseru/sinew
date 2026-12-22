@@ -25,12 +25,18 @@ use crate::{
 pub(crate) struct ScriptedProvider {
     responses: Mutex<Vec<Vec<StreamEvent>>>,
     pub(crate) calls: AtomicUsize,
+    /// The system prompt of each request, in order.
+    pub(crate) system_prompts: Mutex<Vec<String>>,
 }
 
 impl ScriptedProvider {
     pub(crate) fn new(mut responses: Vec<Vec<StreamEvent>>) -> Arc<Self> {
         responses.reverse();
-        Arc::new(Self { responses: Mutex::new(responses), calls: AtomicUsize::new(0) })
+        Arc::new(Self {
+            responses: Mutex::new(responses),
+            calls: AtomicUsize::new(0),
+            system_prompts: Mutex::new(Vec::new()),
+        })
     }
 
     pub(crate) fn call_count(&self) -> usize {
@@ -53,8 +59,9 @@ impl Provider for ScriptedProvider {
         Ok(TokenEstimate { input_tokens: 0, exact: false })
     }
 
-    async fn stream(&self, _request: ProviderRequest) -> Result<ProviderStream, AppError> {
+    async fn stream(&self, request: ProviderRequest) -> Result<ProviderStream, AppError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.system_prompts.lock().unwrap().push(request.system_prompt.unwrap_or_default());
         let events = self.responses.lock().unwrap().pop().unwrap_or_else(|| text_response(""));
         Ok(futures_util::stream::iter(events.into_iter().map(Ok)).boxed())
     }

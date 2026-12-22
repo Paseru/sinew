@@ -7,6 +7,18 @@ use claakecode_core::{ChatMessage, Part, Role};
 
 use crate::AgentEvent;
 
+/// The warning shown when an Ask or Plan turn changed files, as a history message: it stays in
+/// the chat after a restart. `ui_only` keeps it out of every model request.
+pub fn mode_notice_message(text: &str) -> ChatMessage {
+    ChatMessage {
+        role: Role::Assistant,
+        parts: vec![Part::Text {
+            text: text.to_string(),
+            meta: Some(json!({ "mode_change_notice": true, "ui_only": true })),
+        }],
+    }
+}
+
 #[derive(Default)]
 pub struct TurnRecord {
     /// Parts of the assistant message being built.
@@ -88,6 +100,16 @@ mod tests {
             AgentEvent::ToolFinished { id: id.into(), output: output.into(), is_error, file_changes: vec![], images: vec![],
                 meta: Some(json!({ "kernelRestarted": true })) },
         ]
+    }
+
+    #[test]
+    fn the_mode_notice_is_a_message_no_model_sees() {
+        let message = mode_notice_message("The agent changed files in Ask mode: a.rs.");
+        assert_eq!(message.role, Role::Assistant);
+        let Part::Text { text, meta: Some(meta) } = &message.parts[0] else { panic!("{message:?}") };
+        assert!(text.contains("a.rs"));
+        assert_eq!(meta["mode_change_notice"], true);
+        assert_eq!(meta["ui_only"], true);
     }
 
     #[test]

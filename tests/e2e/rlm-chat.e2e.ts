@@ -307,6 +307,8 @@ test('RLM chat: reopening a saved conversation restores history and banner', asy
   await openRlmTab(browser);
   await screen.getByText('Old RLM chat').tap();
   await expect(screen.getByText("réponse persistée d'hier")).toBeVisible();
+  // The Ask/Plan warning saved with the chat is still there after a restart.
+  await expect(screen.getByText('The agent changed files in Ask mode: notes.md', { exact: false })).toBeVisible();
   await expect(screen.getByText('RLM · confiance locale')).toBeVisible();
   await expect(screen.getByText('/tmp/e2e-workspace-claakecode-rlm-old')).toBeVisible();
   // Switching back to the Chat tab restores the classic conversation, without the RLM banner.

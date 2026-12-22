@@ -98,6 +98,8 @@ export type ChatBlock =
       id: string;
       durationMs: number;
     }
+  /** Warning saved with the chat: an Ask or Plan turn changed files. */
+  | { kind: "mode-notice"; id: string; text: string }
   | {
       kind: "turn-verify";
       id: string;
@@ -172,6 +174,15 @@ function isHiddenUserText(part: Part): boolean {
     record.system_reminder === true ||
     record.compaction_retained_user === true ||
     record.ui_only === true
+  );
+}
+
+function isModeNoticeText(part: Part): boolean {
+  return (
+    part.type === "text" &&
+    !!part.meta &&
+    typeof part.meta === "object" &&
+    (part.meta as Record<string, unknown>).mode_change_notice === true
   );
 }
 
@@ -362,6 +373,10 @@ function blocksFromHistory(history: ChatMessage[]): ChatBlock[] {
         } else if (part.type === "text") {
           if (isPlanSource(part)) continue;
           if (!part.text) continue;
+          if (isModeNoticeText(part)) {
+            blocks.push({ kind: "mode-notice", id: id("n"), text: part.text });
+            continue;
+          }
           blocks.push({ kind: "assistant-text", id: id("a"), text: part.text });
         } else if (part.type === "thinking") {
           if (!hasVisibleThinkingText(part.text)) continue;

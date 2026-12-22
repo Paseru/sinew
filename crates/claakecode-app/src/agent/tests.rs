@@ -365,6 +365,7 @@ mod run_loop {
     use crate::agent::{run_turn, AgentMode, RunHandle};
     use crate::run_engine::{run_path, Graph, Run, RunStatus, Verdict};
     use crate::store::GoalWorkflowState;
+    use crate::{TodoListState, TodoStatus, TodoTask};
 
     const GRAPH: &str = r#"{"start":"only","steps":{"only":{"guard":"g"}},
         "guards":{"g":{"type":"command","run":"test -f done.txt || { echo 'done.txt is missing'; exit 1; }","timeoutSecs":20}}}"#;
@@ -413,6 +414,35 @@ mod run_loop {
         assert_eq!(lessons[0].source_kind, "guard_refusal");
         assert!(lessons[0].evidence.contains("passed after 1 refusal(s)"));
         assert!(lessons[0].content.contains("done.txt"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[tokio::test]
+    async fn system_prompt_puts_what_changes_during_the_turn_after_what_does_not() {
+        let root = std::env::temp_dir().join(format!("claake-prompt-order-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let provider = ScriptedProvider::new(vec![
+            tool_response("g1", "glob", json!({ "pattern": "*" })),
+            text_response("done"),
+        ]);
+        let (mut context, _events, _store) = test_turn_context(provider.clone(), &root);
+        context.system_prompt = "BASE".into();
+        context.mode = AgentMode::Ask;
+        context.todo_list = TodoListState {
+            active: true,
+            tasks: vec![TodoTask { id: "1".into(), text: "write it".into(), status: TodoStatus::Pending }],
+            next_id: 2,
+        };
+
+        run_turn(context).await;
+
+        let prompts = provider.system_prompts.lock().unwrap().clone();
+        assert!(prompts.len() >= 2, "{prompts:?}");
+        let (mode_at, todo_at) = (prompts[0].find("<ask_mode>").unwrap(), prompts[0].find("<todo_list_state>").unwrap());
+        assert!(prompts[0].starts_with("BASE") && mode_at < todo_at, "{}", prompts[0]);
+        // Everything before the todo list is the same on every request of the turn.
+        let stable = &prompts[0][..todo_at];
+        assert!(prompts.iter().all(|prompt| prompt.starts_with(stable)));
         std::fs::remove_dir_all(root).ok();
     }
 
