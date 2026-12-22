@@ -9,6 +9,7 @@ description = "Headless desktop runtime for ClaakeCode"
 [dependencies]
 async-trait = { workspace = true }
 claakecode-factory = { path = "../claakecode-factory" }
+claakecode-taff = { path = "../claakecode-taff" }
 claakecode-core = { workspace = true }
 claakecode-openai = { workspace = true }
 

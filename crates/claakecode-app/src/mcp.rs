@@ -197,6 +197,7 @@ struct McpToolBinding {
     display_name: String,
     description: String,
     input_schema: Value,
+    read_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -246,6 +247,7 @@ impl McpToolRegistry {
                 let generated_name = unique_tool_name(server, &tool.name, &next_bindings);
                 let display_name = mcp_tool_display_name(&tool);
                 let description = mcp_tool_description(server, &tool);
+                let read_only = tool.is_read_only();
                 next_bindings.insert(
                     generated_name,
                     McpToolBinding {
@@ -254,6 +256,7 @@ impl McpToolRegistry {
                         display_name,
                         description,
                         input_schema: normalize_input_schema(tool.input_schema),
+                        read_only,
                     },
                 );
             }
@@ -321,6 +324,11 @@ impl McpToolRegistry {
             server_name: binding.server.name,
             tool_name: binding.original_name,
         })
+    }
+
+    /// A tool of a connected app that its server does not declare read-only.
+    pub async fn may_change_things(&self, name: &str) -> bool {
+        self.bindings.read().await.get(name).is_some_and(|binding| !binding.read_only)
     }
 
     async fn load_tool(&self, input: Value) -> ToolRunResult {
@@ -576,6 +584,7 @@ pub async fn probe_mcp_servers(settings: &McpSettings) -> Vec<McpServerProbe> {
                             display_name,
                             description: mcp_tool_description(server, &tool),
                             input_schema: normalize_input_schema(tool.input_schema.clone()),
+                            read_only: tool.is_read_only(),
                         },
                     );
                     infos.push(McpToolInfo {
@@ -2528,6 +2537,37 @@ struct McpServerTool {
     description: Option<String>,
     #[serde(default, rename = "inputSchema")]
     input_schema: Value,
+    #[serde(default)]
+    annotations: Option<McpToolAnnotations>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpToolAnnotations {
+    #[serde(default)]
+    read_only_hint: Option<bool>,
+}
+
+impl McpServerTool {
+    fn is_read_only(&self) -> bool {
+        self.annotations.as_ref().and_then(|annotations| annotations.read_only_hint) == Some(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_is_read_only_only_when_its_server_says_so() {
+        let read_only = |annotations: Value| {
+            serde_json::from_value::<McpServerTool>(json!({ "name": "t", "annotations": annotations })).unwrap().is_read_only()
+        };
+        assert!(read_only(json!({ "readOnlyHint": true, "title": "Search" })));
+        assert!(!read_only(json!({ "readOnlyHint": false })));
+        assert!(!read_only(json!({ "destructiveHint": false })));
+        assert!(!read_only(Value::Null));
+    }
 }
 
 #[derive(Debug, Deserialize)]
