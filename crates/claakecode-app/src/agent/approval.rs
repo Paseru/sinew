@@ -6,6 +6,7 @@ use super::{
 };
 
 /// Bloque jusqu'à la réponse de l'utilisateur. Sans réponse, annulé ou rejeté : refus.
+/// `remember` : « pour ce tour » vaut pour les appels suivants. Faux dans Taff, où chaque appel demande.
 pub(super) async fn request_approval(
     cancel: &TurnCancel,
     event_tx: &mpsc::UnboundedSender<AgentEvent>,
@@ -13,10 +14,11 @@ pub(super) async fn request_approval(
     tool_call_id: &str,
     name: &str,
     detail: String,
+    remember: bool,
 ) -> bool {
     // A previous decision for the turn must never authorize a new DB statement.
     let one_shot = name == crate::DATABASE_EXECUTE_QUERY_TOOL;
-    if !one_shot && cancel.is_tool_approved(name) {
+    if !one_shot && remember && cancel.is_tool_approved(name) {
         return true;
     }
     let key = format!("approval:{tool_call_id}");
@@ -45,7 +47,7 @@ pub(super) async fn request_approval(
                 && answers[0][0] == "once"
         }
         Ok(QuestionReply::Answer { answers, .. }) => {
-            if answers.first().and_then(|a| a.first()).map(String::as_str) == Some("turn") {
+            if remember && answers.first().and_then(|a| a.first()).map(String::as_str) == Some("turn") {
                 cancel.approve_tool(name);
             }
             true
@@ -69,7 +71,7 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let task = {
             let cancel = cancel.clone();
-            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t1", "bash", "{}".into()).await })
+            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t1", "bash", "{}".into(), true).await })
         };
         // L'événement arrive après l'enregistrement de la question.
         let event = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap();
@@ -89,7 +91,7 @@ mod tests {
             let task = {
                 let (cancel, tx) = (cancel.clone(), tx.clone());
                 tokio::spawn(async move {
-                    request_approval(&cancel, &tx, None, "db", name, "detail".into()).await
+                    request_approval(&cancel, &tx, None, "db", name, "detail".into(), true).await
                 })
             };
             let event = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap();
@@ -106,7 +108,7 @@ mod tests {
 
         let task = {
             let (cancel, tx) = (cancel.clone(), tx.clone());
-            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t1", "bash", "{}".into()).await })
+            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t1", "bash", "{}".into(), true).await })
         };
         rx.recv().await.unwrap();
         assert!(cancel.reject_question("approval:t1"));
@@ -115,13 +117,28 @@ mod tests {
 
         let task = {
             let (cancel, tx) = (cancel.clone(), tx.clone());
-            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t2", "bash", "{}".into()).await })
+            tokio::spawn(async move { request_approval(&cancel, &tx, None, "t2", "bash", "{}".into(), true).await })
         };
         rx.recv().await.unwrap();
         assert!(cancel.answer_question("approval:t2", vec![vec!["turn".into()]], false));
         assert!(task.await.unwrap());
 
-        assert!(request_approval(&cancel, &tx, None, "t3", "bash", "{}".into()).await);
+        assert!(request_approval(&cancel, &tx, None, "t3", "bash", "{}".into(), true).await);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_taff_approval_is_asked_again_for_every_call() {
+        let cancel = TurnCancel::empty();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        for id in ["t1", "t2"] {
+            let task = {
+                let (cancel, tx) = (cancel.clone(), tx.clone());
+                tokio::spawn(async move { request_approval(&cancel, &tx, None, id, "bash", "{}".into(), false).await })
+            };
+            assert!(matches!(rx.recv().await, Some(AgentEvent::ApprovalRequested { .. })));
+            assert!(cancel.answer_question(&format!("approval:{id}"), vec![vec!["turn".into()]], false));
+            assert!(task.await.unwrap());
+        }
     }
 }

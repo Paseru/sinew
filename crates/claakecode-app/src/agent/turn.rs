@@ -82,6 +82,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         teams,
         party,
         tool_settings,
+        policy,
         event_scope,
         max_tool_rounds,
         event_tx,
@@ -89,6 +90,8 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         mut cmd_rx,
         run,
     } = ctx;
+    // Runs come from developer skills and start commands of their own.
+    let run = run.filter(|_| policy.is_none());
 
     let mut measurement = crate::model_turns::TurnMeasurement::new(
         cache_key.clone().unwrap_or_default(), model.provider.clone(), model.name.clone(),
@@ -196,6 +199,9 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
             if let Some(teams) = &teams {
                 tool_descriptors.extend(teams.descriptors());
             }
+        }
+        if let Some(policy) = &policy {
+            tool_descriptors.retain(|descriptor| policy.allows_tool(&descriptor.name));
         }
         let tool_descriptors = tool_settings.apply_to_descriptors(tool_descriptors);
         let question_enabled = question.is_some() && tool_settings.is_enabled(tool_names::QUESTION);
@@ -908,6 +914,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                         teams.as_deref(),
                         party.as_deref(),
                         &tool_settings,
+                        policy.as_ref(),
                         &read_fingerprints,
                         &mut todo_list,
                         mode,
@@ -956,6 +963,7 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
                             teams.as_deref(),
                             party.as_deref(),
                             &tool_settings,
+                            policy.as_ref(),
                             &read_fingerprints,
                             &mut todo_list,
                             mode,
@@ -1477,7 +1485,7 @@ async fn start_run_from_graph(
                 detail.push_str(&format!("guard {name} runs: {run}\n"));
             }
         }
-        if !super::approval::request_approval(cancel, event_tx, scope, tool_call_id, "run_graph", detail).await {
+        if !super::approval::request_approval(cancel, event_tx, scope, tool_call_id, "run_graph", detail, true).await {
             content.push_str("\n\n[run not started: graph not approved]");
             return;
         }

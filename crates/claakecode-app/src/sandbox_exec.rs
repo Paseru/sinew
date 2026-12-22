@@ -71,6 +71,7 @@ pub fn plan(args: &ExecArgs, workspace: &Path) -> Result<(String, Vec<String>)> 
             data: Some(args.data.clone()),
             writable: args.writable.clone(),
             kernel: true,
+            confined: false,
         };
         if sandbox::covers_home(workspace, &scope) {
             eprintln!(

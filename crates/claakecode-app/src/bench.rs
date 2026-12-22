@@ -294,6 +294,7 @@ pub async fn run_task(
         teams: None,
         party: None,
         tool_settings: Default::default(),
+        policy: None,
         event_scope: None,
         max_tool_rounds: task.max_tool_rounds,
         event_tx,

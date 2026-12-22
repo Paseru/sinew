@@ -775,6 +775,7 @@ pub(super) async fn create_rlm_conversation(
     input: WorkspaceInput,
 ) -> std::result::Result<WorkspaceBootstrap, String> {
     let root = normalize_workspace_root(&input.workspace_path).map_err(error_to_string)?;
+    crate::taff::safety::refuse_rlm(&root)?;
     // Worktree first: if isolation is impossible, no RLM conversation is created at all.
     let tag = format!(
         "{:x}",
@@ -812,6 +813,7 @@ pub(super) async fn send_rlm_message(
     }
     let root = normalize_workspace_root(&input.workspace_path).map_err(error_to_string)?;
     let workspace_id = root.display().to_string();
+    crate::taff::safety::refuse_rlm(&root)?;
     // Never run RLM against a conversation of another harness.
     match state.store.conversation_harness(&input.conversation_id).map_err(error_to_string)?.as_deref() {
         Some("rlm") => {}
