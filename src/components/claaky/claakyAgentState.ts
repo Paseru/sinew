@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ClaakyState } from "./Claaky";
 import type { ChatViewState } from "../chat/stream";
 import type { RlmAgentInfo } from "../../types";
+import { rootTurnVerified } from "../../lib/coop";
 import { latestTestRun, type TestRun } from "./claakyTestRun";
 
 /**
@@ -30,30 +31,32 @@ export function useClaakyAgentState(): ClaakyState {
   return state;
 }
 
-/** Sub-agents of the active RLM chat, shown as visitors in Claaky's room. */
-let roomAgents: RlmAgentInfo[] = [];
-let roomAgentsKey = "";
-const roomAgentListeners = new Set<(agents: RlmAgentInfo[]) => void>();
+/** Sub-agents of the active RLM chat and whether its root turn is verified, shown in Claaky's room. */
+export type RoomTeam = { agents: RlmAgentInfo[]; verified: boolean };
 
-export function publishRoomAgents(agents: RlmAgentInfo[] | undefined) {
+let roomTeam: RoomTeam = { agents: [], verified: false };
+let roomTeamKey = "";
+const roomTeamListeners = new Set<(team: RoomTeam) => void>();
+
+export function publishRoomTeam(agents: RlmAgentInfo[] | undefined, verified: boolean) {
   const next = agents ?? [];
-  const key = next.map((a) => `${a.id}|${a.name}|${a.status}`).join("\n");
-  if (key === roomAgentsKey) return;
-  roomAgentsKey = key;
-  roomAgents = next;
-  roomAgentListeners.forEach((listener) => listener(next));
+  const key = `${verified}\n${next.map((a) => `${a.id}|${a.name}|${a.status}`).join("\n")}`;
+  if (key === roomTeamKey) return;
+  roomTeamKey = key;
+  roomTeam = { agents: next, verified };
+  roomTeamListeners.forEach((listener) => listener(roomTeam));
 }
 
-export function useRoomAgents(): RlmAgentInfo[] {
-  const [agents, setAgents] = useState(roomAgents);
+export function useRoomTeam(): RoomTeam {
+  const [team, setTeam] = useState(roomTeam);
   useEffect(() => {
-    roomAgentListeners.add(setAgents);
-    setAgents(roomAgents);
+    roomTeamListeners.add(setTeam);
+    setTeam(roomTeam);
     return () => {
-      roomAgentListeners.delete(setAgents);
+      roomTeamListeners.delete(setTeam);
     };
   }, []);
-  return agents;
+  return team;
 }
 
 /** Maps the chat stream to a pose. Order matters: an error outranks everything else. */
@@ -162,7 +165,7 @@ export function useClaakyFromView(view: ChatViewState, active: boolean) {
     if (active) publishClaakyActivity(activityFromView(view, state));
   }, [active, state, view]);
   useEffect(() => {
-    if (active) publishRoomAgents(view.rlmAgents);
-  }, [active, view.rlmAgents]);
+    if (active) publishRoomTeam(view.rlmAgents, rootTurnVerified(view.blocks, view.status === "streaming"));
+  }, [active, view.rlmAgents, view.blocks, view.status]);
   return state;
 }

@@ -372,6 +372,7 @@ export function installTauriMock(options: MockOptions) {
         send({ type: "rlm_agents", agents: [
           { id: "a1", name: "audit-core", model: "claude-sonnet-5-5", status: "running", activity: "ipython" },
           { id: "a2", name: "audit-front", model: "claude-sonnet-5-5", status: "completed", activity: null },
+          ...(input.text.includes("together") ? [{ id: "a3", name: "audit-docs", model: "claude-sonnet-5-5", status: "error", activity: null }] : []),
         ] });
         cell("t1", "files = list(root.rglob('*.py'))\nprint(len(files))", "42", false);
         cell("t2", "import missing_module", "ModuleNotFoundError: No module named 'missing_module'", true, { kernelRestarted: true });
@@ -391,8 +392,16 @@ export function installTauriMock(options: MockOptions) {
       agentEvent(input.conversationId, { type: "text_finished" });
       agentEvent(input.conversationId, { type: "turn_finished", duration_ms: 120 });
       if (input.text.includes("python")) {
-        agentEvent(input.conversationId, { type: "turn_verification", state: "passed", command: "npm test", output: "" });
-        agentEvent(input.conversationId, { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "cache_misses" });
+        if (input.text.includes("together")) {
+          agentEvent(input.conversationId, { type: "rlm_agents", agents: [
+            { id: "a1", name: "audit-core", model: "claude-sonnet-5-5", status: "completed", activity: null },
+            { id: "a2", name: "audit-front", model: "claude-sonnet-5-5", status: "completed", activity: null },
+            { id: "a3", name: "audit-docs", model: "claude-sonnet-5-5", status: "error", activity: null },
+          ] });
+        }
+        const failed = input.text.includes("nocheck");
+        agentEvent(input.conversationId, { type: "turn_verification", state: failed ? "failed" : "passed", command: "npm test", output: failed ? "1 failing" : "" });
+        if (!failed) agentEvent(input.conversationId, { type: "turn_grade", grade: "A", ratio: 0.8, calibration: null, weight: "cache_misses" });
       }
       c.saved.history.push({ role: "assistant", parts: [{ type: "text", text: reply }] });
       return null;

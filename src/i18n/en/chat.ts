@@ -86,6 +86,8 @@ export const chat = {
     running: "running",
     completed: "done",
     error: "failed",
+    coop: "Same goal",
+    coopVerified: "Verified result. Each agent's share is not measured.",
   },
   rlmBanner: {
     title: "RLM · local trust",

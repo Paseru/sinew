@@ -655,3 +655,54 @@ test('Game layer: sub-agents visit Claaky\'s room, then leave with the switch of
   expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
   expect(await page.locator('.claaky-empty canvas.claaky-room__canvas').count()).toBe(1);
 });
+
+test('Game layer: sub-agents share one goal and the room celebrates only a verified turn', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  const coop = page.locator('.claaky-room__coop');
+
+  // The check fails: the sub-agents are counted, nobody is celebrated.
+  await composer.fill('count python files together nocheck');
+  await composer.press('Enter');
+  await coop.waitFor();
+  await expect(screen.getByText('RLM reply to: count python files together nocheck', { exact: false })).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await coop.innerText()).toBe('Même objectif · 2 terminé · 1 échec');
+  expect(await page.locator('.claaky-room__team').getAttribute('data-celebrate')).toBeNull();
+
+  // The check passes: celebrated, with an honest note about individual shares.
+  await composer.fill('count python files together');
+  await composer.press('Enter');
+  await coop.locator('strong').waitFor();
+  expect(await coop.innerText()).toContain('Résultat vérifié. La part de chaque agent n\'est pas mesurée.');
+  expect(await page.locator('.claaky-room__team').getAttribute('data-celebrate')).toBe('true');
+  expect(await page.locator('.claaky-room__visitor').count()).toBe(3);
+  expect(await page.locator('.claaky-room__team').innerText()).not.toMatch(/\d+\s*(points?|pts|série)/i);
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `.e2e/shots/claaky-coop-${theme}.png` });
+  }
+  await setTheme(page, 'light');
+
+  // A new turn clears the celebration until its own check passes.
+  await composer.fill('slow count');
+  await composer.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('.claaky-room__coop strong'));
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await page.locator('.claaky-empty canvas.claaky-room__canvas').waitFor();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await composer.fill('count python files together');
+  await composer.press('Enter');
+  await page.locator('.rlm-agents').getByText('audit-core', { exact: false }).waitFor();
+  await page.waitForTimeout(600);
+  expect(await page.locator('.claaky-room__team').count()).toBe(0);
+  expect(await page.locator('.claaky-room__coop').count()).toBe(0);
+});

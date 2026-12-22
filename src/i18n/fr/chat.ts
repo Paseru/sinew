@@ -87,6 +87,8 @@ export const chat: typeof en = {
     running: "en cours",
     completed: "terminé",
     error: "échec",
+    coop: "Même objectif",
+    coopVerified: "Résultat vérifié. La part de chaque agent n'est pas mesurée.",
   },
   rlmBanner: {
     title: "RLM · confiance locale",
