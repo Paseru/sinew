@@ -276,6 +276,10 @@ test('RLM chat shows Python cells, sub-agents and token usage', async ({ app, br
   await page.waitForTimeout(600);
   await page.screenshot({ path: '.e2e/shots/rlm-activity-open.png' });
   await expect(browser.locator('.turn-grade[data-grade="A"]').first()).toBeVisible();
+  await expect(browser.locator('.turn-grade[data-grade="A"] .turn-ghost[role="img"]').first()).toHaveAttribute(
+    'aria-label',
+    /0\.8x ta médiane/,
+  );
   // Prime owns the RLM context: the classic estimate and compaction stay out of it.
   expect(await calls(browser, 'compact_conversation')).toHaveLength(0);
 });
@@ -654,4 +658,28 @@ test('Game layer: sub-agents visit Claaky\'s room, then leave with the switch of
   await page.waitForTimeout(600);
   expect(await page.locator('.claaky-room__visitor').count()).toBe(0);
   expect(await page.locator('.claaky-empty canvas.claaky-room__canvas').count()).toBe(1);
+});
+
+test('Game layer: the ghost of the median sits beside a verified turn and leaves with the switch off', async ({ app, browser, screen }) => {
+  await openApp(app);
+  const page = surfaceOf(engine)!.page();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  const composer = browser.locator('textarea').first();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  await expect(browser.locator('.turn-ghost').first()).toBeVisible();
+  expect(await page.locator('.turn-ghost__median').first().evaluate((el) => (el as HTMLElement).style.left)).toBe('50%');
+  expect(await page.locator('.turn-ghost__turn').first().evaluate((el) => (el as HTMLElement).style.left)).toBe('40%');
+
+  await page.evaluate(() => localStorage.setItem('claake.gameLayer', 'off'));
+  await page.reload();
+  await openRlmTab(browser);
+  await browser.locator('.rlm-empty__cta').tap();
+  await composer.fill('count python files');
+  await composer.press('Enter');
+  await expect(screen.getByText('RLM reply to', { exact: false })).toBeVisible();
+  expect(await page.locator('.turn-grade').count()).toBe(0);
+  expect(await page.locator('.turn-ghost').count()).toBe(0);
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyEvent, initialStateFromHistory } from "../components/chat/stream";
-import { formatRatio, totalGrades } from "./turnGrade";
+import { formatRatio, ghostTrack, totalGrades } from "./turnGrade";
 import type { AgentEvent } from "../types";
 
 const reduce = (events: AgentEvent[]) => events.reduce(applyEvent, initialStateFromHistory([]));
@@ -40,4 +40,15 @@ test("a grade and a calibrating turn both end up as a badge", () => {
   const calibrating = reduce([{ type: "turn_grade", grade: null, ratio: null, calibration: 3, weight: "output" }]);
   assert.deepEqual(graded.blocks.map((block) => block.kind), ["turn-grade"]);
   assert.deepEqual(calibrating.blocks.map((block) => block.kind === "turn-grade" && block.calibration), [3]);
+});
+
+test("the ghost sits at the median and this turn moves left when it is cheaper", () => {
+  assert.deepEqual(ghostTrack(1), { ghost: 50, turn: 50 });
+  assert.equal(ghostTrack(0.5).turn, 25);
+  assert.ok(ghostTrack(0.8).turn < ghostTrack(1.2).turn);
+});
+
+test("the ghost track stops at its edges", () => {
+  assert.equal(ghostTrack(0).turn, 0);
+  assert.equal(ghostTrack(7).turn, 100);
 });

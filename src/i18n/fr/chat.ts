@@ -412,7 +412,9 @@ export const chat: typeof en = {
     ofMedian: (ratio: string) => `${ratio} ta médiane`,
     calibration: (done: number, needed: number) => `calibrage ${done}/${needed}`,
     calibrationHint: (needed: number) =>
-      `Une note demande ${needed} tours vérifiés de même taille avant celui-ci, dans ce type de chat.`,
+      `Une note et son fantôme demandent ${needed} tours vérifiés de même taille avant celui-ci, dans ce type de chat.`,
+    ghost: (ratio: string) =>
+      `Comparé au fantôme de tes tours vérifiés précédents de même taille : ${ratio} ta médiane.`,
     weight: {
       cache_misses: "L'essentiel du coût vient de tokens absents du cache.",
       output: "L'essentiel du coût vient du texte écrit par le modèle.",

@@ -1,7 +1,7 @@
 import { Icon } from "@iconify/react";
 import { useGameLayer } from "../../lib/gameLayer";
 import { useT } from "../../lib/i18n";
-import { CALIBRATION_TURNS, formatRatio } from "../../lib/turnGrade";
+import { CALIBRATION_TURNS, formatRatio, ghostTrack } from "../../lib/turnGrade";
 import type { ChatBlock } from "./stream";
 
 /** Result of the project's verify command after an RLM turn: green, or red with the end of the output. */
@@ -46,6 +46,7 @@ export function TurnGradeBadge({ block }: { block: Extract<ChatBlock, { kind: "t
   const enabled = useGameLayer();
   if (!enabled) return null;
   const graded = block.grade !== null && block.ratio !== null;
+  const ghost = block.ratio !== null && block.grade !== null ? ghostTrack(block.ratio) : null;
   return (
     <div className="msg" data-role="assistant">
       <div
@@ -57,6 +58,12 @@ export function TurnGradeBadge({ block }: { block: Extract<ChatBlock, { kind: "t
           <>
             <span className="turn-grade__letter">{block.grade}</span>
             <span>{t.ofMedian(formatRatio(block.ratio ?? 0))}</span>
+            {ghost && (
+              <span className="turn-ghost" role="img" aria-label={t.ghost(formatRatio(block.ratio ?? 0))}>
+                <span className="turn-ghost__median" style={{ left: `${ghost.ghost}%` }} />
+                <span className="turn-ghost__turn" style={{ left: `${ghost.turn}%` }} />
+              </span>
+            )}
           </>
         ) : (
           <span>{t.calibration(block.calibration ?? 0, CALIBRATION_TURNS)}</span>

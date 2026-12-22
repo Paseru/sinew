@@ -726,3 +726,37 @@ html[data-theme="light"] {
 .turn-grade[data-grade="C"] .turn-grade__letter {
   background: var(--danger);
 }
+/* Ghost of the user's median (dashed tick, middle) against this verified turn (dot); left is cheaper. */
+.turn-ghost {
+  position: relative;
+  width: 48px;
+  height: 14px;
+  flex: none;
+}
+.turn-ghost::before {
+  content: "";
+  position: absolute;
+  inset: 6px 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  opacity: 0.5;
+}
+.turn-ghost__median,
+.turn-ghost__turn {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.turn-ghost__median {
+  width: 0;
+  height: 12px;
+  border-left: 1.5px dashed var(--text-3);
+  opacity: 0.7;
+}
+.turn-ghost__turn {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
