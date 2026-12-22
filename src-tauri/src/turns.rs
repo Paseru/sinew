@@ -56,7 +56,7 @@ pub(super) async fn check_rewrite_workspace_restore(
 pub(super) async fn send_message(
     app: AppHandle,
     state: State<'_, DesktopState>,
-    input: SendMessageInput,
+    mut input: SendMessageInput,
 ) -> std::result::Result<(), String> {
     let text = input.text.trim();
     if text.is_empty() {
@@ -119,6 +119,7 @@ pub(super) async fn send_message(
         conversation.plan_workflow = PlanWorkflowState::Idle;
     }
 
+    crate::taff::safety::adopt_attachments(&workspace_root, &mut input.attachments)?;
     let policy = plan_turn_policy(&conversation.plan_workflow, requested_mode, plan_control)?;
     let turn_plan_reminder = plan_implementation_turn_reminder(
         &workspace_root,
@@ -303,6 +304,7 @@ pub(super) async fn send_message(
             &conversation.id,
         ))),
         tool_settings,
+        policy: claakecode_app::space_policy::space_policy(&workspace_root),
         event_scope: None,
         max_tool_rounds: state.max_tool_rounds,
         event_tx,
@@ -1484,6 +1486,7 @@ pub(super) fn attach_latest_plan_artifact(
         .filter(|path| is_safe_plan_path(path))
         .unwrap_or_else(|| new_plan_relative_path(conversation_id, &plan_text));
     let plan_path = workspace_root.join(&relative_path);
+    crate::taff::safety::ensure_inside(workspace_root, &plan_path)?;
     if let Some(parent) = plan_path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("unable to create plan directory {}", parent.display()))?;
@@ -1787,6 +1790,9 @@ pub(super) fn read_workspace_prompt_file(
     file_name: &str,
 ) -> Result<Option<String>> {
     let path = workspace_root.join(file_name);
+    if crate::taff::safety::ensure_inside(workspace_root, &path).is_err() {
+        return Ok(None);
+    }
     let contents = match fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {

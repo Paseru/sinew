@@ -406,6 +406,7 @@ pub(super) async fn wake_main_agent_for_swarm_notice(
         ))),
         party: None,
         tool_settings,
+        policy: claakecode_app::space_policy::space_policy(&workspace_root),
         event_scope: None,
         max_tool_rounds: state.max_tool_rounds,
         event_tx,

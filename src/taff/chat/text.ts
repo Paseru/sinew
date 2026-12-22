@@ -5,6 +5,7 @@ export const CHAT_TEXT = {
     placeholder: "Écris ou dicte ta demande…",
     steps: {
       think: "Je réfléchis…",
+      wait: "J'attends ta réponse…",
       read: "Je lis les documents…",
       write: "Je prépare le document…",
       compute: "Je travaille sur le résultat…",
@@ -18,6 +19,7 @@ export const CHAT_TEXT = {
     placeholder: "Write or dictate your request…",
     steps: {
       think: "Thinking…",
+      wait: "Waiting for your answer…",
       read: "Reading the documents…",
       write: "Preparing the document…",
       compute: "Working on the result…",

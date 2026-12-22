@@ -22,6 +22,7 @@ use crate::{
     ripgrep::ensure_ripgrep_executable,
     tool_names,
     tool_run::ToolRunResult,
+    space_policy::{space_policy, SpacePolicy},
     workspace::{normalize_workspace_relative_path, resolve_workspace_path},
 };
 
@@ -37,14 +38,23 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 pub struct GrepTool {
     workspace_root: PathBuf,
     timeout: Duration,
+    policy: Option<SpacePolicy>,
 }
 
 impl GrepTool {
     pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
+        let workspace_root = workspace_root.into();
         Self {
-            workspace_root: workspace_root.into(),
+            policy: space_policy(&workspace_root),
+            workspace_root,
             timeout: DEFAULT_TIMEOUT,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_policy(mut self, policy: Option<SpacePolicy>) -> Self {
+        self.policy = policy;
+        self
     }
 
     pub async fn run_mgrep(&self, input: Value) -> ToolRunResult {
@@ -272,6 +282,9 @@ impl GrepTool {
                 .canonicalize()
                 .with_context(|| format!("unable to resolve path {raw_path}"))?;
             crate::sensitive::ensure_tree_readable(&path)?;
+            if let Some(policy) = &self.policy {
+                policy.ensure_inside(&path)?;
+            }
             let metadata = path
                 .metadata()
                 .with_context(|| format!("unable to read metadata for {}", path.display()))?;

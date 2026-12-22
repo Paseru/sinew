@@ -3,6 +3,8 @@
 use crate::*;
 
 pub(super) mod apps;
+pub(super) mod memory;
+pub(super) mod safety;
 pub(super) mod spaces;
 
 pub(super) fn root() -> std::result::Result<PathBuf, String> {
@@ -18,6 +20,7 @@ pub(super) fn system_prompt(workspace: &Path) -> Option<String> {
     if !claakecode_taff::spaces::is_space(&root, workspace) {
         return None;
     }
-    let sections = [claakecode_taff::prompt::SYSTEM_PROMPT.to_string()];
+    let mut sections = vec![claakecode_taff::prompt::SYSTEM_PROMPT.to_string()];
+    sections.extend(claakecode_taff::memory::personal_prompt(&root));
     Some(sections.join("\n\n"))
 }
