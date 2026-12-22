@@ -3,11 +3,13 @@ import type { Step } from "./text";
 
 const STEP_BY_TOOL: Record<string, Step> = {
   read: "read",
+  read_document: "read",
   grep: "read",
   glob: "read",
   mgrep: "read",
   write_file: "write",
   edit_file: "write",
+  create_document: "write",
   bash: "compute",
   bash_input: "compute",
   python: "compute",

@@ -16,8 +16,6 @@ const COMPOUND_FILE_MAGIC: [u8; 4] = [0xD0, 0xCF, 0x11, 0xE0];
 
 pub struct Units {
     kind: &'static str,
-    /// Rows carry the line number of the sheet, so a long sheet can be read from a given row.
-    rowed: bool,
     items: Vec<Unit>,
 }
 
@@ -38,27 +36,22 @@ pub fn units(name: &str, extension: &str, bytes: &[u8]) -> Result<Units> {
     match extension {
         "docx" => Ok(Units {
             kind: "Page",
-            rowed: false,
             items: docx_pages(&mut open_zip(name, bytes)?)?,
         }),
         "pptx" => Ok(Units {
             kind: "Slide",
-            rowed: false,
             items: pptx_slides(&mut open_zip(name, bytes)?)?,
         }),
         "xlsx" | "xlsm" | "xls" | "ods" => Ok(Units {
             kind: "Sheet",
-            rowed: true,
             items: sheets(name, extension, bytes)?,
         }),
         "pdf" => Ok(Units {
             kind: "Page",
-            rowed: false,
             items: pdf_pages(name, bytes)?,
         }),
         "csv" => Ok(Units {
             kind: "Sheet",
-            rowed: true,
             items: vec![csv_sheet(bytes)?],
         }),
         _ => bail!("{name} cannot be read. Readable files: Word, Excel, PowerPoint, PDF and CSV."),
@@ -68,21 +61,15 @@ pub fn units(name: &str, extension: &str, bytes: &[u8]) -> Result<Units> {
 pub fn render(name: &str, units: Units, request: &ReadRequest) -> String {
     let total = units.items.len();
     let kind = units.kind;
+    let lower = kind.to_lowercase();
     let from = request.from.unwrap_or(1).max(1);
     let to = request.to.unwrap_or(total).min(total);
     if from > to {
-        return format!(
-            "{name} has {total} {}(s). Ask for a number between 1 and {total}.",
-            kind.to_lowercase()
-        );
+        return format!("{name} has {total} {lower}(s). Ask for a number between 1 and {total}.");
     }
-    let first_row = if units.rowed {
-        request.first_row.unwrap_or(1)
-    } else {
-        1
-    };
-    let mut out = format!("{name}: {total} {}(s)", kind.to_lowercase());
+    let mut out = format!("{name}: {total} {lower}(s)");
     let mut used = out.chars().count();
+    let mut wrote_line = false;
     for number in from..=to {
         let unit = &units.items[number - 1];
         let label = if unit.name.is_empty() {
@@ -92,28 +79,28 @@ pub fn render(name: &str, units: Units, request: &ReadRequest) -> String {
         };
         used += label.chars().count();
         out.push_str(&label);
+        let first_row = if number == from {
+            request.first_row.unwrap_or(1)
+        } else {
+            1
+        };
         for (row, line) in unit.rows.iter().filter(|(row, _)| *row >= first_row) {
             used += line.chars().count() + 1;
-            if used > MAX_OUTPUT_CHARS && row > &first_row {
-                let next = if units.rowed {
-                    format!("from={number}, first_row={row}")
-                } else {
-                    format!("from={}", number + 1)
-                };
+            if used > MAX_OUTPUT_CHARS && wrote_line {
                 out.push_str(&format!(
-                    "\n[The text is cut here because it is long. Read the rest with {next}.]"
+                    "\n[The text is cut here because it is long. Read the rest with from={number}, first_row={row}.]"
                 ));
                 return out;
             }
+            wrote_line = true;
             out.push('\n');
             out.push_str(line);
         }
     }
     if to < total {
         out.push_str(&format!(
-            "\n\n[{} more {}(s). Read them with from={}.]",
+            "\n\n[{} more {lower}(s). Read them with from={}.]",
             total - to,
-            kind.to_lowercase(),
             to + 1
         ));
     }
@@ -424,8 +411,9 @@ fn csv_sheet(bytes: &[u8]) -> Result<Unit> {
         Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
     };
     let first_line = text.lines().next().unwrap_or_default();
-    let delimiter = [b';', b'\t', b',']
-        .into_iter()
+    let delimiter = b";\t,"
+        .iter()
+        .copied()
         .max_by_key(|d| first_line.bytes().filter(|b| b == d).count())
         .unwrap_or(b',');
     let mut reader = csv::ReaderBuilder::new()

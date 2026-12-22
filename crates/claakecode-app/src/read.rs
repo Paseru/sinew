@@ -97,6 +97,10 @@ impl ReadTool {
         }
     }
 
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
+    }
+
     pub fn normalize_path(&self, raw: &str) -> Result<String> {
         normalize_read_path(&self.workspace_root, raw)
     }

@@ -14,7 +14,7 @@ fn space() -> tempfile::TempDir {
 
 fn create(space: &Path, request: Value) -> Result<String> {
     let request: CreateRequest = serde_json::from_value(request).unwrap();
-    create_document(space, &request).map(|(path, _)| path)
+    create_document(space, &request).map(|created| created.path)
 }
 
 fn read(space: &Path, path: &str) -> Result<String> {
@@ -82,7 +82,8 @@ fn pdf_reads_back_with_accents_and_long_text_goes_on_next_pages() {
         ]
     });
     let request: CreateRequest = serde_json::from_value(request).unwrap();
-    let (path, notes) = create_document(space.path(), &request).unwrap();
+    let created = create_document(space.path(), &request).unwrap();
+    let (path, notes) = (created.path, created.notes);
     assert!(notes[0].contains("日本"));
     let text = read(space.path(), &path).unwrap();
     assert!(text.contains("Café Œuvre"), "{text}");
@@ -211,32 +212,60 @@ fn zip_bomb_is_refused_before_it_is_unpacked() {
     assert!(read_error(space.path(), "Documents/bomb.docx").contains("too large"));
 }
 
-#[test]
-fn long_sheets_are_cut_and_can_be_continued() {
-    let space = space();
-    let rows: Vec<Vec<String>> = (1..=4000)
-        .map(|n| vec![format!("ligne numéro {n}"), "valeur".into()])
-        .collect();
-    let csv: String = rows.iter().map(|r| r.join(",") + "\n").collect();
-    fs::write(space.path().join("Documents/big.csv"), csv).unwrap();
-    let first = read(space.path(), "Documents/big.csv").unwrap();
-    assert!(first.chars().count() < MAX_OUTPUT_CHARS + 300);
-    let marker = "first_row=";
-    let next: usize = first[first.find(marker).unwrap() + marker.len()..]
-        .split(|c: char| !c.is_ascii_digit())
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let request = ReadRequest {
-        path: "Documents/big.csv".into(),
+/// Reads a whole file the way the agent does: following the "read the rest with" messages.
+fn read_everything(space: &Path, path: &str) -> String {
+    let mut request = ReadRequest {
+        path: path.into(),
         from: None,
         to: None,
-        first_row: Some(next),
+        first_row: None,
     };
-    let second = read_document(space.path(), &request).unwrap();
-    assert!(second.contains(&format!("\n{next}\tligne numéro {next}\t")));
-    assert!(!first.contains(&format!("\n{next}\t")));
+    let mut all = String::new();
+    loop {
+        let text = read_document(space, &request).unwrap();
+        assert!(text.chars().count() < MAX_OUTPUT_CHARS + 300);
+        all.push_str(&text);
+        let Some(cut) = text.split("Read the rest with from=").nth(1) else {
+            return all;
+        };
+        let mut numbers = cut
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|n| !n.is_empty());
+        request.from = numbers.next().map(|n| n.parse().unwrap());
+        request.first_row = numbers.next().map(|n| n.parse().unwrap());
+    }
+}
+
+#[test]
+fn long_files_can_be_read_to_the_end_by_following_the_messages() {
+    let space = space();
+    let paragraphs: Vec<Value> = (1..=1500)
+        .map(|n| json!({"type": "paragraph", "text": format!("Paragraphe numéro {n}")}))
+        .collect();
+    create(
+        space.path(),
+        json!({"path": "Long.docx", "blocks": paragraphs}),
+    )
+    .unwrap();
+    let docx = read_everything(space.path(), "Creations/Long.docx");
+    let lines: std::collections::HashSet<&str> = docx.lines().collect();
+    assert!((1..=1500).all(|n| lines.contains(format!("Paragraphe numéro {n}").as_str())));
+
+    let rows = |letter: &str| -> Vec<Value> {
+        (1..=1500)
+            .map(|n| json!([format!("Ligne {letter} {n}")]))
+            .collect()
+    };
+    let sheets = json!([{"name": "A", "rows": rows("A")}, {"name": "B", "rows": rows("B")}]);
+    create(space.path(), json!({"path": "Deux.xlsx", "sheets": sheets})).unwrap();
+    let book = read_everything(space.path(), "Creations/Deux.xlsx");
+    let lines: std::collections::HashSet<&str> = book.lines().collect();
+    for letter in ["A", "B"] {
+        assert!(
+            (1..=1500).all(|n| lines.contains(format!("{n}\tLigne {letter} {n}").as_str())),
+            "rows of sheet {letter} are missing"
+        );
+    }
 }
 
 #[test]

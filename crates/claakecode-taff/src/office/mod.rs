@@ -14,7 +14,12 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 
-use crate::spaces::CREATIONS_DIR;
+use crate::spaces::{real_path, CREATIONS_DIR};
+
+/// Line of the Taff system prompt about these tools.
+pub const PROMPT: &str = "For Word, Excel, PowerPoint, PDF and CSV files, use `read_document` to read them and `create_document` \
+to make .docx, .xlsx, .pdf and .csv files: prefer them to code. A creation is replaced only when the user asked to \
+change it (`replace`); otherwise pick a new name.";
 
 const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 /// Everything a zip file may unpack to. Protects against zip bombs.
@@ -30,7 +35,7 @@ pub struct ReadRequest {
     pub from: Option<usize>,
     /// Last page, sheet or slide to read (1-based).
     pub to: Option<usize>,
-    /// First row to read in each sheet of a workbook or CSV file (1-based).
+    /// First row (sheet, CSV) or line (page, slide) to read in the first page, sheet or slide read (1-based).
     pub first_row: Option<usize>,
 }
 
@@ -161,9 +166,7 @@ pub struct DateCell {
 
 /// Text of a document, cut to a size the conversation can hold.
 pub fn read_document(space: &Path, request: &ReadRequest) -> Result<String> {
-    let space = space
-        .canonicalize()
-        .context("The project folder cannot be found.")?;
+    let space = real_path(space);
     let path = resolve_inside(&space, Path::new(&request.path))?;
     let name = path
         .file_name()
@@ -190,11 +193,16 @@ pub fn read_document(space: &Path, request: &ReadRequest) -> Result<String> {
     Ok(read::render(&name, units, request))
 }
 
-/// Creates the file and returns its path relative to the space, and notes about what was changed.
-pub fn create_document(space: &Path, request: &CreateRequest) -> Result<(String, Vec<String>)> {
-    let space = space
-        .canonicalize()
-        .context("The project folder cannot be found.")?;
+pub struct Created {
+    /// Relative to the space, such as `Creations/Rapport.docx`.
+    pub path: String,
+    pub replaced: bool,
+    /// Things the user's request asked for that the file could not do.
+    pub notes: Vec<String>,
+}
+
+pub fn create_document(space: &Path, request: &CreateRequest) -> Result<Created> {
+    let space = real_path(space);
     let target = creation_target(&space, &request.path)?;
     let relative = target
         .strip_prefix(&space)
@@ -205,7 +213,8 @@ pub fn create_document(space: &Path, request: &CreateRequest) -> Result<(String,
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    if target.exists() && !request.replace {
+    let existed = target.exists();
+    if existed && !request.replace {
         bail!(
             "{relative} already exists. Choose another name, or ask the user before replacing it (replace: true)."
         );
@@ -235,7 +244,11 @@ pub fn create_document(space: &Path, request: &CreateRequest) -> Result<(String,
         file.write_all(&bytes)
             .context("The file cannot be written.")?;
     }
-    Ok((relative, notes))
+    Ok(Created {
+        path: relative,
+        replaced: existed,
+        notes,
+    })
 }
 
 /// Canonical path of an existing file that stays inside the space.

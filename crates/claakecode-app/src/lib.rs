@@ -16,6 +16,7 @@ pub mod mgrep;
 pub mod image;
 pub mod lessons;
 pub mod mcp;
+pub mod office;
 pub mod model_catalog;
 pub mod model_stats;
 pub mod model_turns;
