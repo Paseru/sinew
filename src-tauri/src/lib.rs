@@ -629,6 +629,8 @@ pub fn run() {
             rlm::get_python_runtime_status,
             rlm::restart_python_runtime,
             rlm::list_rlm_memories,
+            rlm::get_compaction_reasoning,
+            rlm::set_compaction_reasoning,
             rlm::get_claaky_enabled,
             rlm::set_claaky_enabled,
             rlm::get_verify_command,

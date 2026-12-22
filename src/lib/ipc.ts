@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CatalogModel } from "./models";
 import type { GradeCounts } from "./turnGrade";
+import type { ReasoningSetting } from "./autoTune";
 import type {
   FactoryEcosystem, FactoryMode, FactoryPolicy, FactoryRun, FactorySettings,
 } from "./factory";
@@ -220,6 +221,8 @@ export const api = {
     return invoke<BenchRunReport>("start_bench_run", { input });
   },
   compareBenchRuns(first: BenchRunReport, second: BenchRunReport) { return invoke<BenchComparison>("compare_bench_runs", { first, second }); },
+  getCompactionReasoning() { return invoke<ReasoningSetting>("get_compaction_reasoning"); },
+  setCompactionReasoning(choice: ReasoningSetting) { return invoke<void>("set_compaction_reasoning", { choice }); },
   countBenchTasks(tags: string[]) { return invoke<number>("count_bench_tasks", { tags }); },
   getBenchRuns() { return invoke<BenchRunReport[]>("get_bench_runs"); },
   getSubscriptionQuotas() { return invoke<QuotaResult[]>("get_subscription_quotas"); },

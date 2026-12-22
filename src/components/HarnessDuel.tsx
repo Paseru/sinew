@@ -1,7 +1,9 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { api, type BenchComparison, type BenchEngine, type BenchHarness, type BenchRunProgress, type BenchRunReport, type BenchTaskOutcome, type MeasuredModelStats } from "../lib/ipc";
+import { api, type BenchComparison, type BenchRunProgress, type BenchRunReport, type BenchTaskOutcome, type MeasuredModelStats } from "../lib/ipc";
 import { useT } from "../lib/i18n";
+import { ARMS, duels, type Duel, type Mode } from "../lib/duelPairs";
+import { AutoTune } from "./AutoTune";
 import { MODELS } from "../lib/models";
 import { compact, percent, usd } from "../lib/usageFormat";
 import "../styles/harness-duel.css";
@@ -9,13 +11,6 @@ import "../styles/harness-duel.css";
 /** Tags of the bundled agent-bench corpus (bench/tasks/<id>/task.json). */
 const TAGS = ["bug", "feature", "refactor", "multi-file", "tests", "reading"] as const;
 
-type Mode = "engines" | "compaction";
-type Arm = { harness: BenchHarness; engine: BenchEngine };
-/** The two sides of each comparison, baseline first. Same tasks and repetitions on both. */
-const ARMS: Record<Mode, [Arm, Arm]> = {
-  engines: [{ harness: "classic", engine: "standard" }, { harness: "rlm", engine: "standard" }],
-  compaction: [{ harness: "rlm", engine: "earlyKeepReasoning" }, { harness: "rlm", engine: "earlyDropReasoning" }],
-};
 /** Colour slot of a side: the baseline uses the "classic" colour, the other side the "rlm" one. */
 const SLOTS = ["classic", "rlm"] as const;
 
@@ -68,20 +63,6 @@ function side(r: BenchRunReport): Side {
     cost: r.apiCostUsd != null && r.outcomes.length ? r.apiCostUsd / r.outcomes.length : null,
     compactions: r.outcomes.length && r.outcomes.every((o) => o.compactions != null) ? r.outcomes.reduce((s, o) => s + o.compactions!, 0) : null,
   };
-}
-
-type Duel = { mode: Mode; first: BenchRunReport; second: BenchRunReport };
-/** Each second-side report paired with the latest earlier first-side report on the same model and tags. */
-function duels(runs: BenchRunReport[], mode: Mode): Duel[] {
-  const [a, b] = ARMS[mode];
-  const is = (r: BenchRunReport, arm: Arm) => r.harness === arm.harness && r.engine === arm.engine;
-  const same = (x: BenchRunReport, y: BenchRunReport) => x.provider === y.provider && x.model === y.model && [...x.tags].sort().join() === [...y.tags].sort().join();
-  const sorted = [...runs].sort((x, y) => x.startedAtMs - y.startedAtMs);
-  return sorted.flatMap((second, i) => {
-    if (!is(second, b)) return [];
-    const first = sorted.slice(0, i).reverse().find((c) => is(c, a) && same(c, second));
-    return first ? [{ mode, first, second }] : [];
-  }).reverse();
 }
 
 function useCountUp(target: number, ms = 1200) {
@@ -293,6 +274,7 @@ export function HarnessDuel({ measured }: { measured: MeasuredModelStats[] }) {
       <p className="duel-sub">{current.second.provider}/{current.second.model} · {current.second.tags.map((x) => t.tagLabels[x as (typeof TAGS)[number]] ?? x).join(", ")}</p>
       <DuelView key={current.second.startedAtMs} duel={current} />
     </> : !state && <p className="python-runtime__muted">{t.empty}</p>}
+    <AutoTune runs={runs} />
     <div className="md-card md-card--wide"><h3>{t.fieldTitle}</h3><FieldComparison rows={measured} /></div>
     <p className="python-runtime__muted">{t.note}</p>
   </section>;
