@@ -139,6 +139,7 @@ fn remove_deletes_only_the_repository() {
     assert!(repo.join("collection/nested").is_dir(), "source repository untouched");
 }
 
+#[cfg(unix)]
 #[test]
 fn scripts_are_never_executed_during_clone() {
     let tmp = Dir::new();
@@ -152,6 +153,7 @@ fn scripts_are_never_executed_during_clone() {
     assert!(!marker.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn symlinks_are_reported_not_followed() {
     let tmp = Dir::new();

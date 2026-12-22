@@ -85,6 +85,7 @@ fn no_individual_switch_is_exposed_for_repository_skills() {
     assert!(skill.enabled, "a per-skill manual setting must not affect repository skills");
 }
 
+#[cfg(unix)]
 #[test]
 fn checkout_directory_replaced_by_symlink_is_refused() {
     let tmp = Dir::new();

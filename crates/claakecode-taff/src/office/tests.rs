@@ -273,14 +273,12 @@ fn only_files_of_the_space_are_read_and_only_creations_are_written() {
     let space = space();
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("secret.csv"), "a,b").unwrap();
-    std::os::unix::fs::symlink(outside.path(), space.path().join("Documents/link")).unwrap();
     for path in [
         outside
             .path()
             .join("secret.csv")
             .to_string_lossy()
             .into_owned(),
-        "Documents/link/secret.csv".into(),
         format!(
             "../{}/secret.csv",
             outside.path().file_name().unwrap().to_string_lossy()
@@ -301,12 +299,18 @@ fn only_files_of_the_space_are_read_and_only_creations_are_written() {
     }
     assert!(!space.path().join("Documents/x.docx").exists());
 
-    fs::create_dir_all(space.path().join("Creations")).unwrap();
-    std::os::unix::fs::symlink(outside.path(), space.path().join("Creations/out")).unwrap();
-    let mut request = text_document();
-    request["path"] = "out/x.docx".into();
-    assert!(create(space.path(), request).is_err());
-    assert!(!outside.path().join("x.docx").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        fs::create_dir_all(space.path().join("Creations")).unwrap();
+        symlink(outside.path(), space.path().join("Documents/link")).unwrap();
+        symlink(outside.path(), space.path().join("Creations/out")).unwrap();
+        assert!(read_error(space.path(), "Documents/link/secret.csv").contains("outside"));
+        let mut request = text_document();
+        request["path"] = "out/x.docx".into();
+        assert!(create(space.path(), request).is_err());
+        assert!(!outside.path().join("x.docx").exists());
+    }
 }
 
 #[test]

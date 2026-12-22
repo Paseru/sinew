@@ -210,8 +210,10 @@ pub fn create_document(space: &Path, request: &CreateRequest) -> Result<Created>
     let relative = target
         .strip_prefix(&space)
         .unwrap_or(&target)
-        .to_string_lossy()
-        .into_owned();
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
     let extension = target
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
