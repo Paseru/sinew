@@ -175,7 +175,35 @@ pub struct McpOAuthLoginPlan {
     pub resource: String,
     pub pkce: PkceCodes,
     pub state: String,
+    pub client: McpOAuthClient,
+}
+
+/// Identity of this app at a sign-in server: given by the server when it lets apps register themselves,
+/// or created by hand on its developer site.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpOAuthClient {
+    #[serde(alias = "client_id")]
     pub client_id: String,
+    #[serde(default, alias = "client_secret", skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for McpOAuthClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpOAuthClient")
+            .field("client_id", &self.client_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl McpOAuthClient {
+    fn add_to_form(&self, form: &mut Vec<(String, String)>) {
+        form.push(("client_id".to_string(), self.client_id.clone()));
+        if let Some(secret) = &self.client_secret {
+            form.push(("client_secret".to_string(), secret.clone()));
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -226,16 +254,12 @@ impl McpToolRegistry {
     pub async fn refresh_catalog(&self, history: &[ChatMessage]) -> Vec<ToolDescriptor> {
         let mut next_bindings = HashMap::new();
 
-        for server in enabled_servers(&self.settings) {
-            let mut client = match McpClient::connect(server).await {
-                Ok(client) => client,
-                Err(err) => {
-                    warn!("unable to connect MCP server {}: {err}", server.name);
-                    continue;
-                }
-            };
-
-            let tools = match client.list_tools().await {
+        let listed = enabled_servers(&self.settings).map(|server| async move {
+            let tools = async { McpClient::connect(server).await?.list_tools().await }.await;
+            (server, tools)
+        });
+        for (server, tools) in futures_util::future::join_all(listed).await {
+            let tools = match tools {
                 Ok(tools) => tools,
                 Err(err) => {
                     warn!("unable to list MCP tools for {}: {err}", server.name);
@@ -957,12 +981,6 @@ struct OAuthDiscoveryDetails {
 }
 
 #[derive(Debug, Deserialize)]
-struct OAuthClientRegistrationResponse {
-    #[serde(alias = "clientId")]
-    client_id: String,
-}
-
-#[derive(Debug, Deserialize)]
 struct OAuthTokenResponse {
     access_token: String,
     #[serde(default)]
@@ -1446,10 +1464,13 @@ pub async fn start_mcp_oauth_login(
     let pkce = generate_pkce();
     let state = generate_state();
     let scopes = oauth_scopes_for_server(&server, &details.metadata);
-    let client_id = register_oauth_client(&details.metadata, &scopes).await?;
+    let client = match known_oauth_client(&details.metadata)? {
+        Some(client) => client,
+        None => register_oauth_client(&details.metadata, &scopes).await?,
+    };
     let auth_url = oauth_authorize_url(
         &details.metadata,
-        &client_id,
+        &client.client_id,
         &details.resource,
         &scopes,
         &pkce,
@@ -1470,7 +1491,7 @@ pub async fn start_mcp_oauth_login(
             resource: details.resource,
             pkce,
             state,
-            client_id,
+            client,
         },
     })
 }
@@ -1484,9 +1505,9 @@ pub async fn exchange_mcp_oauth_code(plan: &McpOAuthLoginPlan, code: &str) -> Re
         ("grant_type".to_string(), "authorization_code".to_string()),
         ("code".to_string(), code.to_string()),
         ("redirect_uri".to_string(), OAUTH_REDIRECT_URI.to_string()),
-        ("client_id".to_string(), plan.client_id.clone()),
         ("code_verifier".to_string(), plan.pkce.code_verifier.clone()),
     ];
+    plan.client.add_to_form(&mut form);
     if !plan.resource.trim().is_empty() {
         form.push(("resource".to_string(), plan.resource.clone()));
     }
@@ -1749,9 +1770,12 @@ fn oauth_server_metadata_urls(issuer: &str) -> Vec<String> {
 async fn register_oauth_client(
     metadata: &OAuthServerMetadata,
     scopes: &[String],
-) -> Result<String> {
+) -> Result<McpOAuthClient> {
     let Some(endpoint) = metadata.registration_endpoint.as_deref() else {
-        return Ok(OAUTH_CLIENT_ID.to_string());
+        return Ok(McpOAuthClient {
+            client_id: OAUTH_CLIENT_ID.to_string(),
+            client_secret: None,
+        });
     };
     let http = reqwest::Client::builder()
         .user_agent(format!("sinew/{}", env!("CARGO_PKG_VERSION")))
@@ -1781,14 +1805,56 @@ async fn register_oauth_client(
         let body = response.text().await.unwrap_or_default();
         bail!("MCP OAuth client registration failed with {status}: {body}");
     }
-    let registration: OAuthClientRegistrationResponse = response
+    let client: McpOAuthClient = response
         .json()
         .await
         .context("invalid MCP OAuth client registration response")?;
-    if registration.client_id.trim().is_empty() {
+    if client.client_id.trim().is_empty() {
         bail!("MCP OAuth registration response is missing client_id");
     }
-    Ok(registration.client_id)
+    Ok(client)
+}
+
+/// Google does not let apps register themselves.
+pub const GOOGLE_SIGN_IN_HOST: &str = "accounts.google.com";
+
+/// The identity saved for a sign-in host, else the one built into the app.
+fn oauth_client_for_host(host: &str) -> Result<Option<McpOAuthClient>> {
+    if let Some(client) = load_oauth_clients()?.remove(host) {
+        return Ok(Some(client));
+    }
+    Ok(match (host, option_env!("CLAAKE_GOOGLE_CLIENT_ID")) {
+        (GOOGLE_SIGN_IN_HOST, Some(id)) if !id.is_empty() => Some(McpOAuthClient {
+            client_id: id.to_string(),
+            client_secret: option_env!("CLAAKE_GOOGLE_CLIENT_SECRET").map(ToOwned::to_owned),
+        }),
+        _ => None,
+    })
+}
+
+fn known_oauth_client(metadata: &OAuthServerMetadata) -> Result<Option<McpOAuthClient>> {
+    let endpoint = Url::parse(&metadata.authorization_endpoint)
+        .context("invalid MCP OAuth authorization endpoint")?;
+    oauth_client_for_host(endpoint.host_str().unwrap_or_default())
+}
+
+pub fn has_mcp_oauth_client(host: &str) -> Result<bool> {
+    Ok(oauth_client_for_host(host)?.is_some())
+}
+
+/// Identities created by hand, by sign-in host. They outlive the sign-ins, so they have their own file.
+fn load_oauth_clients() -> Result<HashMap<String, McpOAuthClient>> {
+    read_private_json(&oauth_clients_path()?)
+}
+
+fn oauth_clients_path() -> Result<PathBuf> {
+    Ok(mcp_auth_file_path()?.with_file_name("mcp-oauth-clients.json"))
+}
+
+pub fn save_mcp_oauth_client(host: &str, client: McpOAuthClient) -> Result<()> {
+    let mut clients = load_oauth_clients()?;
+    clients.insert(host.to_string(), client);
+    write_private_json(&oauth_clients_path()?, &clients)
 }
 
 fn oauth_scopes_for_server(
@@ -1887,7 +1953,8 @@ struct StoredMcpAuth {
     server_name: String,
     url: String,
     auth_mode: String,
-    client_id: String,
+    #[serde(flatten)]
+    client: McpOAuthClient,
     resource: String,
     metadata: OAuthServerMetadata,
     tokens: StoredMcpOAuthTokens,
@@ -1918,7 +1985,7 @@ fn save_mcp_oauth_token(plan: &McpOAuthLoginPlan, token: OAuthTokenResponse) -> 
             server_name: plan.server.name.clone(),
             url: mcp_server_url(&plan.server).unwrap_or_default().to_string(),
             auth_mode: "oauth".into(),
-            client_id: plan.client_id.clone(),
+            client: plan.client.clone(),
             resource: plan.resource.clone(),
             metadata: plan.metadata.clone(),
             tokens: StoredMcpOAuthTokens {
@@ -1961,8 +2028,8 @@ async fn stored_mcp_oauth_bearer(
             "refresh_token".to_string(),
             entry.tokens.refresh_token.clone(),
         ),
-        ("client_id".to_string(), entry.client_id.clone()),
     ];
+    entry.client.add_to_form(&mut form);
     if !entry.resource.trim().is_empty() {
         form.push(("resource".to_string(), entry.resource.clone()));
     }
@@ -2033,26 +2100,30 @@ fn mcp_auth_file_path() -> Result<PathBuf> {
 }
 
 fn load_mcp_auth_file() -> Result<StoredMcpAuthFile> {
-    let path = mcp_auth_file_path()?;
-    let bytes = match fs::read(&path) {
+    read_private_json(&mcp_auth_file_path()?)
+}
+
+fn save_mcp_auth_file(file: &StoredMcpAuthFile) -> Result<()> {
+    write_private_json(&mcp_auth_file_path()?, file)
+}
+
+fn read_private_json<T: Default + serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(StoredMcpAuthFile::default())
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
         Err(err) => return Err(anyhow!("unable to read MCP auth file: {err}")),
     };
     serde_json::from_slice(&bytes).context("invalid MCP auth file")
 }
 
-fn save_mcp_auth_file(file: &StoredMcpAuthFile) -> Result<()> {
-    let path = mcp_auth_file_path()?;
+fn write_private_json(path: &Path, file: &impl Serialize) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).context("unable to create MCP auth directory")?;
     }
     let temp = path.with_extension("json.tmp");
     fs::write(&temp, serde_json::to_vec_pretty(file)?).context("unable to write MCP auth file")?;
     apply_mcp_auth_permissions(&temp)?;
-    fs::rename(&temp, &path).context("unable to replace MCP auth file")?;
+    fs::rename(&temp, path).context("unable to replace MCP auth file")?;
     Ok(())
 }
 
@@ -2557,6 +2628,51 @@ impl McpServerTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_given_at_registration_is_kept_and_sent() {
+        let form = |client: &McpOAuthClient| {
+            let mut form = Vec::new();
+            client.add_to_form(&mut form);
+            form.into_iter().map(|(key, _)| key).collect::<Vec<_>>()
+        };
+        let answer = json!({ "client_id": "a", "client_secret": "b", "client_name": "Claake Code" });
+        let client: McpOAuthClient = serde_json::from_value(answer).unwrap();
+        assert_eq!(form(&client), ["client_id", "client_secret"]);
+        assert!(!format!("{client:?}").contains("\"b\""));
+
+        // Sign-ins saved before secrets were kept still load.
+        let saved = json!({
+            "serverName": "s", "url": "u", "authMode": "oauth", "clientId": "a", "resource": "",
+            "metadata": { "issuer": "i", "authorization_endpoint": "x", "token_endpoint": "y" }, "tokens": { "accessToken": "t" }
+        });
+        let saved: StoredMcpAuth = serde_json::from_value(saved).unwrap();
+        assert_eq!(form(&saved.client), ["client_id"]);
+        assert_eq!(serde_json::to_value(&saved).unwrap()["clientId"], "a");
+    }
+
+    /// Reaches every service of the Taff catalogue up to its sign-in page: run by hand with `--ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn every_catalogue_application_can_start_its_sign_in() {
+        let attempts = claakecode_taff::apps::CATALOGUE.iter().map(|app| async move {
+            let settings: McpSettings = serde_json::from_value(json!({ "servers": [
+                { "id": app.id, "name": app.name, "url": app.url, "auth": { "scopes": app.scopes } }
+            ] }))
+            .unwrap();
+            // A host that only knows registered apps has no page to show before a key is given.
+            let outcome = match app.sign_in_host {
+                None => start_mcp_oauth_login(&settings, app.id).await.map(|login| login.output.auth_url),
+                Some(host) => match discover_mcp_oauth(&settings, app.id).await {
+                    Ok(found) if found.auth_url.as_deref().unwrap_or_default().contains(host) => Ok(String::new()),
+                    other => Err(anyhow!("{other:?}")),
+                },
+            };
+            outcome.err().map(|err| format!("{}: {err:#}", app.id))
+        });
+        let failed: Vec<_> = futures_util::future::join_all(attempts).await.into_iter().flatten().collect();
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
 
     #[test]
     fn a_tool_is_read_only_only_when_its_server_says_so() {

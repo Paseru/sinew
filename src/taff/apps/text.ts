@@ -4,7 +4,24 @@ export const APPS_TEXT = {
     intro: "Connecte tes outils du quotidien. Claaky pourra s'en servir là où tu l'autorises.",
     connectedTitle: "Connectées",
     catalogueTitle: "À connecter",
-    categories: { notes: "Notes et tableaux", tasks: "Tâches et projets", calendar: "Agenda", boards: "Idées et schémas" },
+    categories: {
+      google: "Google", notes: "Notes et tableaux", tasks: "Tâches et projets", calendar: "Rendez-vous", create: "Créer et publier",
+      forms: "Formulaires", meetings: "Réunions", business: "Gestion et clients", research: "Recherche", everything: "Relier tout le reste",
+    },
+    search: "Chercher une application",
+    nothingFound: (words: string) => `Aucune application pour « ${words} ». Essaie Zapier, qui en relie des milliers.`,
+    keyTitle: "Préparer la connexion à Google",
+    keyIntro: "Google demande une clé gratuite. Tu la crées une seule fois, en 5 minutes environ, et elle sert pour Gmail, Agenda, Drive et les autres.",
+    keySteps: [
+      "Ouvre la page de Google et connecte-toi avec le compte à utiliser.",
+      "Crée un projet, donne-lui un nom comme « Claake », accepte les conditions puis clique sur Continuer.",
+      "Google affiche deux codes : copie-les ici.",
+    ],
+    keyOpen: "Ouvrir la page de Google",
+    keyId: "ID client",
+    keySecret: "Code secret du client",
+    keyInvalid: "Ces codes ne vont pas. L'ID client finit par «\u00a0.apps.googleusercontent.com\u00a0».",
+    keyNext: "Continuer",
     connect: "Connecter",
     signedOut: "Connexion expirée : reconnecte-toi.",
     reconnect: "Se reconnecter",
@@ -50,7 +67,24 @@ export const APPS_TEXT = {
     intro: "Connect your everyday tools. Claaky can use them where you allow it.",
     connectedTitle: "Connected",
     catalogueTitle: "To connect",
-    categories: { notes: "Notes and tables", tasks: "Tasks and projects", calendar: "Calendar", boards: "Ideas and diagrams" },
+    categories: {
+      google: "Google", notes: "Notes and tables", tasks: "Tasks and projects", calendar: "Appointments", create: "Create and publish",
+      forms: "Forms", meetings: "Meetings", business: "Business and customers", research: "Research", everything: "Link everything else",
+    },
+    search: "Search an application",
+    nothingFound: (words: string) => `No application for “${words}”. Try Zapier, which links thousands of them.`,
+    keyTitle: "Prepare the Google sign-in",
+    keyIntro: "Google asks for a free key. You create it once, in about 5 minutes, and it works for Gmail, Calendar, Drive and the others.",
+    keySteps: [
+      "Open the Google page and sign in with the account to use.",
+      "Create a project, name it for example “Claake”, accept the terms and click Continue.",
+      "Google shows two codes: copy them here.",
+    ],
+    keyOpen: "Open the Google page",
+    keyId: "Client ID",
+    keySecret: "Client secret",
+    keyInvalid: "These codes do not work. The client ID ends with “.apps.googleusercontent.com”.",
+    keyNext: "Continue",
     connect: "Connect",
     signedOut: "Sign-in expired: sign in again.",
     reconnect: "Sign in again",
@@ -100,5 +134,6 @@ export function errorText(t: AppsText, err: unknown): string {
   if (code === "name_invalid") return t.nameInvalid;
   if (code === "address_invalid") return t.addressInvalid;
   if (code === "no_space_chosen") return t.noSpaceChosen;
+  if (code === "key_invalid") return t.keyInvalid;
   return t.failedGeneric;
 }

@@ -464,6 +464,7 @@ pub fn run() {
             taff::spaces::taff_archive_project,
             taff::apps::taff_apps_list,
             taff::apps::taff_apps_prepare,
+            taff::apps::taff_apps_save_google_key,
             taff::apps::taff_apps_allow,
             taff::apps::taff_apps_remove,
             taff::automations::taff_automations,

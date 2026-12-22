@@ -1,6 +1,9 @@
 use super::root;
 use crate::*;
-use claakecode_app::{delete_mcp_oauth, mcp_oauth_connected};
+use claakecode_app::{
+    delete_mcp_oauth, has_mcp_oauth_client, mcp_oauth_connected, save_mcp_oauth_client,
+    McpOAuthClient,
+};
 use claakecode_taff::apps::{self, Access};
 use claakecode_taff::spaces;
 
@@ -20,6 +23,8 @@ pub(crate) struct CatalogueApp {
     app: &'static apps::App,
     server_id: String,
     connected: bool,
+    /// Its sign-in only accepts known apps, and no key was given yet.
+    needs_key: bool,
 }
 
 #[derive(Serialize)]
@@ -70,14 +75,18 @@ pub(crate) async fn taff_apps_list(
         .iter()
         .map(|app| {
             let server_id = apps::server_id(app);
-            let connected = connected.iter().any(|item| item.id == server_id);
-            CatalogueApp {
+            let known = match app.sign_in_host {
+                Some(host) => has_mcp_oauth_client(host).map_err(error_to_string)?,
+                None => true,
+            };
+            Ok(CatalogueApp {
                 app,
+                connected: connected.iter().any(|item| item.id == server_id),
                 server_id,
-                connected,
-            }
+                needs_key: !known,
+            })
         })
-        .collect();
+        .collect::<std::result::Result<_, String>>()?;
     let spaces = std::iter::once(SpaceChoice {
         id: apps::FREE_SPACE.into(),
         name: String::new(),
@@ -105,13 +114,14 @@ pub(crate) async fn taff_apps_prepare(
     state: State<'_, DesktopState>,
     input: ConnectInput,
 ) -> std::result::Result<String, String> {
-    let (id, name, url) = match input.app_id {
+    let (id, name, url, scopes) = match input.app_id {
         Some(app_id) => {
             let app = apps::catalogue_app(&app_id).ok_or("unknown application")?;
             (
                 apps::server_id(app),
                 app.name.to_string(),
                 app.url.to_string(),
+                app.scopes,
             )
         }
         None => {
@@ -120,13 +130,15 @@ pub(crate) async fn taff_apps_prepare(
                 &input.url.unwrap_or_default(),
             )
             .map_err(error_to_string)?;
-            (apps::custom_server_id(), name, url)
+            (apps::custom_server_id(), name, url, &[][..])
         }
     };
     let mut settings = state.store.load_mcp_settings().map_err(error_to_string)?;
     // Everything else (no command, no key) takes its default: the sign-in happens in the browser.
-    let server = serde_json::from_value(json!({ "id": id, "name": name, "url": url }))
-        .map_err(error_to_string)?;
+    let server = serde_json::from_value(json!({
+        "id": id, "name": name, "url": url, "auth": { "scopes": scopes }
+    }))
+    .map_err(error_to_string)?;
     match settings
         .servers
         .iter_mut()
@@ -140,6 +152,20 @@ pub(crate) async fn taff_apps_prepare(
         .save_mcp_settings(&settings)
         .map_err(error_to_string)?;
     Ok(id)
+}
+
+/// Saves the key created on the Google site. All Google applications share it.
+#[tauri::command]
+pub(crate) async fn taff_apps_save_google_key(
+    id: String,
+    secret: String,
+) -> std::result::Result<(), String> {
+    let (client_id, secret) = apps::check_google_key(&id, &secret).map_err(error_to_string)?;
+    let client = McpOAuthClient {
+        client_id,
+        client_secret: Some(secret),
+    };
+    save_mcp_oauth_client(claakecode_app::mcp::GOOGLE_SIGN_IN_HOST, client).map_err(error_to_string)
 }
 
 /// Sets where a signed-in application may be used.

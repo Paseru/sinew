@@ -10,7 +10,7 @@ export function plainWords(name: string): string {
 export function approvalSentence(tool: string, summary: string | undefined, t: SafetyText): string {
   if (tool.startsWith("mcp__")) {
     const [app, action] = (summary ?? "").split(" · ");
-    return app && action ? t.app(plainWords(action), app) : t.other;
+    return app && action ? t.app(t.actions[action] ?? plainWords(action), app) : t.other;
   }
   if (["bash", "bash_input", "python"].includes(tool)) return t.code;
   if (["write_file", "edit_file"].includes(tool)) return t.write;
@@ -20,7 +20,7 @@ export function approvalSentence(tool: string, summary: string | undefined, t: S
 export type Detail = { label: string; value: string };
 
 /** The arguments of the action as "label: value" lines. */
-export function approvalDetails(argsPretty: string | undefined): Detail[] {
+export function approvalDetails(argsPretty: string | undefined, t: SafetyText): Detail[] {
   let args: unknown;
   try {
     args = JSON.parse(argsPretty ?? "");
@@ -33,7 +33,7 @@ export function approvalDetails(argsPretty: string | undefined): Detail[] {
       return value.length ? [{ label: labels.join(" › "), value: value.join(", ") }] : [];
     }
     if (typeof value === "object") {
-      return Object.entries(value as object).flatMap(([key, item]) => lines(item, [...labels, plainWords(key)]));
+      return Object.entries(value as object).flatMap(([key, item]) => lines(item, [...labels, t.labels[key] ?? plainWords(key)]));
     }
     return [{ label: labels.join(" › "), value: String(value) }];
   };

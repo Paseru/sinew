@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { BlobAvatar } from "../../components/BlobAvatar";
 import type { SliceProps } from "../slices";
 import { ConfirmDialog } from "../spaces/SpaceDialogs";
 import { useText } from "../useText";
@@ -7,6 +8,7 @@ import { defaultAccess } from "./AccessChoice";
 import { accessLabel } from "./access";
 import { appsApi, type AppsView, type ConnectedApp } from "./api";
 import { ConnectDialog, type Target } from "./ConnectDialog";
+import { findApps } from "./search";
 import { APPS_TEXT } from "./text";
 import "./apps.css";
 
@@ -21,6 +23,7 @@ export function ApplicationsPage({ projectId }: SliceProps) {
   const [view, setView] = useState<AppsView | null>(null);
   const [failed, setFailed] = useState(false);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [typed, setTyped] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -39,7 +42,8 @@ export function ApplicationsPage({ projectId }: SliceProps) {
     void load();
   };
   const toConnect = view?.catalogue.filter((app) => !app.connected) ?? [];
-  const categories = [...new Set(toConnect.map((app) => app.category))];
+  const found = findApps(toConnect, typed);
+  const categories = [...new Set(found.map((app) => app.category))];
 
   return (
     <section className="taff-apps">
@@ -57,6 +61,7 @@ export function ApplicationsPage({ projectId }: SliceProps) {
             <ul className="taff-apps__list">
               {view.connected.map((app) => (
                 <li key={app.id}>
+                  <BlobAvatar seed={app.id} size={26} />
                   <div>
                     <strong>{app.name}</strong>
                     <span data-warn={!app.signedIn || undefined}>
@@ -76,19 +81,27 @@ export function ApplicationsPage({ projectId }: SliceProps) {
             </ul>
           </>
         )}
-        {toConnect.length > 0 && <h2>{t.catalogueTitle}</h2>}
+        {toConnect.length > 0 && (
+          <>
+            <h2>{t.catalogueTitle}</h2>
+            <input type="search" className="taff-apps__search" value={typed} placeholder={t.search} aria-label={t.search}
+              onChange={(event) => setTyped(event.target.value)} />
+            {found.length === 0 && <p role="status">{t.nothingFound(typed.trim())}</p>}
+          </>
+        )}
         {categories.map((category) => (
           <div key={category}>
             <h3>{t.categories[category]}</h3>
             <ul className="taff-apps__list">
-              {toConnect.filter((app) => app.category === category).map((app) => (
+              {found.filter((app) => app.category === category).map((app) => (
                 <li key={app.id}>
+                  <BlobAvatar seed={app.serverId} size={26} />
                   <div>
                     <strong>{app.name}</strong>
                     <BenefitText fr={app.benefitFr} en={app.benefitEn} />
                   </div>
                   <button type="button" className="taff-btn"
-                    onClick={() => setDialog({ kind: "connect", target: { kind: "catalogue", appId: app.id, name: app.name } })}>
+                    onClick={() => setDialog({ kind: "connect", target: { kind: "catalogue", appId: app.id, name: app.name, needsKey: app.needsKey } })}>
                     {t.connect}
                   </button>
                 </li>

@@ -7,8 +7,12 @@ const t = SAFETY_TEXT.fr;
 
 test("an app action is announced in plain words", () => {
   assert.equal(
-    approvalSentence("mcp__gmail__send_email", "Gmail · send_email", t),
-    "Claaky veut utiliser Gmail pour faire ceci : « Send email ».",
+    approvalSentence("mcp__gmail__send_message", "Gmail · send_message", t),
+    "Claaky veut utiliser Gmail pour faire ceci : « Envoyer un e-mail ».",
+  );
+  assert.equal(
+    approvalSentence("mcp__notion__move_page", "Notion · move_page", t),
+    "Claaky veut utiliser Notion pour faire ceci : « Move page ».",
   );
   assert.equal(approvalSentence("mcp__x", undefined, t), t.other);
   assert.equal(approvalSentence("python", "script.py", t), t.code);
@@ -16,10 +20,10 @@ test("an app action is announced in plain words", () => {
 
 test("the details are lines, without raw syntax", () => {
   const args = JSON.stringify({ to: ["a@b.fr", "c@d.fr"], subject: "Réunion", event: { startDate: "lundi" }, cc: null });
-  assert.deepEqual(approvalDetails(args), [
-    { label: "To", value: "a@b.fr, c@d.fr" },
-    { label: "Subject", value: "Réunion" },
+  assert.deepEqual(approvalDetails(args, t), [
+    { label: "À", value: "a@b.fr, c@d.fr" },
+    { label: "Objet", value: "Réunion" },
     { label: "Event › Start date", value: "lundi" },
   ]);
-  assert.deepEqual(approvalDetails("{"), []);
+  assert.deepEqual(approvalDetails("{", t), []);
 });

@@ -19,19 +19,17 @@ async function askApproval(page: any, browser: any, name: string, summary: strin
   })()`);
 }
 
-test('Taff approval: a plain sentence, the details on demand, then the answer', async ({ app, screen, browser }) => {
+test('Taff approval: an email is readable before it goes out, then the answer', async ({ app, screen, browser }) => {
   const page = await openTaff(app, {}, DECISIONS);
-  await askApproval(page, browser, 'mcp__gmail__send_email', 'Gmail · send_email', {
+  await askApproval(page, browser, 'mcp__gmail__send_message', 'Gmail · send_message', {
     to: ['parents@ecole.fr'], subject: 'Sortie de vendredi', body: 'Bonjour,\nLa sortie est maintenue. Pensez au pique-nique.',
   });
-  await expect(screen.getByText('Claaky veut utiliser Gmail pour faire ceci : « Send email ».')).toBeVisible();
+  await expect(screen.getByText('Claaky veut utiliser Gmail pour faire ceci : « Envoyer un e-mail ».')).toBeVisible();
   const card = page.locator('.taff-approval');
-  expect(await page.locator('.taff-main').innerText()).not.toMatch(/send_email|mcp__|[{}]/);
-  expect(await card.locator('dl').isVisible()).toBe(false);
+  expect(await page.locator('.taff-main').innerText()).not.toMatch(/send_message|mcp__|[{}]/);
+  expect(await card.locator('dl').innerText()).toMatch(/À\s+parents@ecole\.fr\s+Objet\s+Sortie de vendredi\s+Message\s+Bonjour,/);
   await page.waitForTimeout(600);
   await page.screenshot({ path: '.e2e/shots/taff-approval-light.png' });
-  await card.locator('summary').click();
-  await expect(screen.getByText('Sortie de vendredi')).toBeVisible();
   await page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')");
   await page.waitForTimeout(300);
   await page.screenshot({ path: '.e2e/shots/taff-approval-dark.png' });
