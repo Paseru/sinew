@@ -33,6 +33,12 @@ Série complète verte le 22 décembre 2026 sur `cc9de83` : types, 113 tests uni
 locale `claake/sonnet-thinking-off` du moteur (`/tmp/claake-audit/prime`), 313 tests verts, ni poussé ni épinglé, pas encore vu
 dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 
+## Version 0.7.5 (décision de William, 22 décembre 2026)
+
+La 0.7.5 contient Taff et la correction du contexte : compactage pendant une longue tâche RLM, jauge à la vraie taille, compactage
+des Sonnet 5.5 et 5.6. Moteur épinglé dans `scripts/prepare-prime-sidecar.mjs`, à pousser sur le fork avant la CI.
+Rien n'est poussé, publié ni mis en ligne sans l'accord de William.
+
 ## Demande de William du 22 décembre 2026 (une tâche à la fois, sans sous-agent)
 
 | # | Demande | État |
