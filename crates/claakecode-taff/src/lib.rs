@@ -5,6 +5,7 @@
 
 pub mod apps;
 pub mod automations;
+pub mod methods;
 pub mod memory;
 pub mod policy;
 pub mod prompt;

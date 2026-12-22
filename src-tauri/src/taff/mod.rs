@@ -4,6 +4,7 @@ use crate::*;
 
 pub(super) mod apps;
 pub(super) mod automations;
+pub(super) mod methods;
 pub(super) mod memory;
 pub(super) mod safety;
 pub(super) mod spaces;
@@ -22,6 +23,7 @@ pub(super) fn system_prompt(workspace: &Path) -> Option<String> {
         return None;
     }
     let mut sections = vec![claakecode_taff::prompt::SYSTEM_PROMPT.to_string()];
+    sections.extend(claakecode_taff::methods::prompt_section(&root, workspace));
     sections.extend(claakecode_taff::memory::personal_prompt(&root));
     Some(sections.join("\n\n"))
 }

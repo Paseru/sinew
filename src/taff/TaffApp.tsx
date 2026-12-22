@@ -4,7 +4,9 @@ import { UpdateBadge } from "../components/UpdateBadge";
 import { WindowControls } from "../components/WindowControls";
 import { queueComposerText } from "../components/chat/ChatSurface";
 import { AppModeSwitch } from "./AppModeSwitch";
+import { useLanguage } from "../lib/i18n";
 import { TaffChat } from "./chat/TaffChat";
+import { methodsApi } from "./methods/api";
 import { useSpaceChat } from "./chat/useSpaceChat";
 import { APP_PAGES, PROJECT_TABS } from "./slices";
 import { spacesApi, type TaffHome } from "./spaces/api";
@@ -72,6 +74,7 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
 }) {
   const t = useText(SPACES_TEXT);
   const chat = useSpaceChat(spacePath);
+  const language = useLanguage();
   const [page, setPage] = useState<string | null>(null);
   const [tab, setTab] = useState("chat");
   const project = home.projects.find((entry) => entry.path === spacePath) ?? null;
@@ -117,8 +120,9 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
           void chat.select(id).catch(console.error);
         }}
         projectActions={{
-          create: async (name, goal) => {
+          create: async (name, goal, pack) => {
             const created = await spacesApi.create(name, goal);
+            if (pack) await methodsApi.installPack(pack, language, created.id).catch(console.error);
             await reloadHome();
             onOpenSpace(created.path);
           },
@@ -155,7 +159,7 @@ function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenCh
         )}
         {/* The chat stays mounted: a draft or a running turn survives a visit to another page. */}
         <div className="taff-chat" hidden={page !== null || (project !== null && tab !== "chat")}>
-          <TaffChat spacePath={spacePath} chat={chat} onOpenSettings={() => setPage("settings")} />
+          <TaffChat spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")} />
         </div>
         {page === "settings" ? <SettingsPane workspacePath={spacePath} /> : slice && <slice.Component {...sliceProps} />}
       </main>
