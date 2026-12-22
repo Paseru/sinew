@@ -24,7 +24,7 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | fusionné |
 | Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | fusionné |
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | en cours |
-| Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | en cours |
+| Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | fusionné |
 
 Après la v1 : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, espaces partagés
 (Party), modèles locaux, réglages réduits à l'essentiel, RLM dans Taff.

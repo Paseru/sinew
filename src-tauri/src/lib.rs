@@ -390,6 +390,7 @@ pub fn run() {
             start_remote_if_enabled(app.handle());
             account::spawn_ticket_watcher(app.handle().clone());
             ticket_events::spawn(app.handle().clone());
+            taff::automations::spawn(app.handle().clone());
             conversations::spawn_skill_repository_auto_update(app.handle().clone());
             companion_entry::setup(app.handle())?;
 
@@ -465,6 +466,12 @@ pub fn run() {
             taff::apps::taff_apps_prepare,
             taff::apps::taff_apps_allow,
             taff::apps::taff_apps_remove,
+            taff::automations::taff_automations,
+            taff::automations::taff_create_automation,
+            taff::automations::taff_update_automation,
+            taff::automations::taff_delete_automation,
+            taff::automations::taff_enable_automation,
+            taff::automations::taff_run_automation,
             taff::memory::taff_project_memory,
             taff::memory::taff_save_project_memory,
             taff::memory::taff_personal_memory,

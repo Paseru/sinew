@@ -3,6 +3,7 @@
 use crate::*;
 
 pub(super) mod apps;
+pub(super) mod automations;
 pub(super) mod memory;
 pub(super) mod safety;
 pub(super) mod spaces;

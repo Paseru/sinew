@@ -4,6 +4,7 @@
 //! Tauri commands live in `src-tauri/src/taff/<slice>.rs` and its screens in `src/taff/<slice>/`.
 
 pub mod apps;
+pub mod automations;
 pub mod memory;
 pub mod policy;
 pub mod prompt;
