@@ -9,6 +9,8 @@ pub mod documents;
 pub mod memory;
 pub mod methods;
 pub mod office;
+pub mod pages;
 pub mod policy;
 pub mod prompt;
+pub mod share;
 pub mod spaces;

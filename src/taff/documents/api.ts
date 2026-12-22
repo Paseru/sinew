@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type DocumentKind = "document" | "sheet" | "slides" | "pdf" | "image" | "text" | "other";
+export type DocumentKind = "document" | "sheet" | "slides" | "pdf" | "image" | "text" | "page" | "other";
 export type Folder = "Documents" | "Creations";
 export type TaffDocument = {
   /** Path inside the space: what the other commands take. */

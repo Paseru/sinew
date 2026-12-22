@@ -7,8 +7,11 @@ import { ConfirmDialog, RenameDialog } from "../spaces/SpaceDialogs";
 import type { SliceProps } from "../slices";
 import { useText } from "../useText";
 import { documentsApi, type Folder, type TaffDocument } from "./api";
-import { formatDate, KIND_ICON, stem } from "./format";
+import { formatDate, KIND_ICON, stem, shownName } from "./format";
 import { Preview } from "./Preview";
+import { PageViewer } from "../pages/PageViewer";
+import { ShareDialog } from "../pages/ShareDialog";
+import { PAGES_TEXT } from "../pages/text";
 import { DOCUMENTS_TEXT } from "./text";
 import "./documents.css";
 
@@ -35,10 +38,11 @@ function useDesktopDrop(onDrop: (paths: string[]) => void): boolean {
   return over;
 }
 
-type Dialog = { kind: "rename" | "remove"; doc: TaffDocument };
+type Dialog = { kind: "rename" | "remove" | "share" | "page"; doc: TaffDocument };
 
 function FolderView({ spacePath, folder }: { spacePath: string; folder: Folder }) {
   const t = useText(DOCUMENTS_TEXT);
+  const pages = useText(PAGES_TEXT);
   const language = useLanguage();
   const given = folder === "Documents";
   const [docs, setDocs] = useState<TaffDocument[] | null>(null);
@@ -79,7 +83,8 @@ function FolderView({ spacePath, folder }: { spacePath: string; folder: Folder }
   const dropping = useDesktopDrop((paths) => void importFiles(paths));
 
   const doc = docs?.find((entry) => entry.path === selected) ?? null;
-  const openDoc = (target: TaffDocument) => void attempt(documentsApi.open(spacePath, target.path), t.openFailed);
+  const openOutside = (target: TaffDocument) => void attempt(documentsApi.open(spacePath, target.path), t.openFailed);
+  const openDoc = (target: TaffDocument) => (target.kind === "page" ? setDialog({ kind: "page", doc: target }) : openOutside(target));
   const sentence = (text: string): Promise<never> => Promise.reject(text);
 
   return (
@@ -107,11 +112,12 @@ function FolderView({ spacePath, folder }: { spacePath: string; folder: Folder }
             <li key={entry.path} className="taff-docs__row" data-selected={entry.path === selected || undefined}>
               <button type="button" className="taff-docs__main" title={t.kinds[entry.kind]} onClick={() => setSelected(entry.path)}>
                 <Icon icon={KIND_ICON[entry.kind]} width={20} height={20} />
-                <span className="taff-docs__name">{entry.name}</span>
+                <span className="taff-docs__name">{shownName(entry)}</span>
                 <span className="taff-docs__meta">{formatDate(entry.modifiedMs, language)} · {t.size(entry.size)}</span>
               </button>
               <button type="button" className="taff-btn" onClick={() => openDoc(entry)}>{t.open}</button>
               {[
+                ...(given ? [] : [{ icon: "solar:share-linear", label: pages.share, run: () => setDialog({ kind: "share", doc: entry }) }]),
                 { icon: "solar:folder-open-linear", label: t.reveal, run: () => void attempt(documentsApi.reveal(spacePath, entry.path), t.revealFailed) },
                 { icon: "solar:pen-linear", label: t.rename, run: () => setDialog({ kind: "rename", doc: entry }) },
                 { icon: "solar:trash-bin-trash-linear", label: t.remove, run: () => setDialog({ kind: "remove", doc: entry }) },
@@ -140,11 +146,15 @@ function FolderView({ spacePath, folder }: { spacePath: string; folder: Folder }
         <ConfirmDialog title={t.removeTitle} message={t.removeConfirm(dialog.doc.name)} confirm={t.remove}
           onClose={() => setDialog(null)}
           onConfirm={async () => {
-            await documentsApi.trash(spacePath, dialog.doc.path).catch(() => sentence(t.removeFailed));
+            await documentsApi.trash(spacePath, dialog.doc.path).catch((err) => sentence(err === "offline" ? t.removeShared : t.removeFailed));
             if (selected === dialog.doc.path) setSelected(null);
             await load();
             setDialog(null);
           }} />
+      )}
+      {dialog?.kind === "share" && <ShareDialog spacePath={spacePath} doc={dialog.doc} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "page" && (
+        <PageViewer spacePath={spacePath} doc={dialog.doc} onBrowser={() => openOutside(dialog.doc)} onClose={() => setDialog(null)} />
       )}
     </section>
   );

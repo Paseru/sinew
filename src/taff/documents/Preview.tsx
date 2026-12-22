@@ -3,7 +3,8 @@ import { Icon } from "@iconify/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useText } from "../useText";
 import type { TaffDocument } from "./api";
-import { KIND_ICON } from "./format";
+import { PageFrame } from "../pages/PageFrame";
+import { KIND_ICON, shownName } from "./format";
 import { DOCUMENTS_TEXT } from "./text";
 
 const MAX_TEXT_BYTES = 1_000_000;
@@ -14,7 +15,7 @@ export function Preview({ doc, onOpen, onClose }: { doc: TaffDocument; onOpen: (
   return (
     <aside className="taff-docs__preview" aria-label={t.preview}>
       <header>
-        <h2 title={doc.name}>{doc.name}</h2>
+        <h2 title={shownName(doc)}>{shownName(doc)}</h2>
         <button type="button" className="taff-docs__icon" title={t.close} aria-label={t.close} onClick={onClose}>
           <Icon icon="solar:close-circle-linear" width={18} height={18} />
         </button>
@@ -33,6 +34,7 @@ function Content({ doc }: { doc: TaffDocument }) {
   const t = useText(DOCUMENTS_TEXT);
   const src = convertFileSrc(doc.fullPath);
   if (doc.kind === "image") return <img src={src} alt={doc.name} />;
+  if (doc.kind === "page") return <PageFrame doc={doc} />;
   if (doc.kind === "pdf") return <PdfContent key={doc.path} src={src} name={doc.name} />;
   if (doc.kind === "text") {
     return doc.size > MAX_TEXT_BYTES ? <p className="taff-docs__none">{t.tooBig}</p> : <TextContent key={doc.path} src={src} />;

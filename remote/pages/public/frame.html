@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+  // Receives one page from the viewer and becomes that page. The headers of this file keep limiting it.
+  addEventListener("message", (event) => {
+    document.open();
+    document.write(event.data);
+    document.close();
+  }, { once: true });
+  parent.postMessage("ready", "*");
+</script>

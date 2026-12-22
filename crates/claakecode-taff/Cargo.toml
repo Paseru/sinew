@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+base64 = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -21,6 +22,7 @@ encoding_rs = "0.8"
 pdf-extract = "0.12"
 pdf-writer = "0.16"
 quick-xml = "0.42"
+ring = { workspace = true }
 rust_xlsxwriter = "0.107"
 zip = { workspace = true }
 

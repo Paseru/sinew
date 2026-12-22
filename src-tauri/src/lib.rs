@@ -329,6 +329,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(companion_entry::shortcut_plugin())
         .plugin(companion_entry::autostart_plugin())
+        .register_asynchronous_uri_scheme_protocol(taff::pages::SCHEME, |_, request, responder| {
+            std::thread::spawn(move || responder.respond(taff::pages::serve(&request)));
+        })
         // Updater plugin is desktop-only (no iOS / Android support upstream).
         .plugin({
             #[cfg(desktop)]
@@ -486,6 +489,9 @@ pub fn run() {
             taff::documents::taff_trash_document,
             taff::documents::taff_open_document,
             taff::documents::taff_reveal_document,
+            taff::pages::taff_links,
+            taff::pages::taff_share,
+            taff::pages::taff_unshare,
             taff::memory::taff_project_memory,
             taff::memory::taff_save_project_memory,
             taff::memory::taff_personal_memory,

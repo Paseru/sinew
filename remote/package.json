@@ -10,7 +10,8 @@
     "relay": "wrangler dev",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "check": "tsc -p app",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "deploy:pages": "wrangler deploy -c pages/wrangler.toml"
   },
   "dependencies": {
     "dompurify": "^3.2.3",

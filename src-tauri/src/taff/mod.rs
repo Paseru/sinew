@@ -7,6 +7,7 @@ pub(super) mod automations;
 pub(super) mod documents;
 pub(super) mod memory;
 pub(super) mod methods;
+pub(super) mod pages;
 pub(super) mod safety;
 pub(super) mod spaces;
 
@@ -26,6 +27,7 @@ pub(super) fn system_prompt(workspace: &Path) -> Option<String> {
     let mut sections = vec![claakecode_taff::prompt::SYSTEM_PROMPT.to_string()];
     sections.extend(claakecode_taff::methods::prompt_section(&root, workspace));
     sections.push(claakecode_taff::office::PROMPT.to_string());
+    sections.push(claakecode_taff::pages::PROMPT.to_string());
     sections.extend(claakecode_taff::memory::personal_prompt(&root));
     Some(sections.join("\n\n"))
 }

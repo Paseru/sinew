@@ -1,0 +1,24 @@
+.taff-page { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+.taff-page[data-still] { pointer-events: none; }
+
+.taff-viewer { width: calc(100vw - 48px); height: calc(100vh - 48px); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg-float); color: var(--text-1); }
+.taff-viewer[open] { display: flex; flex-direction: column; }
+.taff-viewer::backdrop { background: rgba(30, 28, 24, 0.55); }
+.taff-viewer > header { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.taff-viewer > header h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-0); font: 400 20px/1.3 var(--taff-serif); letter-spacing: normal; text-transform: none; }
+.taff-viewer > header .taff-btn { flex: none; height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* A page in the chat: a small picture of it, 1000px wide shown at a third. */
+.taff-page-card { display: grid; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg-1); max-width: 460px; }
+.taff-page-card__view { position: relative; height: 200px; overflow: hidden; border-bottom: 1px solid var(--line); background: #fff; }
+.taff-page-card__view .taff-page { position: absolute; inset: 0 auto auto 0; width: 1000px; height: 435px; transform: scale(0.46); transform-origin: 0 0; }
+.taff-page-card__bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.taff-page-card__bar .taff-btn { flex: none; height: 30px; padding: 0 12px; }
+
+.taff-share { display: grid; gap: 16px; }
+.taff-share .taff-share__note { color: var(--text-2); font-size: 13px; }
+.taff-share summary { width: fit-content; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.taff-share ul { display: grid; gap: 6px; max-height: 180px; margin: 10px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.taff-share li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.taff-share li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taff-share li .taff-btn { height: 28px; padding: 0 10px; font-size: 13px; }

@@ -39,7 +39,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 |---|---|---|
 | 1 | Listes de conversations et de projets identiques à Claake Code | fait, `067f96f` |
 | 2 | Applications : Gmail et tout ce qui est possible | fait : 43 applications, clé Google à créer une fois |
-| 3 | Artefacts à partager : une page créée par Claaky, avec un lien | à faire |
+| 3 | Artefacts à partager : une page créée par Claaky, avec un lien | fait dans l'app ; serveur `remote/pages` à mettre en ligne avec l'accord de William |
 | 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
 | 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | à faire |
 | 6 | Voix adaptée à Taff | à faire |
@@ -63,6 +63,15 @@ toute action sensible. Chez eux l'agent tourne sur un ordinateur dans le cloud ;
   `cargo test -p claakecode-app --lib every_catalogue -- --ignored`.
 - Pour que tout le monde ait Gmail sans créer de clé : faire valider l'app par Google, puis compiler avec
   `CLAAKE_GOOGLE_CLIENT_ID` et `CLAAKE_GOOGLE_CLIENT_SECRET`.
+
+**Pages et liens.** Une page est un fichier `.html` de `Creations/`, montré dans un cadre isolé (`claake-page:`, règles dans
+`CONTENT_POLICY`) : ses scripts tournent, mais ni réseau, ni fichiers, ni accès à l'app. Le lien contient la clé après `#`, le
+serveur ne garde que du contenu chiffré, un an, 8 Mo au maximum. Vérifié avec une page hostile dans Chromium et WebKit.
+Mise en ligne, une seule fois : dans `remote/`, `npx wrangler kv namespace create FILES -c pages/wrangler.toml`, mettre l'id dans
+`pages/wrangler.toml`, puis `npm run deploy:pages`. Tests : `node --test test/pages.test.mjs`. **À voir dans la vraie app** :
+l'affichage d'une page, car le cadre isolé n'existe pas dans les tests e2e.
+
+Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
 
 Plus tard : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, modèles locaux, réglages réduits
 à l'essentiel, RLM dans Taff, boîte mail par IMAP (Orange, Free, académies) sans validation de Google.
