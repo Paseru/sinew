@@ -28,14 +28,22 @@ const MAX_NAME_CHARS: usize = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Category {
+    Google,
     Notes,
     Tasks,
     Calendar,
-    Boards,
+    Create,
+    Forms,
+    Meetings,
+    Business,
+    Research,
+    Everything,
 }
 
+const GOOGLE: &str = "accounts.google.com";
+
 /// A service with an official remote server that signs in through the browser.
-/// `source` is the vendor page where the address is documented.
+/// `source` is the vendor page about that server.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct App {
@@ -47,63 +55,139 @@ pub struct App {
     pub url: &'static str,
     #[serde(skip)]
     pub source: &'static str,
+    /// Host that only signs in apps it already knows. `None` when the app introduces itself.
+    #[serde(skip)]
+    pub sign_in_host: Option<&'static str>,
+    /// Rights asked at sign-in; empty lets the server choose.
+    #[serde(skip)]
+    pub scopes: &'static [&'static str],
 }
 
+const fn app(
+    id: &'static str,
+    name: &'static str,
+    benefit_fr: &'static str,
+    benefit_en: &'static str,
+    category: Category,
+    url: &'static str,
+    source: &'static str,
+) -> App {
+    App {
+        id,
+        name,
+        benefit_fr,
+        benefit_en,
+        category,
+        url,
+        source,
+        sign_in_host: None,
+        scopes: &[],
+    }
+}
+
+/// Every address below accepted this app at sign-in on 2026-12-22, except the Google ones, which need a key.
 pub const CATALOGUE: &[App] = &[
     App {
-        id: "notion",
-        name: "Notion",
-        benefit_fr: "Retrouve et complète tes pages et tes notes.",
-        benefit_en: "Find and complete your pages and notes.",
-        category: Category::Notes,
-        url: "https://mcp.notion.com/mcp",
-        source: "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.compose",
+            "https://www.googleapis.com/auth/gmail.modify",
+        ],
+        ..app("gmail", "Gmail", "Retrouve tes e-mails, prépare et envoie des réponses.", "Find your emails, prepare and send replies.", Category::Google, "https://gmailmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server")
     },
     App {
-        id: "airtable",
-        name: "Airtable",
-        benefit_fr: "Consulte et mets à jour tes tableaux et listes.",
-        benefit_en: "Read and update your tables and lists.",
-        category: Category::Notes,
-        url: "https://mcp.airtable.com/mcp",
-        source: "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+            "https://www.googleapis.com/auth/calendar.events",
+            "https://www.googleapis.com/auth/calendar.events.freebusy",
+            "https://www.googleapis.com/auth/calendar.events.readonly",
+        ],
+        ..app("google-calendar", "Google Agenda", "Consulte ton agenda et ajoute des rendez-vous.", "Check your calendar and add events.", Category::Google, "https://calendarmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server")
     },
     App {
-        id: "todoist",
-        name: "Todoist",
-        benefit_fr: "Ajoute et range tes tâches du jour.",
-        benefit_en: "Add and sort your tasks for the day.",
-        category: Category::Tasks,
-        url: "https://ai.todoist.net/mcp",
-        source: "https://github.com/todoist/todoist-mcp",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.file",
+        ],
+        ..app("google-drive", "Google Drive", "Retrouve et lis tes fichiers.", "Find and read your files.", Category::Google, "https://drivemcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server")
     },
     App {
-        id: "monday",
-        name: "monday.com",
-        benefit_fr: "Suis l'avancement de tes projets d'équipe.",
-        benefit_en: "Follow the progress of your team projects.",
-        category: Category::Tasks,
-        url: "https://mcp.monday.com/mcp",
-        source: "https://github.com/mondaycom/mcp",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/documents",
+            "https://www.googleapis.com/auth/documents.readonly",
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.file",
+        ],
+        ..app("google-docs", "Google Docs", "Lis et complète tes documents.", "Read and complete your documents.", Category::Google, "https://docsmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/docs/api/guides/configure-mcp-server")
     },
     App {
-        id: "calendly",
-        name: "Calendly",
-        benefit_fr: "Consulte tes rendez-vous et tes créneaux libres.",
-        benefit_en: "Check your appointments and free slots.",
-        category: Category::Calendar,
-        url: "https://mcp.calendly.com",
-        source: "https://developer.calendly.com/docs/mcp/calendly-mcp-server",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/spreadsheets.readonly",
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.file",
+        ],
+        ..app("google-sheets", "Google Sheets", "Lis et remplis tes tableaux.", "Read and fill in your spreadsheets.", Category::Google, "https://sheetsmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server")
     },
     App {
-        id: "miro",
-        name: "Miro",
-        benefit_fr: "Prépare et organise tes tableaux d'idées.",
-        benefit_en: "Prepare and organise your idea boards.",
-        category: Category::Boards,
-        url: "https://mcp.miro.com/",
-        source: "https://developers.miro.com/docs/connecting-to-miro-mcp",
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/presentations",
+            "https://www.googleapis.com/auth/presentations.readonly",
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.file",
+        ],
+        ..app("google-slides", "Google Slides", "Lis et prépare tes présentations.", "Read and prepare your presentations.", Category::Google, "https://slidesmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/slides/api/guides/configure-mcp-server")
     },
+    App {
+        sign_in_host: Some(GOOGLE),
+        scopes: &[
+            "https://www.googleapis.com/auth/tasks",
+            "https://www.googleapis.com/auth/tasks.readonly",
+        ],
+        ..app("google-tasks", "Google Tasks", "Ajoute et range tes tâches.", "Add and sort your tasks.", Category::Google, "https://tasksmcp.googleapis.com/mcp/v1", "https://developers.google.com/workspace/tasks/guides/configure-mcp-server")
+    },
+    app("notion", "Notion", "Retrouve et complète tes pages et tes notes.", "Find and complete your pages and notes.", Category::Notes, "https://mcp.notion.com/mcp", "https://developers.notion.com/guides/mcp/get-started-with-mcp"),
+    app("evernote", "Evernote", "Retrouve et crée tes notes.", "Find and create your notes.", Category::Notes, "https://mcp.evernote.com/mcp", "https://dev.evernote.com/mcp"),
+    app("airtable", "Airtable", "Consulte et mets à jour tes tableaux et listes.", "Read and update your tables and lists.", Category::Notes, "https://mcp.airtable.com/mcp", "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server"),
+    app("craft", "Craft", "Retrouve et écris tes documents.", "Find and write your documents.", Category::Notes, "https://mcp.craft.do/my/mcp", "https://support.craft.do/en/integrate/mcp/setup-guides"),
+    app("todoist", "Todoist", "Ajoute et range tes tâches du jour.", "Add and sort your tasks for the day.", Category::Tasks, "https://ai.todoist.net/mcp", "https://github.com/todoist/todoist-mcp"),
+    app("ticktick", "TickTick", "Ajoute tes tâches et suis tes habitudes.", "Add your tasks and follow your habits.", Category::Tasks, "https://mcp.ticktick.com", "https://help.ticktick.com/articles/7438129581631995904"),
+    app("anydo", "Any.do", "Ajoute et organise tes tâches et tes listes.", "Add and organise your tasks and lists.", Category::Tasks, "https://mcp.any.do/mcp", "https://www.any.do/developers"),
+    app("monday", "monday.com", "Suis l'avancement de tes projets d'équipe.", "Follow the progress of your team projects.", Category::Tasks, "https://mcp.monday.com/mcp", "https://github.com/mondaycom/mcp"),
+    app("clickup", "ClickUp", "Suis les tâches et les documents de ton équipe.", "Follow your team's tasks and documents.", Category::Tasks, "https://mcp.clickup.com/mcp", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
+    app("atlassian", "Jira et Confluence", "Suis les demandes et les pages de ton équipe.", "Follow your team's requests and pages.", Category::Tasks, "https://mcp.atlassian.com/v2/mcp", "https://support.atlassian.com/atlassian-ai-gateway/docs/how-to-upgrade-from-atlassian-mcp-v1-to-atlassian-mcp-v2/"),
+    app("linear", "Linear", "Suis les sujets en cours de ton équipe.", "Follow your team's current topics.", Category::Tasks, "https://mcp.linear.app/mcp", "https://linear.app/docs/mcp"),
+    app("calendly", "Calendly", "Consulte tes rendez-vous et tes créneaux libres.", "Check your appointments and free slots.", Category::Calendar, "https://mcp.calendly.com", "https://developer.calendly.com/docs/mcp/calendly-mcp-server"),
+    app("canva", "Canva", "Crée et retrouve tes visuels et présentations.", "Create and find your designs and presentations.", Category::Create, "https://mcp.canva.com/mcp", "https://www.canva.dev/docs/connect/canva-mcp-server-setup/"),
+    app("genially", "Genially", "Crée des contenus interactifs pour tes cours.", "Create interactive content for your lessons.", Category::Create, "https://mcp.genially.com/mcp", "https://developers.genially.com/"),
+    app("padlet", "Padlet", "Crée et remplis des murs collaboratifs.", "Create and fill collaborative boards.", Category::Create, "https://mcp.padlet.com/mcp", "https://padlet.help/l/en/article/pofbiabhv1-mcp-server"),
+    app("miro", "Miro", "Prépare et organise tes tableaux d'idées.", "Prepare and organise your idea boards.", Category::Create, "https://mcp.miro.com/", "https://developers.miro.com/docs/connecting-to-miro-mcp"),
+    app("lucid", "Lucid", "Crée et lis tes schémas.", "Create and read your diagrams.", Category::Create, "https://mcp.lucid.app/mcp", "https://help.lucid.co/hc/en-us/articles/42578801807508-Integrate-Lucid-with-AI-tools-using-the-Lucid-MCP-server"),
+    app("wix", "Wix", "Gère et modifie ton site.", "Manage and edit your website.", Category::Create, "https://mcp.wix.com/mcp", "https://www.wix.com/studio/developers/mcp-server"),
+    app("wordpress", "WordPress.com", "Rédige et gère les articles de ton site.", "Write and manage the posts of your site.", Category::Create, "https://public-api.wordpress.com/wpcom/v2/mcp/v1", "https://developer.wordpress.com/docs/mcp/"),
+    app("vimeo", "Vimeo", "Retrouve et organise tes vidéos.", "Find and organise your videos.", Category::Create, "https://mcp.vimeo.com/mcp", "https://help.vimeo.com/hc/en-us/articles/49442010684689-How-to-connect-your-Vimeo-account-to-Claude-MCP-Server"),
+    app("typeform", "Typeform", "Crée des formulaires et lis les réponses.", "Create forms and read the answers.", Category::Forms, "https://api.typeform.com/mcp", "https://www.typeform.com/developers/mcp/"),
+    app("jotform", "Jotform", "Crée des formulaires et suis les réponses.", "Create forms and follow the answers.", Category::Forms, "https://mcp.jotform.com/mcp", "https://github.com/jotform/mcp-server"),
+    app("tally", "Tally", "Crée des formulaires simples et lis les réponses.", "Create simple forms and read the answers.", Category::Forms, "https://api.tally.so/mcp", "https://developers.tally.so/api-reference/mcp"),
+    app("granola", "Granola", "Retrouve tes notes de réunion.", "Find your meeting notes.", Category::Meetings, "https://mcp.granola.ai/mcp", "https://docs.granola.ai/help-center/sharing/integrations/mcp"),
+    app("fireflies", "Fireflies", "Cherche dans les comptes rendus de tes réunions.", "Search the reports of your meetings.", Category::Meetings, "https://api.fireflies.ai/mcp", "https://docs.fireflies.ai/getting-started/mcp-configuration"),
+    app("otter", "Otter.ai", "Retrouve ce qui s'est dit dans tes réunions.", "Find what was said in your meetings.", Category::Meetings, "https://mcp.otter.ai/mcp", "https://help.otter.ai/hc/en-us/articles/35287607569687-Otter-MCP-Server"),
+    app("pennylane", "Pennylane", "Suis tes factures et ta comptabilité.", "Follow your invoices and accounts.", Category::Business, "https://mcp.pennylane.com/mcp", "https://help.pennylane.com/fr/articles/757740-demarrer-avec-le-serveur-mcp-pennylane"),
+    app("qonto", "Qonto", "Consulte ton compte professionnel et tes factures.", "Check your business account and invoices.", Category::Business, "https://mcp.qonto.com/mcp", "https://docs.qonto.com/mcp/overview"),
+    app("brevo", "Brevo", "Prépare tes campagnes et gère tes contacts.", "Prepare your campaigns and manage your contacts.", Category::Business, "https://mcp.brevo.com/v1/brevo/mcp", "https://www.brevo.com/ai/mcp-server/"),
+    app("mailchimp", "Mailchimp", "Prépare et suis tes campagnes d'e-mails.", "Prepare and follow your email campaigns.", Category::Business, "https://mcp.mailchimp.com/mcp", "https://mailchimp.com/developer/mcp/guides/connect"),
+    app("consensus", "Consensus", "Cherche des réponses dans les études scientifiques.", "Look for answers in scientific studies.", Category::Research, "https://mcp.consensus.app/mcp", "https://docs.consensus.app/consensus-mcp"),
+    app("alphaxiv", "alphaXiv", "Cherche et lis les articles de recherche en IA.", "Search and read AI research papers.", Category::Research, "https://api.alphaxiv.org/mcp/v1", "https://www.alphaxiv.org/docs/mcp"),
+    app("scite", "Scite", "Vérifie si les études suivantes confirment un résultat.", "Check whether later studies support a result.", Category::Research, "https://api.scite.ai/mcp", "https://docs.scite.ai/mcp/overview"),
+    app("huggingface", "Hugging Face", "Explore les modèles, les données et les articles d'IA.", "Explore AI models, data and papers.", Category::Research, "https://huggingface.co/mcp", "https://huggingface.co/docs/hub/agents-mcp"),
+    app("zapier", "Zapier", "Relie Gmail, Outlook, Teams et des milliers d'autres applications.", "Link Gmail, Outlook, Teams and thousands of other apps.", Category::Everything, "https://mcp.zapier.com/api/v1/connect", "https://zapier.com/mcp"),
+    app("make", "Make", "Lance les scénarios qui relient tes applications.", "Run the scenarios that link your apps.", Category::Everything, "https://mcp.make.com/v2", "https://developers.make.com/mcp-server"),
 ];
 
 pub fn catalogue_app(id: &str) -> Option<&'static App> {
@@ -139,6 +223,18 @@ pub fn check_custom(name: &str, url: &str) -> Result<(String, String)> {
         bail!("address_invalid");
     }
     Ok((name.to_string(), url.to_string()))
+}
+
+/// The two codes Google shows once a key is created, checked and cleaned. Error code: `key_invalid`.
+pub fn check_google_key(id: &str, secret: &str) -> Result<(String, String)> {
+    let (id, secret) = (id.trim(), secret.trim());
+    if !id.ends_with(".apps.googleusercontent.com")
+        || secret.is_empty()
+        || secret.contains(char::is_whitespace)
+    {
+        bail!("key_invalid");
+    }
+    Ok((id.to_string(), secret.to_string()))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +356,18 @@ mod tests {
             assert!(app.url.starts_with("https://"), "{}", app.id);
             assert!(app.source.starts_with("https://"), "{}", app.id);
             assert!(check_custom(app.name, app.url).is_ok(), "{}", app.id);
+        }
+    }
+
+    #[test]
+    fn a_google_key_has_two_well_formed_codes() {
+        let id = "123-abc.apps.googleusercontent.com";
+        assert_eq!(
+            check_google_key(&format!(" {id}\n"), "GOCSPX-x ").unwrap(),
+            (id.to_string(), "GOCSPX-x".to_string())
+        );
+        for (id, secret) in [(id, ""), (id, "a b"), ("GOCSPX-x", id)] {
+            assert!(check_google_key(id, secret).is_err(), "{id} / {secret}");
         }
     }
 

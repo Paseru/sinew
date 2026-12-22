@@ -33,8 +33,39 @@ Série complète verte le 22 décembre 2026 sur `cc9de83` : types, 113 tests uni
 locale `claake/sonnet-thinking-off` du moteur (`/tmp/claake-audit/prime`), 313 tests verts, ni poussé ni épinglé, pas encore vu
 dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 
-Après la v1 : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, espaces partagés
-(Party), modèles locaux, réglages réduits à l'essentiel, RLM dans Taff.
+## Demande de William du 22 décembre 2026 (une tâche à la fois, sans sous-agent)
+
+| # | Demande | État |
+|---|---|---|
+| 1 | Listes de conversations et de projets identiques à Claake Code | fait, `067f96f` |
+| 2 | Applications : Gmail et tout ce qui est possible | fait : 43 applications, clé Google à créer une fois |
+| 3 | Artefacts à partager : une page créée par Claaky, avec un lien | à faire |
+| 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
+| 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | à faire |
+| 6 | Voix adaptée à Taff | à faire |
+| 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | à faire |
+| 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | à faire |
+
+**Dots / Duet, en bref** : une seule conversation continue (texte ou voix), un point du matin tiré des applications connectées,
+une vérification toutes les quelques heures, une notification seulement si ça compte, des tâches de fond, et un accord avant
+toute action sensible. Chez eux l'agent tourne sur un ordinateur dans le cloud ; chez nous, sur l'ordinateur de l'utilisateur.
+
+**Applications, faits vérifiés le 22 décembre 2026** (inscription automatique testée avec l'adresse de retour de l'app) :
+
+- Google a des serveurs officiels (`gmailmcp`, `calendarmcp`, `drivemcp`, `docsmcp`, `sheetsmcp`, `slidesmcp`, `tasksmcp`,
+  `classroommcp` sur `googleapis.com/mcp/v1`). Ils exigent un identifiant OAuth « Desktop app ». Le mode personnel de la console
+  Google n'accepte que le compte de son créateur, sans validation. Pour tout le monde : validation de l'app par Google.
+- Refusent notre app : Dropbox (partenaires seulement), Gamma, Figma, Strava. Demandent un identifiant enregistré chez eux :
+  Slack, Asana, Box, HubSpot, GitHub, Microsoft 365.
+- Google Classroom : réservé à un programme de test de Google, aucun outil sans inscription.
+- monday.com renvoie un secret à l'inscription : l'app le garde et le renvoie maintenant. Pas essayé avec un vrai compte.
+- Avant une publication, vérifier que toutes les applications ouvrent encore leur page de connexion :
+  `cargo test -p claakecode-app --lib every_catalogue -- --ignored`.
+- Pour que tout le monde ait Gmail sans créer de clé : faire valider l'app par Google, puis compiler avec
+  `CLAAKE_GOOGLE_CLIENT_ID` et `CLAAKE_GOOGLE_CLIENT_SECRET`.
+
+Plus tard : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, modèles locaux, réglages réduits
+à l'essentiel, RLM dans Taff, boîte mail par IMAP (Orange, Free, académies) sans validation de Google.
 
 ## Architecture : tranches verticales
 

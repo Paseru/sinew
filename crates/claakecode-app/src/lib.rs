@@ -78,9 +78,9 @@ pub use factory_host::{SandboxRunner, UsageTotals};
 pub use grep::GrepTool;
 pub use image::CreateImageTool;
 pub use mcp::{
-    delete_mcp_oauth, discover_mcp_oauth, exchange_mcp_oauth_code, mcp_oauth_connected,
-    probe_mcp_servers, start_mcp_oauth_login, McpOAuthDiscovery, McpOAuthLoginPlan,
-    McpOAuthOutcome, McpOAuthStatus, McpServerProbe, McpSettings, McpToolRegistry,
+    delete_mcp_oauth, discover_mcp_oauth, exchange_mcp_oauth_code, has_mcp_oauth_client,
+    mcp_oauth_connected, probe_mcp_servers, save_mcp_oauth_client, start_mcp_oauth_login,
+    McpOAuthClient, McpOAuthDiscovery, McpOAuthLoginPlan, McpOAuthOutcome, McpOAuthStatus, McpServerProbe, McpSettings, McpToolRegistry,
     StartMcpOAuthLoginOutput, StartMcpOAuthLoginResult, MCP_OAUTH_CALLBACK_PATH,
     MCP_OAUTH_REDIRECT_PORT,
 };

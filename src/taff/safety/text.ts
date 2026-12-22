@@ -11,6 +11,27 @@ export const SAFETY_TEXT = {
     refuse: "Refuser",
     allowed: "C'est d'accord, je continue.",
     refused: "D'accord, je ne le fais pas.",
+    /** Applications only name their actions and fields in English. The others are shown as they come. */
+    actions: {
+      send_message: "Envoyer un e-mail", send_email: "Envoyer un e-mail", reply: "Répondre à un e-mail", forward: "Transférer un e-mail",
+      create_draft: "Préparer un brouillon", update_draft: "Modifier un brouillon",
+      trash_thread: "Mettre des e-mails à la corbeille", trash_message: "Mettre un e-mail à la corbeille",
+      label_thread: "Classer des e-mails", label_message: "Classer un e-mail", create_label: "Créer un libellé",
+      create_filter: "Créer un filtre qui trie tes e-mails", mark_thread_spam: "Signaler des e-mails comme indésirables",
+      create_event: "Ajouter un rendez-vous", update_event: "Modifier un rendez-vous", delete_event: "Supprimer un rendez-vous",
+      respond_to_event: "Répondre à une invitation",
+      create_file: "Créer un fichier", update_file: "Modifier un fichier", copy_file: "Copier un fichier",
+      share_file: "Partager un fichier avec quelqu'un", trash_file: "Mettre un fichier à la corbeille",
+      update_doc: "Modifier un document", update_presentation: "Modifier une présentation",
+      update_spreadsheet: "Modifier un tableau", update_values: "Remplir des cases", append_values: "Ajouter des lignes",
+      batch_clear_values: "Vider des cases",
+      create_task: "Ajouter une tâche", update_task: "Modifier une tâche", complete_task: "Terminer une tâche", delete_task: "Supprimer une tâche",
+    } as Record<string, string>,
+    labels: {
+      to: "À", cc: "Copie", bcc: "Copie cachée", subject: "Objet", body: "Message", attachments: "Pièces jointes", replyAll: "Répondre à tous",
+      summary: "Titre", title: "Titre", name: "Nom", content: "Contenu", text: "Texte", notes: "Notes", due: "Échéance",
+      startTime: "Début", endTime: "Fin", location: "Lieu", attendees: "Invités", attendeeEmails: "Invités", email: "E-mail",
+    } as Record<string, string>,
   },
   en: {
     title: "I need your approval",
@@ -24,6 +45,8 @@ export const SAFETY_TEXT = {
     refuse: "Refuse",
     allowed: "Approved, I'm carrying on.",
     refused: "All right, I won't do it.",
+    actions: {} as Record<string, string>,
+    labels: {} as Record<string, string>,
   },
 };
 

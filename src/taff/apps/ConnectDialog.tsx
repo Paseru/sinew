@@ -3,16 +3,17 @@ import { api } from "../../lib/ipc";
 import { Dialog } from "../ui/Dialog";
 import { useText } from "../useText";
 import { AccessChoice } from "./AccessChoice";
+import { GoogleKeyForm } from "./GoogleKeyForm";
 import { appsApi, type Access, type ConnectInput, type SpaceChoice } from "./api";
 import { APPS_TEXT, errorText } from "./text";
 
 /** What the dialog connects: a catalogue application, an address typed by the user, or an app to sign in again. */
 export type Target =
-  | { kind: "catalogue"; appId: string; name: string }
+  | { kind: "catalogue"; appId: string; name: string; needsKey?: boolean }
   | { kind: "custom" }
   | { kind: "again"; id: string; name: string };
 
-type Phase = "choose" | "waiting" | "cancelled" | "failed" | "interrupted";
+type Phase = "key" | "choose" | "waiting" | "cancelled" | "failed" | "interrupted";
 
 /** Choose where it is allowed, sign in with the browser, done. */
 export function ConnectDialog({ target, spaces, initialAccess, onDone, onClose }: {
@@ -23,7 +24,7 @@ export function ConnectDialog({ target, spaces, initialAccess, onDone, onClose }
   onClose: () => void;
 }) {
   const t = useText(APPS_TEXT);
-  const [phase, setPhase] = useState<Phase>("choose");
+  const [phase, setPhase] = useState<Phase>(target.kind === "catalogue" && target.needsKey ? "key" : "choose");
   const [access, setAccess] = useState(initialAccess);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -92,18 +93,21 @@ export function ConnectDialog({ target, spaces, initialAccess, onDone, onClose }
     onClose();
   };
 
-  const title = phase === "choose" ? (target.kind === "custom" ? t.customTitle : t.connectTitle(target.name))
+  const title = phase === "key" ? t.keyTitle
+    : phase === "choose" ? (target.kind === "custom" ? t.customTitle : t.connectTitle(target.name))
     : phase === "waiting" ? t.waitingTitle
     : phase === "cancelled" ? t.cancelledTitle
     : phase === "failed" ? t.failedTitle
     : t.interruptedTitle;
-  const message = { waiting: t.waiting, cancelled: t.cancelled, failed: t.failed, interrupted: t.interrupted, choose: "" }[phase];
+  const message = { waiting: t.waiting, cancelled: t.cancelled, failed: t.failed, interrupted: t.interrupted, choose: "", key: "" }[phase];
   const ready = access.everywhere || access.spaces.length > 0;
   const customReady = target.kind !== "custom" || (name.trim() !== "" && url.trim() !== "");
 
   return (
     <Dialog title={title} onClose={() => void close()}>
-      {phase === "choose" ? (
+      {phase === "key" ? (
+        <GoogleKeyForm t={t} onSaved={() => setPhase("choose")} onCancel={onClose} />
+      ) : phase === "choose" ? (
         <form className="taff-apps__form" onSubmit={(event) => { event.preventDefault(); void start(); }}>
           {target.kind === "custom" && (
             <>

@@ -12,7 +12,7 @@ export function ApprovalCard({ block, onDecide }: {
 }) {
   const t = useText(SAFETY_TEXT);
   const [decision, setDecision] = useState<"once" | "reject" | null>(null);
-  const details = approvalDetails(block.argsPretty);
+  const details = approvalDetails(block.argsPretty, t);
   const decide = (next: "once" | "reject") => {
     setDecision(next);
     onDecide(next);
@@ -21,7 +21,8 @@ export function ApprovalCard({ block, onDecide }: {
     <section className="taff-approval" aria-label={t.title}>
       <h3>{t.title}</h3>
       <p>{approvalSentence(block.name, block.summary, t)}</p>
-      <details>
+      {/* What goes out to an application must be read before saying yes. */}
+      <details open={block.name.startsWith("mcp__")}>
         <summary>{t.detail}</summary>
         {details.length === 0 ? <p>{t.noDetail}</p> : (
           <dl>
