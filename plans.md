@@ -40,7 +40,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 | 1 | Listes de conversations et de projets identiques à Claake Code | fait, `067f96f` |
 | 2 | Applications : Gmail et tout ce qui est possible | fait : 43 applications, clé Google à créer une fois |
 | 3 | Artefacts à partager : une page créée par Claaky, avec un lien | fait dans l'app ; serveur `remote/pages` à mettre en ligne avec l'accord de William |
-| 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
+| 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | fait : onglet Taff, accords depuis le téléphone, palette vert noisette ; à mettre en ligne avec l'accord de William |
 | 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | fait : page Discussions, invitation par lien, réponse possible depuis un navigateur ; même serveur à mettre en ligne que le point 3 |
 | 6 | Voix adaptée à Taff | fait : panneau de conversation, réponse lue dès la première phrase, meilleure voix installée, réglages |
 | 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | fait sur ordinateur, avec alerte sur le téléphone ; l'écran mobile vient avec le point 4 |
@@ -95,7 +95,19 @@ pendant qu'on parle. Corrigé en même temps : `useSpaceChat.send` décalait ses
 signalée au moteur et la demande partait avec l'option « contexte d'un million ». **À écouter dans la vraie app** : le délai avant
 la première phrase, la voix choisie, et la pause de 1,3 seconde.
 
-Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
+**Mobile.** L'onglet Taff (`remote/app/src/screens/TaffTab.tsx`) reçoit tout d'une commande, `taff_home`. Un espace de Taff est
+accepté comme projet même s'il n'est pas ouvert sur l'ordinateur. Les accords se donnent maintenant depuis le téléphone, aussi pour
+Claake Code. Une création s'ouvre par son lien chiffré : il faut donc que `remote/pages` soit en ligne. Essayer sans ordinateur :
+`remote/test/fake-pc.mjs` connaît Taff. Mise en ligne : `npm run deploy` dans `remote/`. Un ordinateur en 0.7.4 affiche « Mets Claake
+à jour sur ton ordinateur » dans cet onglet.
+Trois tests de `remote/test/ticket-events.test.mjs` échouent depuis la 0.7.4 au moins (notifications des tickets), sans lien avec Taff.
+
+**Tours sans personne devant l'écran.** `TurnCancel::set_unattended` : questions et accords refusés d'office, et seulement la
+lecture (`reads_only_here`, outils d'application déclarés en lecture seule). Un e-mail piégé ne peut donc ni ouvrir une adresse, ni
+lancer une commande, ni écrire. En conversation normale, la page web demandée par un message piégé reste possible : seule la
+consigne du prompt et la présence de l'utilisateur protègent.
+
+Les huit points sont faits, dans l'ordre 1, 2, 3, 8, 7, 5, 6, 4.
 
 Plus tard : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, modèles locaux, réglages réduits
 à l'essentiel, RLM dans Taff, boîte mail par IMAP (Orange, Free, académies) sans validation de Google.

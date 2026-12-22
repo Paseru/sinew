@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { extractSpoken } from "../../../../src/lib/spoken";
+import { extractSpoken, withoutSpokenTags } from "../../../../src/lib/spoken";
 import { blocksFromEvents, blocksFromHistory, type Block } from "../chat/blocks";
-import { AgentRow, AgentText, Notice, QuestionCard, Thinking, ToolRow, UserBubble } from "../chat/parts";
+import { AgentRow, AgentText, ApprovalCard, Notice, QuestionCard, Thinking, ToolRow, UserBubble } from "../chat/parts";
 import type { AgentMode, Attachment, PhoneThinking } from "../protocol/types";
 import { toBase64 } from "../protocol/crypto";
-import { speak } from "../speech";
+import { speak, speakNext } from "../speech";
 import { VoicePanel } from "./Voice";
 import { findEntry, modelEntries, thinkingOf, type ModelEntry, type Remote } from "../state";
 import { BackButton, ConnectionBanner, NavBar, NavButton, Spinner, conversationTitle, duration } from "../ui/common";
@@ -58,7 +58,7 @@ export async function photoAttachment(file: File): Promise<Attachment> {
 function groupBlocks(blocks: Block[]): (Block | Block[])[] {
   const out: (Block | Block[])[] = [];
   for (const block of blocks) {
-    const step = (block.kind === "tool" && block.name !== "question") || block.kind === "agent";
+    const step = (block.kind === "tool" && block.name !== "question" && !block.approval) || block.kind === "agent";
     const last = out[out.length - 1];
     if (step && Array.isArray(last)) last.push(block);
     else out.push(step ? [block] : block);
@@ -142,8 +142,9 @@ function ModelSheet({ remote, open, onClose }: { remote: Remote; open: boolean; 
   );
 }
 
-function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
+function Composer({ remote, simple, voice, onVoice, onOpenModel, onOpenMode }: {
   remote: Remote;
+  simple: boolean;
   voice: boolean;
   onVoice(on: boolean): void;
   onOpenModel(): void;
@@ -173,7 +174,7 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
   async function submit() {
     if (!canSend) return;
     setSending(true);
-    const sent = await remote.actions.send({ text: text.trim(), attachments: photos });
+    const sent = await remote.actions.send({ text: text.trim(), attachments: photos, ...(simple && { voice: false }) });
     setSending(false);
     if (sent) {
       setText("");
@@ -194,7 +195,7 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
   const queued = remote.queued && (
     <div className="composer__queued">
       <Icon name="flag" size={14} />
-      <span>Envoyé dès que l'agent a fini : « {remote.queued.text} »</span>
+      <span>Envoyé dès que {simple ? "Claaky" : "l'agent"} a fini : « {remote.queued.text} »</span>
       <button type="button" aria-label="Annuler l'envoi" onClick={remote.actions.unqueue}>
         <Icon name="close" size={14} />
       </button>
@@ -213,7 +214,7 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
             onVoice(false);
           }}
           onSend={async (spoken) => {
-            const sent = await remote.actions.send({ text: spoken, attachments: photos });
+            const sent = await remote.actions.send({ text: spoken, attachments: photos, ...(simple && { voice: true }) });
             if (sent) {
               setText("");
               setPhotos([]);
@@ -245,7 +246,7 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
         className="composer__field"
         rows={1}
         value={text}
-        placeholder={remote.busy ? "Message suivant…" : "Écris à ton agent…"}
+        placeholder={remote.busy ? "Message suivant…" : simple ? "Écris à Claaky…" : "Écris à ton agent…"}
         onChange={(e) => setText(e.target.value)}
         disabled={!ready}
       />
@@ -255,13 +256,15 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
             <Icon name="photo" size={21} />
           </button>
         )}
-        <button type="button" className="chip" onClick={onOpenMode} disabled={!ready}>
-          <Icon name={mode.icon} size={14} />
-          {mode.label}
-        </button>
+        {!simple && (
+          <button type="button" className="chip" onClick={onOpenMode} disabled={!ready}>
+            <Icon name={mode.icon} size={14} />
+            {mode.label}
+          </button>
+        )}
         <button type="button" className="chip chip--model" onClick={onOpenModel} disabled={!ready}>
           {entry?.label ?? model?.name ?? "Modèle"}
-          <span className="chip__sub">{THINKING_LABELS[thinkingOf(model)]}</span>
+          {!simple && <span className="chip__sub">{THINKING_LABELS[thinkingOf(model)]}</span>}
         </button>
         <span className="composer__spacer" />
         <button type="button" className="composer__icon" aria-label="Mode vocal" onClick={() => onVoice(true)} disabled={!ready}>
@@ -282,7 +285,12 @@ function Composer({ remote, voice, onVoice, onOpenModel, onOpenMode }: {
   );
 }
 
-export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void }) {
+/** In Taff, only words, questions and approvals show. */
+const showsInTaff = (block: Block) =>
+  block.kind === "user" || block.kind === "text" || block.kind === "notice" || (block.kind === "tool" && (block.name === "question" || Boolean(block.approval)));
+
+/** `simple`: a conversation of Taff, without anything technical. */
+export function ChatScreen({ remote, onBack, simple }: { remote: Remote; onBack(): void; simple?: "claaky" | "project" }) {
   const conversation = remote.open;
   const summary = remote.conversations.find((c) => c.id === remote.currentId);
   const title = conversationTitle(conversation?.title || summary?.title);
@@ -299,8 +307,8 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
   const [voice, setVoice] = useState(false);
 
   const blocks = useMemo(
-    () => (conversation ? [...blocksFromHistory(conversation.history), ...blocksFromEvents(remote.events)] : []),
-    [conversation, remote.events],
+    () => (conversation ? [...blocksFromHistory(conversation.history), ...blocksFromEvents(remote.events)] : []).filter((block) => !simple || showsInTaff(block)),
+    [conversation, remote.events, simple],
   );
   const grouped = useMemo(() => groupBlocks(blocks), [blocks]);
   const last = blocks[blocks.length - 1];
@@ -318,10 +326,19 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
     setVoice(false);
   }, [remote.currentId]);
 
+  // In Taff, each sentence is read as soon as it is ready.
+  const said = useRef(0);
+  useEffect(() => {
+    if (!simple) return;
+    const spoken = blocksFromEvents(remote.events).flatMap((block) => (block.kind === "text" ? (extractSpoken(block.text) ?? []) : []));
+    if (voice || remote.settings.readAloud) spoken.slice(said.current).forEach(speakNext);
+    said.current = spoken.length;
+  }, [remote.events, simple, voice, remote.settings.readAloud]);
+
   // Read the report of a turn that ends while the app is open.
   useEffect(() => {
-    if (turn) readNext.current = true;
-  }, [turn]);
+    if (turn && !simple) readNext.current = true;
+  }, [turn, simple]);
   useEffect(() => {
     if (!readNext.current || turn || !conversation) return;
     readNext.current = false;
@@ -331,7 +348,8 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
     if (spoken) speak(spoken);
   }, [conversation, turn, remote.settings.readAloud, voice]);
 
-  const status = turn ? `L'agent travaille · ${duration(now - turn.startedAtMs)}` : voice ? "Mode vocal" : rlm ? "RLM" : undefined;
+  const worker = simple ? "Claaky" : "L'agent";
+  const status = turn ? `${worker} travaille${simple ? "" : ` · ${duration(now - turn.startedAtMs)}`}` : voice ? "Mode vocal" : rlm ? "RLM" : undefined;
 
   return (
     <div className="screen chat" data-voice={voice || undefined}>
@@ -360,8 +378,12 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
         {conversation && blocks.length === 0 && !turn && (
           <div className="empty empty--chat">
             <Icon name={rlm ? "cube" : "bubble"} size={34} stroke={1.5} />
-            <strong>Que doit faire ton agent ?</strong>
-            <span>Il travaille sur ton Mac. Tu peux fermer l'app : une notification te prévient quand il a fini.</span>
+            <strong>{simple ? "Je m'occupe de quoi ?" : "Que doit faire ton agent ?"}</strong>
+            <span>
+              {simple
+                ? "Je travaille sur ton ordinateur. Tu peux fermer l'app : je te préviens quand j'ai fini."
+                : "Il travaille sur ton Mac. Tu peux fermer l'app : une notification te prévient quand il a fini."}
+            </span>
           </div>
         )}
         {grouped.map((item, i) =>
@@ -372,10 +394,12 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
           ) : (
             <Fragment key={item.key}>
               {item.kind === "user" && <UserBubble text={item.text} images={item.images} />}
-              {item.kind === "text" && <AgentText text={item.text} streaming={item.streaming && i === grouped.length - 1} />}
+              {item.kind === "text" && <AgentText text={simple ? withoutSpokenTags(item.text) : item.text} streaming={item.streaming && i === grouped.length - 1} />}
               {item.kind === "thinking" && <Thinking text={item.text} streaming={item.streaming} />}
               {item.kind === "tool" &&
-                (item.status === "running" ? (
+                (item.approval ? (
+                  <ApprovalCard block={item} onDecide={(yes) => remote.actions.approve(item.id, yes)} />
+                ) : item.status === "running" ? (
                   <QuestionCard
                     block={item}
                     onAnswer={(answers) => remote.actions.answer(item.id, answers)}
@@ -397,7 +421,7 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
               <i />
               <i />
             </span>
-            L'agent travaille…
+            {worker} travaille…
           </div>
         )}
         {plan && !turn && (
@@ -431,7 +455,7 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
             <Icon name="down" size={18} stroke={2.4} />
           </button>
         )}
-        <Composer key={remote.currentId} remote={remote} voice={voice} onVoice={setVoice} onOpenModel={() => setModelOpen(true)} onOpenMode={() => setModeOpen(true)} />
+        <Composer key={remote.currentId} remote={remote} simple={Boolean(simple)} voice={voice} onVoice={setVoice} onOpenModel={() => setModelOpen(true)} onOpenMode={() => setModeOpen(true)} />
       </div>
 
       <ModelSheet remote={remote} open={modelOpen} onClose={() => setModelOpen(false)} />
@@ -480,7 +504,8 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
               <span>Résume l'historique pour libérer de la place.</span>
             </span>
           </button>
-          <button
+          {/* The conversation with Claaky never ends. */}
+          {simple !== "claaky" && <button
             type="button"
             className="row row--danger"
             onClick={() => {
@@ -494,7 +519,7 @@ export function ChatScreen({ remote, onBack }: { remote: Remote; onBack(): void 
             <span className="row__text">
               <strong>Supprimer la conversation</strong>
             </span>
-          </button>
+          </button>}
         </div>
       </Sheet>
     </div>

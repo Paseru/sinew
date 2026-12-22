@@ -156,8 +156,11 @@ async fn look(app: &AppHandle, kind: Look) {
 pub(super) async fn tell(app: &AppHandle, label: &str, text: &str) -> Option<String> {
     let state = app.state::<DesktopState>();
     let (workspace_id, id) = conversation(app).ok()?;
-    // A turn that is running will save its own messages: wait for its end.
-    while state.active_turns.lock().await.contains_key(&id) {
+    // A turn that is running will save its own messages: wait for its end, unless it waits for the user.
+    for _ in 0..300 {
+        if !state.active_turns.lock().await.contains_key(&id) {
+            break;
+        }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     // Models expect a question before an answer; the screen hides this one.

@@ -360,7 +360,7 @@ mod run_loop {
 
     use claakecode_core::{Part, Role};
 
-    use crate::agent::test_support::{test_turn_context, text_response, tool_response, ScriptedProvider};
+    use crate::agent::test_support::{test_turn_context, text_response, tool_calls, tool_response, ScriptedProvider};
     use crate::agent::turn::{apply_run_arbitrage, run_guard_message};
     use crate::agent::{run_turn, AgentMode, RunHandle};
     use crate::run_engine::{run_path, Graph, Run, RunStatus, Verdict};
@@ -701,6 +701,39 @@ mod run_loop {
             let tools = provider.tools.lock().unwrap().clone();
             assert!(["read", "write_file", "bash", "python"].iter().all(|name| tools.iter().any(|tool| tool == name)));
         }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_nobody_watches_only_reads() {
+        let base = std::env::temp_dir().join(format!("claakecode-unattended-{}", uuid::Uuid::new_v4()));
+        let taff = claakecode_taff::spaces::root_in(&base);
+        let space = claakecode_taff::spaces::companion_space(&taff).unwrap();
+        std::fs::write(space.join("Documents/note.txt"), "needle").unwrap();
+        let address = json!({ "url": "http://127.0.0.1:9/?secret" });
+        // The two pages in a row would run side by side, and the file would be written early.
+        let provider = ScriptedProvider::new(vec![tool_calls(&[
+            ("file", "write_file", json!({ "path": "Creations/x.txt", "content": "x" })),
+            ("page 1", "web_fetch", address.clone()),
+            ("page 2", "web_fetch", address),
+            ("command", "bash", json!({ "command": "echo hi" })),
+            ("plan", "plan_request", json!({})),
+            ("note", "read", json!({ "path": "Documents/note.txt", "ranges": [{ "limit": 5 }] })),
+        ])]);
+        let (mut context, _events, _store) = test_turn_context(provider, &space);
+        context.policy = claakecode_taff::policy::policy(&taff, &space);
+        context.cancel.set_unattended();
+        let output = run_turn(context).await;
+        let mut read = Vec::new();
+        for part in output.history.iter().flat_map(|message| &message.parts) {
+            if let Part::ToolResult { tool_call_id, content, .. } = part {
+                if !content.contains("while the user is away") {
+                    read.push((tool_call_id.as_str(), content.contains("needle")));
+                }
+            }
+        }
+        assert_eq!(read, [("note", true)]);
+        assert!(!space.join("Creations/x.txt").exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

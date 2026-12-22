@@ -16,13 +16,16 @@ import type {
   SavedConversation,
   WorkspaceBootstrap,
   WorkspaceInfo,
+  Creation,
+  TaffHome,
 } from "./protocol/types";
 import { fromBase64Url } from "./protocol/crypto";
 import type { PlanArtifact } from "../../../src/types";
 
 export type ModelEntry = { provider: string; name: string; label: string; thinking: PhoneThinking[]; defaultThinking: PhoneThinking };
 
-export type Draft = { text: string; attachments: Attachment[] };
+/** `voice`: the user is talking and hears the answer. Without it, the setting about reports decides. */
+export type Draft = { text: string; attachments: Attachment[]; voice?: boolean };
 
 export type Settings = {
   /** Ask the agent for a short <spoken> report at the end of each task. */
@@ -114,6 +117,14 @@ const launchLink = (() => {
   return { workspace: params.get("workspace"), conversation };
 })();
 export const launchedFromNotification = launchLink !== null;
+/** Only used before the Mac answers; `inTaff` is the exact test. */
+export const launchedIntoTaff = /[\\/]Claake Taff[\\/]/.test(launchLink?.workspace ?? "");
+
+function isTaffPath(taff: TaffHome | null, path: string | null): boolean {
+  if (!taff || !path) return false;
+  const { home } = taff;
+  return [home.freePath, home.researchPath, home.companionPath, ...home.projects.map((project) => project.path)].includes(path);
+}
 
 export function useRemote() {
   const [session, setSession] = useState<Session | null>(null);
@@ -133,6 +144,7 @@ export function useRemote() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [revoked, setRevoked] = useState(false);
+  const [taff, setTaff] = useState<TaffHome | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const client = useRef<RemoteClient | null>(null);
@@ -213,7 +225,7 @@ export function useRemote() {
   }, []);
 
   const sendDraft = useCallback(
-    async (conversation: SavedConversation, draft: Draft, sendMode: AgentMode, extra: SendExtra = {}) => {
+    async (conversation: SavedConversation, draft: Draft, sendMode: AgentMode, extra: SendExtra = {}, voice = latest.current.settings.synthesis) => {
       const model = conversation.modeModelSettings?.[sendMode] ?? conversation.model;
       await command({
         type: "send_message",
@@ -223,7 +235,7 @@ export function useRemote() {
         mode: sendMode,
         model: { provider: model.provider, name: model.name },
         thinking: thinkingOf(model),
-        voice: latest.current.settings.synthesis,
+        voice,
         ...extra,
       });
     },
@@ -237,6 +249,15 @@ export function useRemote() {
       fail(err);
     }
   }, [command, fail]);
+
+  const loadTaff = useCallback(async () => {
+    try {
+      setTaff(await command<TaffHome>({ type: "taff_home" }));
+    } catch {
+      // A Mac with an older version does not know this command: the tab then says so.
+      setTaff(null);
+    }
+  }, [command]);
 
   const onTurnFinished = useCallback(
     async (conversationId: string) => {
@@ -253,7 +274,7 @@ export function useRemote() {
         if (!draft) return;
         setQueued(({ [conversationId]: _sent, ...rest }) => rest);
         appendUserMessage(conversationId, draft.text);
-        await sendDraft(fresh, draft, latest.current.mode);
+        await sendDraft(fresh, draft, latest.current.mode, {}, draft.voice);
       } catch (err) {
         fail(err);
       }
@@ -267,11 +288,16 @@ export function useRemote() {
         setActiveTurns(payload.active_turns);
         return;
       }
+      if (payload.type === "conversation_changed") {
+        void loadTaff();
+        if (payload.conversation_id === wanted.current) loadConversation(payload.conversation_id, false).catch(fail);
+        return;
+      }
       if (payload.type !== "agent_event") return;
       if (payload.conversation_id === wanted.current) addEvent(payload.sequence, payload.event);
       if (payload.event.type === "turn_finished") void onTurnFinished(payload.conversation_id);
     },
-    [addEvent, onTurnFinished],
+    [addEvent, fail, loadConversation, loadTaff, onTurnFinished],
   );
   const onPayloadRef = useRef(onPayload);
   onPayloadRef.current = onPayload;
@@ -292,11 +318,12 @@ export function useRemote() {
         want(null);
         setOpen(null);
       }
+      void loadTaff();
       setModels(await command<ModelsResponse>({ type: "list_models" }));
     } catch (err) {
       fail(err);
     }
-  }, [applyBootstrap, command, fail, loadConversation, resetEvents, want]);
+  }, [applyBootstrap, command, fail, loadConversation, loadTaff, resetEvents, want]);
 
   useEffect(() => {
     const remote = new RemoteClient({
@@ -423,7 +450,7 @@ export function useRemote() {
       }
       try {
         appendUserMessage(open.id, draft.text);
-        await sendDraft(open, draft, mode);
+        await sendDraft(open, draft, mode, {}, draft.voice);
         return true;
       } catch (err) {
         fail(err);
@@ -447,6 +474,30 @@ export function useRemote() {
         await command({ type: "answer_question", conversation_id: open.id, tool_call_id: toolCallId, answers, stop_questions: false });
       } catch (err) {
         fail(err);
+      }
+    },
+    /** Accepts or refuses an action that waits for the user. */
+    async approve(toolId: string, yes: boolean) {
+      const key = `approval:${toolId}`;
+      await (yes ? actions.answer(key, [["once"]]) : actions.dismissQuestion(key));
+    },
+    loadTaff,
+    /** The user read what Claaky wrote by itself. */
+    async taffSeen() {
+      setTaff((current) => current && { ...current, companion: { ...current.companion, unread: false } });
+      await command({ type: "taff_seen" }).catch(fail);
+    },
+    async creations(): Promise<Creation[]> {
+      return command<Creation[]>({ type: "taff_creations" }).catch(() => []);
+    },
+    /** Address of a creation, readable on this phone. */
+    async creationLink(path: string): Promise<string | null> {
+      try {
+        return (await command<{ url: string }>({ type: "taff_share", path })).url;
+      } catch (err) {
+        const code = err instanceof Error ? err.message : String(err);
+        fail(new Error(code === "too_big" ? "Cette création est trop lourde pour le téléphone." : "Impossible d'ouvrir cette création pour le moment."));
+        return null;
       }
     },
     async dismissQuestion(toolCallId: string) {
@@ -578,6 +629,9 @@ export function useRemote() {
     pushEnabled,
     revoked,
     error,
+    taff,
+    /** The open space belongs to Taff, not to a project of Claake Code. */
+    inTaff: isTaffPath(taff, workspacePath),
     actions,
   };
 }

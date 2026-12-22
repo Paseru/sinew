@@ -12,6 +12,10 @@ export type ToolBlock = {
   output: string;
   status: ToolStatus;
   files: FileChange[];
+  /** "App · action" for an action of a connected application. */
+  summary?: string;
+  /** Waits for the user to accept or refuse. */
+  approval?: boolean;
 };
 
 export type Block =
@@ -141,7 +145,10 @@ export function blocksFromEvents(events: AgentEvent[]): Block[] {
       }
       case "tool_ready": {
         const tool = tools.get(event.id);
-        if (tool) tool.args = event.args_pretty || tool.args;
+        if (tool) {
+          tool.args = event.args_pretty || tool.args;
+          tool.summary = event.summary;
+        }
         break;
       }
       case "tool_output_delta": {
@@ -152,6 +159,7 @@ export function blocksFromEvents(events: AgentEvent[]): Block[] {
       case "tool_finished": {
         const tool = tools.get(event.id);
         if (tool) {
+          tool.approval = false;
           tool.status = event.is_error ? "error" : "done";
           tool.output = appendCapped("", event.output || tool.output);
           tool.files = event.file_changes ?? [];
@@ -169,9 +177,11 @@ export function blocksFromEvents(events: AgentEvent[]): Block[] {
         if (event.event.type === "error") agent.status = "error";
         break;
       }
-      case "approval_requested":
-        blocks.push({ kind: "notice", key, tone: "info", text: `Le Mac attend ton accord pour « ${event.name} ». Réponds sur le Mac.` });
+      case "approval_requested": {
+        const tool = tools.get(event.id);
+        if (tool) tool.approval = true;
         break;
+      }
       case "rate_limited":
         blocks.push({ kind: "notice", key, tone: "info", text: `Limite du fournisseur atteinte. Nouvel essai dans ${Math.ceil(event.retry_in_ms / 1000)} s.` });
         break;

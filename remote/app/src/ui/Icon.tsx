@@ -1,6 +1,7 @@
 // Line icons drawn like SF Symbols (24-unit grid, round caps).
 const PATHS = {
   back: "M15 5l-7 7 7 7",
+  home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1Z",
   chevron: "M9 5l7 7-7 7",
   down: "M6 9l6 6 6-6",
   updown: "M8 9l4-4 4 4M8 15l4 4 4-4",

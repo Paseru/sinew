@@ -1,0 +1,15 @@
+.claaky-card {
+  display: flex; align-items: center; gap: 14px; width: 100%; margin: 6px 0 22px; padding: 14px 16px;
+  border: 0; border-radius: 22px; background: var(--accent-soft); color: var(--label); font: inherit; text-align: left;
+}
+/* The drawing sits in the middle of a larger empty picture. */
+.claaky-card i { flex: none; width: 58px; height: 60px; background: url("/art/claaky0.png") -43px -75px / 121px 151px no-repeat; image-rendering: pixelated; }
+.claaky-card > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.claaky-card strong { font: 400 23px/1.2 "DM Serif Display", Georgia, serif; letter-spacing: 0; }
+.claaky-card > span > span { color: var(--label-2); font-size: 15px; }
+.claaky-card em { flex: none; padding: 3px 9px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-style: normal; font-weight: 600; }
+.badge { flex: none; min-width: 22px; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; text-align: center; }
+.approval { display: grid; gap: 8px; max-height: 40vh; margin: 12px 0 0; overflow-y: auto; font-size: 15px; }
+.approval > div { display: grid; gap: 1px; }
+.approval dt { color: var(--label-2); font-size: 13px; }
+.approval dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

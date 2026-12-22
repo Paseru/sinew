@@ -350,6 +350,11 @@ impl McpToolRegistry {
         })
     }
 
+    /// A tool of a connected app that its server declares read-only.
+    pub async fn reads_only(&self, name: &str) -> bool {
+        self.bindings.read().await.get(name).is_some_and(|binding| binding.read_only)
+    }
+
     /// A tool of a connected app that its server does not declare read-only.
     pub async fn may_change_things(&self, name: &str) -> bool {
         self.bindings.read().await.get(name).is_some_and(|binding| !binding.read_only)
