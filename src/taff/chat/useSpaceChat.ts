@@ -112,10 +112,17 @@ export function useSpaceChat(spacePath: string) {
       listen<ActiveTurnsChangedPayload>("active-turns-changed", ({ payload }) => {
         syncTurns(payload.activeTurns).catch(console.error);
       }),
+      // A conversation made by the backend, for example by an automation.
+      listen<{ workspaceId: string }>("conversations-changed", ({ payload }) => {
+        if (!mine(payload.workspaceId)) return;
+        api.listConversations(spacePath)
+          .then((conversations) => setBoot((current) => current && { ...current, conversations }))
+          .catch(console.error);
+      }),
     ];
     api.listActiveTurns().then(syncTurns).catch(console.error);
     return () => stops.forEach((stop) => void stop.then((off) => off()));
-  }, [dispatch, ready, syncTurns]);
+  }, [dispatch, ready, spacePath, syncTurns]);
 
   const subscribeEvents = useCallback((notify: Subscriber) => {
     subscribers.current.add(notify);

@@ -479,6 +479,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "block2",
+ "chrono",
  "claakecode-anthropic",
  "claakecode-app",
  "claakecode-core",
@@ -721,6 +722,7 @@ name = "claakecode-taff"
 version = "0.7.4"
 dependencies = [
  "anyhow",
+ "chrono",
  "serde",
  "serde_json",
  "tempfile",

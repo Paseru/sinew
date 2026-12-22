@@ -19,6 +19,7 @@ export function TaffApp() {
   const [home, setHome] = useState<TaffHome | null>(null);
   const [spacePath, setSpacePath] = useState<string | null>(null);
   const [error, setError] = useState(false);
+  const [pendingChat, setPendingChat] = useState<string | null>(null);
 
   const loadHome = useCallback(async () => {
     try {
@@ -51,17 +52,23 @@ export function TaffApp() {
         </div>
       )}
       {home && spacePath && (
-        <Space key={spacePath} home={home} spacePath={spacePath} onOpenSpace={setSpacePath} reloadHome={loadHome} />
+        <Space key={spacePath} home={home} spacePath={spacePath} onOpenSpace={setSpacePath} reloadHome={loadHome}
+          pendingChat={pendingChat} onOpenChat={(path, id) => { setPendingChat(id); setSpacePath(path); }}
+          onChatOpened={() => setPendingChat(null)} />
       )}
     </div>
   );
 }
 
-function Space({ home, spacePath, onOpenSpace, reloadHome }: {
+function Space({ home, spacePath, onOpenSpace, reloadHome, pendingChat, onOpenChat, onChatOpened }: {
   home: TaffHome;
   spacePath: string;
   onOpenSpace: (path: string) => void;
   reloadHome: () => Promise<void>;
+  /** A conversation to show as soon as this space is loaded. */
+  pendingChat: string | null;
+  onOpenChat: (spacePath: string, id: string) => void;
+  onChatOpened: () => void;
 }) {
   const t = useText(SPACES_TEXT);
   const chat = useSpaceChat(spacePath);
@@ -73,6 +80,14 @@ function Space({ home, spacePath, onOpenSpace, reloadHome }: {
     setPage(null);
     setTab("chat");
   };
+  const select = chat.select;
+  const ready = chat.boot !== null;
+  useEffect(() => {
+    if (!pendingChat || !ready) return;
+    showChat();
+    select(pendingChat).catch(console.error);
+    onChatOpened();
+  }, [pendingChat, ready, select, onChatOpened]);
   const newChat = async () => {
     showChat();
     return chat.create();
@@ -83,6 +98,7 @@ function Space({ home, spacePath, onOpenSpace, reloadHome }: {
   const sliceProps = {
     spacePath,
     projectId: project?.id ?? null,
+    openConversation: onOpenChat,
     startChat: (text: string) => void newChat().then((id) => id && queueComposerText(id, text)).catch(console.error),
   };
 
