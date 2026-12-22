@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractSpoken, splitSpoken } from "./spoken";
+import { extractSpoken, splitSpoken, withoutSpokenTags } from "./spoken";
 import {
   PhraseDetector,
   detectLanguage,
@@ -29,6 +29,14 @@ test("splitSpoken strips only the last of several blocks", () => {
   assert.equal(extractSpoken("a <spoken>one</spoken> b <spoken> two  x </spoken>"), "two x");
 });
 
+test("in a conversation the spoken part is the beginning of the message", () => {
+  assert.equal(withoutSpokenTags("<spoken>Tu as deux rendez-vous.</spoken>\n\n- 9 h\n- 14 h"), "Tu as deux rendez-vous.\n\n- 9 h\n- 14 h");
+  assert.equal(withoutSpokenTags("<spoken>Tu as deux ren"), "Tu as deux ren");
+  assert.equal(withoutSpokenTags("<spok"), "");
+  assert.equal(withoutSpokenTags("Voilà.</spo"), "Voilà.");
+  assert.equal(withoutSpokenTags("a < b"), "a < b");
+});
+
 test("no block", () => {
   assert.deepEqual(splitSpoken("plain"), { body: "plain", spoken: null, pending: false });
   assert.equal(extractSpoken("plain <spoken>open"), null);
@@ -50,6 +58,20 @@ test("commands only count as the whole phrase", () => {
   assert.deepEqual(interpretTranscript("ok"), { kind: "ignore" });
   assert.deepEqual(interpretTranscript(" ... "), { kind: "ignore" });
   assert.deepEqual(interpretTranscript("lance les tests"), { kind: "message", text: "lance les tests" });
+});
+
+test("in a conversation, one word counts when it answers a question", () => {
+  assert.deepEqual(interpretTranscript("Oui.", true), { kind: "message", text: "Oui." });
+  assert.deepEqual(interpretTranscript("Deux", true), { kind: "message", text: "Deux" });
+  assert.deepEqual(interpretTranscript("euh", true), { kind: "ignore" });
+});
+
+test("the pause that ends a phrase can be shorter", () => {
+  const detector = new PhraseDetector(1000);
+  detector.push(0.001, 100);
+  for (let i = 0; i < 10; i++) detector.push(0.1, 100);
+  const events = Array.from({ length: 12 }, () => detector.push(0.001, 100));
+  assert.equal(events.indexOf("end"), 9);
 });
 
 test("resampleTo16k", () => {
@@ -170,4 +192,8 @@ test("detectLanguage", () => {
   assert.equal(detectLanguage("J'ai corrigé le bug."), "fr");
   assert.equal(detectLanguage("Les fichiers sont dans le dossier"), "fr");
   assert.equal(detectLanguage("I fixed the bug and the tests pass."), "en");
+  assert.equal(detectLanguage("Je regarde ton agenda."), "fr");
+  assert.equal(detectLanguage("Looking at your calendar."), "en");
+  assert.equal(detectLanguage("OK."), "en");
+  assert.equal(detectLanguage("OK.", "fr"), "fr");
 });

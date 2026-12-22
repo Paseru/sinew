@@ -42,7 +42,7 @@ dans un vrai chat. L'app d'essai contient encore le moteur de la 0.7.4.
 | 3 | Artefacts à partager : une page créée par Claaky, avec un lien | fait dans l'app ; serveur `remote/pages` à mettre en ligne avec l'accord de William |
 | 4 | Taff sur mobile, et mise à jour de l'app mobile (`remote/`) | à faire |
 | 5 | Envoyer un message de Claaky dans une discussion commune avec un collègue (Party) | fait : page Discussions, invitation par lien, réponse possible depuis un navigateur ; même serveur à mettre en ligne que le point 3 |
-| 6 | Voix adaptée à Taff | à faire |
+| 6 | Voix adaptée à Taff | fait : panneau de conversation, réponse lue dès la première phrase, meilleure voix installée, réglages |
 | 7 | L'équivalent de ChatGPT Dots et de Claude Duet (« diet » dans son message), mobile et ordinateur | fait sur ordinateur, avec alerte sur le téléphone ; l'écran mobile vient avec le point 4 |
 | 8 | Section « Ingénieur research » : agent de recherche sur l'IA et le logiciel | fait : troisième mode « Recherche » |
 
@@ -88,6 +88,12 @@ discussion s'ouvre par un lien `…/s/<id>#<clé>&<nom>`. Le serveur (`remote/pa
 500 messages chiffrés qu'il ne peut pas lire, et efface tout après 180 jours sans message. `src-tauri/src/taff/rooms.rs` garde une
 connexion par discussion ; `remote/pages/public/room.html` est la page du collègue sans Claake. Essai réel des deux côtés : test
 ignoré `two_people_talk_then_the_owner_closes`, comme pour les pages.
+
+**Voix.** Taff utilise le mode vocal de Claake Code (`useVoiceMode`) avec sa propre consigne (`TALK_NOTE` dans `voice.rs`) : la partie
+parlée vient en premier, et chaque phrase est lue dès qu'elle est prête. `src/taff/talk/TalkDock.tsx` remplace la zone de texte
+pendant qu'on parle. Corrigé en même temps : `useSpaceChat.send` décalait ses paramètres d'un cran, donc la voix n'était jamais
+signalée au moteur et la demande partait avec l'option « contexte d'un million ». **À écouter dans la vraie app** : le délai avant
+la première phrase, la voix choisie, et la pause de 1,3 seconde.
 
 Ordre choisi pour la suite : 8, 7, 5, 6, puis 4, pour que le mobile reçoive toutes les nouveautés d'un coup.
 

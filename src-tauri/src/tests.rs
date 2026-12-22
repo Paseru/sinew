@@ -307,8 +307,8 @@ fn swarm_completion_wake_text_mentions_finished_and_agent_responses() {
 
 #[test]
 fn classic_prompt_keeps_what_is_stable_before_what_changes() {
-    let prompt = |lessons, reminder: Option<&str>, voice, digest| {
-        classic_turn_system_prompt("BASE", "chat-1", lessons, reminder.map(String::from), voice, digest)
+    let prompt = |lessons, reminder: Option<&str>, voice: bool, digest| {
+        classic_turn_system_prompt("BASE", "chat-1", lessons, reminder.map(String::from), voice.then_some(crate::voice::VOICE_TURN_NOTE), digest)
     };
     let quiet = prompt(Some("<lessons>a</lessons>"), None, false, None);
     let busy = prompt(Some("<lessons>a</lessons>"), Some("implement"), true, Some("<party_context>x</party_context>"));

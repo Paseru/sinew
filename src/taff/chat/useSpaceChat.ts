@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { listen } from "@tauri-apps/api/event";
+import type { ChatPane } from "../../components/chat/ChatPane";
 import { api } from "../../lib/ipc";
 import { modelRefWithThinking } from "../../lib/models";
 import { sendMessageWithBusyRetry, titleFromOutgoingUserText } from "../../lib/sendMessage";
@@ -17,7 +18,8 @@ import type {
 } from "../../types";
 
 type Subscriber = (conversationId: string, event: AgentEvent, sequence?: number) => void;
-type SendArgs = Parameters<typeof api.sendMessage> extends [string, string, ...infer Rest] ? Rest : never;
+/** What the shared chat gives. Not the order of `api.sendMessage`, which has one more argument. */
+type SendArgs = Parameters<ComponentProps<typeof ChatPane>["onSend"]>;
 
 /** Conversations of one space, on the same backend commands and events as Claake Code. */
 export function useSpaceChat(spacePath: string) {
@@ -153,7 +155,8 @@ export function useSpaceChat(spacePath: string) {
 
   const send = useCallback(async (...args: SendArgs) => {
     if (!activeId) return;
-    const title = boot?.activeConversation.history.length === 0 ? titleFromOutgoingUserText(args[0]) : null;
+    const [text, attachments, model, thinking, mode, serviceTier, rewriteFrom, planControl, visibility, revert, voice] = args;
+    const title = boot?.activeConversation.history.length === 0 ? titleFromOutgoingUserText(text) : null;
     if (title) {
       setBoot((current) => current && {
         ...current,
@@ -162,7 +165,9 @@ export function useSpaceChat(spacePath: string) {
     }
     mark(activeId, true);
     try {
-      await sendMessageWithBusyRetry(spacePath, activeId, ...args);
+      await sendMessageWithBusyRetry(
+        spacePath, activeId, text, attachments, model, thinking, mode, serviceTier, rewriteFrom, planControl, visibility, revert, undefined, voice,
+      );
     } catch (err) {
       mark(activeId, false);
       throw err;
