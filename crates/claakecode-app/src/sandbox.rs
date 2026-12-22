@@ -734,8 +734,12 @@ mod confined_tests {
         let (home, space, scope) = home_with_projects();
         std::os::unix::fs::symlink(home.join("Documents"), space.join("link")).unwrap();
         let ok = |script: &str| command(&space, &scope, script).map(|mut command| command.output().unwrap().status.success());
-        if ok("true") != Some(true) {
+        let starts = ok("true");
+        if starts != Some(true) {
             std::fs::remove_dir_all(&home).unwrap();
+            // With a working sandbox-exec, a profile that does not start is a broken profile.
+            assert!(!cfg!(target_os = "macos") || starts.is_none(), "the Taff profile does not start");
+            eprintln!("skipped: the sandbox does not start here");
             return;
         }
         let (other, letter) = (home.join("Claake/Projets/B"), home.join("Documents/letter.txt"));
