@@ -404,6 +404,10 @@ export function installTauriMock(options: MockOptions) {
         send({ type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
           usage: { input_tokens: 2000, output_tokens: 900, total_tokens: 64000, cache_read_tokens: 58000, cache_creation_tokens: 3100 } });
       }
+      if (input.text.includes("huge context")) {
+        agentEvent(input.conversationId, { type: "token_usage", provider: "anthropic", model: "claude-opus-5-6", context_window: 0, preferred_window: 128000, max_output_tokens: 0,
+          usage: { input_tokens: 2, output_tokens: 201, total_tokens: 781821, cache_read_tokens: 780000, cache_creation_tokens: 1618 } });
+      }
       agentEvent(input.conversationId, { type: "text_started" });
       for (const word of words) {
         await new Promise((r) => setTimeout(r, 20));
@@ -434,6 +438,7 @@ export function installTauriMock(options: MockOptions) {
       } else if (input.text.includes("failing")) {
         agentEvent(input.conversationId, { type: "turn_verification", state: "failed", command: "npm test", output: "1 failed" });
       }
+      if (input.text.includes("compacted")) agentEvent(input.conversationId, { type: "context_compacted" });
       if (input.text.includes("context too big")) {
         agentEvent(input.conversationId, { type: "compaction_failed", message: "Summarization failed: 400" });
       }
