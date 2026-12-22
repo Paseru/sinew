@@ -14,7 +14,7 @@ Source code: https://github.com/WilliamPeynichou/ClaakeCode
 Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
 Author / Creator: William Peynichou
 License: MIT (free and open source)
-Current stable release: 0.7.2
+Current stable release: 0.7.3
 Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.exe`), Linux (`amd64.AppImage`)
 
 ---
@@ -110,6 +110,7 @@ R : Sur le site officiel https://claake.com/ ou directement depuis les releases 
 
 ## 7. Recent Changelog
 
+- **v0.7.3**: quieter RLM chats by default (one-line trust notice, finished sub-agents folded into a count, Python cells and turn usage hidden) with an "RLM details" switch in Settings → Tools to show everything.
 - **v0.7.2**: visible RLM Python cells and sub-agents; verified thrift grades and optional game layer; compaction Duel with conservative reversible advice; prompt-cache, database, Party approval, RLM concurrency and release-gate reliability fixes.
 - **v0.7.1**: security update: Rust dependencies with known vulnerabilities are updated (serde_json, url, cookie, the bundled SQLite, rsa through sqlx); cargo audit reports no vulnerabilities.
 - **v0.7.0**: security release: on macOS and Linux the RLM kernel and every command it starts run in a sandbox (no access to credential folders such as ~/.ssh, writes limited to the open project and its repository); pairing a phone needs approval on the computer, with single-use 8-character codes and a check code on both screens; the agent's read, grep and glob tools refuse credential files; strict Content Security Policy, and remote images in Markdown load only on request.
