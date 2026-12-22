@@ -817,6 +817,7 @@ name = "claakecode-taff"
 version = "0.7.4"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "calamine",
  "chrono",
  "csv",
@@ -825,6 +826,7 @@ dependencies = [
  "pdf-extract",
  "pdf-writer",
  "quick-xml 0.42.0",
+ "ring",
  "rust_xlsxwriter",
  "serde",
  "serde_json",

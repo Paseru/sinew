@@ -11,6 +11,7 @@ use std::time::UNIX_EPOCH;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
+use crate::share;
 use crate::spaces::{self, CREATIONS_DIR, DOCUMENTS_DIR};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -22,6 +23,7 @@ pub enum Kind {
     Pdf,
     Image,
     Text,
+    Page,
     Other,
 }
 
@@ -125,7 +127,13 @@ pub fn rename(root: &Path, space: &Path, path: &str, new_name: &str) -> Result<(
     if target.symlink_metadata().is_ok() && target.canonicalize()? != file {
         bail!("a file with this name already exists");
     }
-    fs::rename(&file, &target).context("unable to rename the file")
+    fs::rename(&file, &target).context("unable to rename the file")?;
+    share::renamed(root, &file, &target)
+}
+
+pub(crate) fn modified_ms(file: &Path) -> Result<u64> {
+    let modified = fs::metadata(file)?.modified()?;
+    Ok(modified.duration_since(UNIX_EPOCH)?.as_millis() as u64)
 }
 
 /// Absolute path of a file of `Documents/` or `Creations/`, from a path relative to the space
@@ -156,8 +164,6 @@ pub fn can_open(file: &Path) -> bool {
             "docm"
                 | "xlsm"
                 | "pptm"
-                | "html"
-                | "htm"
                 | "epub"
                 | "ics"
                 | "vcf"
@@ -173,12 +179,7 @@ pub fn can_open(file: &Path) -> bool {
 fn describe(space: &Path, path: PathBuf) -> Option<Document> {
     let meta = fs::metadata(&path).ok()?;
     let name = path.file_name()?.to_string_lossy().into_owned();
-    let modified_ms = meta
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_millis() as u64;
+    let modified_ms = modified_ms(&path).ok()?;
     let relative: Vec<_> = path
         .strip_prefix(space)
         .ok()?
@@ -230,7 +231,7 @@ fn claim_file(dir: &Path, name: &str) -> Result<(fs::File, PathBuf)> {
     unreachable!()
 }
 
-fn kind_of(name: &str) -> Kind {
+pub(crate) fn kind_of(name: &str) -> Kind {
     let extension = name
         .rsplit_once('.')
         .map_or(String::new(), |(_, extension)| extension.to_lowercase());
@@ -241,6 +242,7 @@ fn kind_of(name: &str) -> Kind {
         "pdf" => Kind::Pdf,
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" => Kind::Image,
         "txt" | "md" => Kind::Text,
+        "html" | "htm" => Kind::Page,
         _ => Kind::Other,
     }
 }

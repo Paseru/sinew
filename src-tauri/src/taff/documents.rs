@@ -39,7 +39,9 @@ pub(crate) async fn taff_trash_document(
     space: String,
     path: String,
 ) -> std::result::Result<(), String> {
-    move_to_trash(&located(&space, &path)?).map_err(error_to_string)
+    let file = located(&space, &path)?;
+    super::pages::stop_link_of(&space, &path).await?;
+    move_to_trash(&file).map_err(error_to_string)
 }
 
 #[tauri::command]
