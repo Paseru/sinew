@@ -225,6 +225,17 @@ type Props = {
   belowHead?: ReactNode;
   /** RLM chats: Prime owns the context (gauge from token_usage, automatic compaction). */
   surface?: ChatSurface;
+  /** Claake Taff: a chat without tools, modes or gauges. */
+  simple?: SimpleChat;
+};
+
+export type SimpleChat = {
+  /** Blocks worth showing; the others stay out of the transcript. */
+  shows: (block: ChatBlock) => boolean;
+  /** What the assistant is doing, while a turn runs. */
+  step: (blocks: ChatBlock[]) => string;
+  empty: ReactNode;
+  placeholder: string;
 };
 
 /** What a turn shows after its last message; it is not part of the saved history. */
@@ -466,6 +477,7 @@ export function ChatPane({
   headActions,
   belowHead,
   surface,
+  simple,
 }: Props) {
   const t = useT();
   const isRlm = surface === "rlm";
@@ -3243,7 +3255,11 @@ export function ChatPane({
     !showRlmDetails &&
     displayView.status === "streaming" &&
     displayView.blocks.some((block) => block.kind === "tool" && block.status === "running" && isQuietPythonCell(block));
-  const showPlanningNextMove = hiddenPythonRunning || shouldShowPlanningNextMove(displayView);
+  const simpleStep =
+    simple && displayView.status === "streaming" && displayView.streamPhase !== "responding"
+      ? simple.step(displayView.blocks)
+      : undefined;
+  const showPlanningNextMove = Boolean(simpleStep) || hiddenPythonRunning || shouldShowPlanningNextMove(displayView);
   const claakyOn = useClaakyEnabled();
   const claakyState = useClaakyFromView(displayView, true);
   usePublishDungeon(conversationId, view.blocks, true);
@@ -3378,6 +3394,7 @@ export function ChatPane({
     <VoiceReadContext.Provider value={voice.active ? voice.read : null}>
     <div
       className="chat-col"
+      data-simple={simple ? "true" : undefined}
       ref={dropZoneRef}
       data-drop={dropActive && !viewingSubAgent ? "true" : "false"}
       onDragOver={onDragOver}
@@ -3458,6 +3475,7 @@ export function ChatPane({
       >
         <div className="chat-body__content" ref={bodyContentRef}>
           {displayView.blocks.length === 0 && !showPlanningNextMove ? (
+            simple ? simple.empty :
             <div className="chat-empty">
               <span className="chat-empty__mark" data-sub-agent={viewingSubAgent ? "true" : undefined}>
                 {viewingSubAgent ? (
@@ -3490,6 +3508,7 @@ export function ChatPane({
                   rewriteHistoryIndex={
                     viewingSubAgent ? null : rewriteState?.historyIndex ?? null
                   }
+                  shows={simple?.shows}
                   onOpenFile={onOpenFile}
                   onAnswerQuestion={viewingSubAgent ? () => {} : handleQuestionAnswer}
                   onToolApproval={handleToolApproval}
@@ -3521,9 +3540,7 @@ export function ChatPane({
                     label={
                       displayView.rateLimitedUntilMs
                         ? t.chat.composer.rateLimited(new Date(displayView.rateLimitedUntilMs).toLocaleTimeString())
-                        : hiddenPythonRunning
-                          ? t.chat.planning.python
-                          : undefined
+                        : simpleStep ?? (hiddenPythonRunning ? t.chat.planning.python : undefined)
                     }
                   />
                 </div>
@@ -3812,7 +3829,7 @@ export function ChatPane({
               placeholder={
                 view.status === "streaming" || isStreaming
                   ? t.chat.composer.queuePlaceholder
-                  : t.chat.composer.messagePlaceholder
+                  : simple?.placeholder ?? t.chat.composer.messagePlaceholder
               }
               onChange={handleTextChange}
               onKeyDown={handleKeyDown}
@@ -6159,8 +6176,13 @@ type RenderItem =
   | { kind: "block"; block: ChatBlock }
   | { kind: "questionnaire"; id: string; question: QuestionToolBlock };
 
-function renderItemsFromBlocks(blocks: ChatBlock[], showRlmDetails: boolean): RenderItem[] {
+function renderItemsFromBlocks(
+  blocks: ChatBlock[],
+  showRlmDetails: boolean,
+  shows?: SimpleChat["shows"],
+): RenderItem[] {
   return blocks.flatMap((block): RenderItem[] => {
+    if (shows && !shows(block)) return [];
     if (block.kind === "tool" && (block.hidden || (!showRlmDetails && isQuietPythonCell(block)))) return [];
     if (
       block.kind === "tool" &&
@@ -6214,8 +6236,10 @@ function ChatBlocks({
   activeTeamNames,
   activeAgentName,
   onStopVerify,
+  shows,
 }: {
   blocks: ChatBlock[];
+  shows?: SimpleChat["shows"];
   onPreviewImage: (path: string) => void;
   onRewindMessage: (block: Extract<ChatBlock, { kind: "user-text" }>) => void;
   rewindDisabled: boolean;
@@ -6249,7 +6273,10 @@ function ChatBlocks({
 }) {
   const deferred = useDeferredValue(blocks);
   const showRlmDetails = useRlmDetails();
-  const items = useMemo(() => renderItemsFromBlocks(deferred, showRlmDetails), [deferred, showRlmDetails]);
+  const items = useMemo(
+    () => renderItemsFromBlocks(deferred, showRlmDetails, shows),
+    [deferred, showRlmDetails, shows],
+  );
   return (
     <>
       {items.map((item, index) => {

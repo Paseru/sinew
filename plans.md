@@ -1,0 +1,75 @@
+# Claake Taff — plan de travail et de reprise
+
+Claake Taff est une deuxième interface de Claake Code, pour les personnes qui ne codent pas (profs, coachs,
+administrations, particuliers). Même application, même moteur, un bouton Code / Taff en haut de la fenêtre.
+**Ce fichier suffit pour reprendre le travail. Mettre à jour le tableau à chaque fusion.**
+
+## Branches
+
+`main` ← `project/taff` (intégration) ← `work/taff-<tranche>` (une branche par fonctionnalité)
+
+1. Partir de `project/taff`, travailler dans un worktree `/tmp/claake-wt/taff-<tranche>`.
+2. Tests verts sur la branche, puis fusion `--no-ff` dans `project/taff`.
+3. Quand toutes les tranches de la v1 sont fusionnées : série complète sur `project/taff`, essai de l'app réelle,
+   puis fusion dans `main` **avec l'accord de William**. Rien n'est poussé ni publié sans son accord.
+
+## État
+
+| Tranche | Branche | Contenu | État |
+|---|---|---|---|
+| Socle | `work/taff-shell` | Bouton Code/Taff, projets, conversations, chat simple, prompt de Claaky | fusionné |
+| Mémoire | `work/taff-memory` | Onglet Mémoire du projet, mémoire personnelle | en cours |
+| Documents | `work/taff-documents` | Onglets Documents et Créations, import, aperçu, cartes dans le chat | en cours |
+| Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | en cours |
+| Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | en cours |
+| Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | en cours |
+| Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | en cours |
+| Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | en cours |
+
+Après la v1 : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, espaces partagés
+(Party), modèles locaux, réglages réduits à l'essentiel, RLM dans Taff.
+
+## Architecture : tranches verticales
+
+Une tranche possède ses données, ses règles, ses écrans, ses textes et ses tests. Elle ne lit pas l'intérieur d'une autre.
+
+| Couche | Emplacement |
+|---|---|
+| Règles, fichiers, tests rapides (sans Tauri) | `crates/claakecode-taff/src/<tranche>.rs` |
+| Commandes Tauri fines | `src-tauri/src/taff/<tranche>.rs`, déclarées dans `src-tauri/src/lib.rs` |
+| Écrans, `api.ts`, `text.ts` (fr/en), CSS | `src/taff/<tranche>/` |
+| Tests e2e | `tests/e2e/taff/<tranche>.e2e.ts`, avec `openTaff` de `taffMock.ts` |
+
+Points d'accroche communs, une ligne par tranche :
+
+- `src/taff/slices.ts` : `PROJECT_TABS` (onglets d'un projet) et `APP_PAGES` (pages de la barre latérale).
+- `src-tauri/src/taff/mod.rs` : `system_prompt` assemble les sections envoyées à l'agent.
+- `SimpleChat` dans `src/components/chat/ChatPane.tsx` : seul lien entre le chat partagé et Taff.
+
+## Données
+
+```text
+~/Claake/
+  Conversations/            conversations sans projet
+  Projets/<nom>/            .claake.json (id, titre, date), AGENTS.md (mémoire), Documents/, Creations/
+  Archives/                 projets archivés, jamais supprimés par l'app
+```
+
+Les conversations restent dans la base SQLite, rangées par chemin de dossier. Un projet renommé garde donc son dossier.
+
+## Décisions
+
+- **Tout ce qui décide est en Rust.** L'affichage reste en React : le chat, la voix et les réglages existants sont en
+  React, et les réécrire en Rust (Leptos, Dioxus) doublerait l'interface sans rien apporter à l'utilisateur.
+- **Chat classique, pas RLM, dans la v1.** Le RLM tourne en « confiance locale », hors du bac à sable. C'est trop
+  risqué pour ce public. À revoir quand le moteur Prime saura rester dans un dossier.
+- **Pas de compaction suivie d'une relance automatique** : dans Taff, le résumé du chat ne renvoie pas de message.
+- Code reste monté derrière Taff : terminaux et fichiers non enregistrés survivent au changement de mode.
+- Direction artistique « vert noisette » : seulement par les variables CSS de `src/taff/taff.css`.
+
+## Vérifier
+
+- `cargo test -p claakecode-taff` (quelques secondes), puis `cargo test --workspace --locked`.
+- `npx tsx --test src/taff/*/*.test.ts src/lib/*.test.ts`, `npx tsc --noEmit`, `npx e2e run --grep Taff`.
+- Avec le harnais RLM : `tb.checks([...], repo=...)`. Les branches partagent le dossier `target` : faire
+  `touch src-tauri/src/lib.rs crates/*/src/lib.rs` avant de lancer Rust, sinon de vieux fichiers faussent le résultat.

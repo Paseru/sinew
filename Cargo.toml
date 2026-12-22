@@ -12,6 +12,7 @@ members = [
     "crates/claakecode-app",
     "crates/claakecode-factory",
     "crates/claakecode-party",
+    "crates/claakecode-taff",
     "src-tauri",
 ]
 

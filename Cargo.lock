@@ -489,6 +489,7 @@ dependencies = [
  "claakecode-openai",
  "claakecode-openrouter",
  "claakecode-party",
+ "claakecode-taff",
  "claakecode-xai",
  "futures-util",
  "notify",
@@ -713,6 +714,17 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "claakecode-taff"
+version = "0.7.4"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]

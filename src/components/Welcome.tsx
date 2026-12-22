@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Icon } from "@iconify/react";
 import { loadRecents } from "../lib/recents";
+import { AppModeSwitch } from "../taff/AppModeSwitch";
 import { api } from "../lib/ipc";
 import type {
   ActiveTurnSummary,
@@ -126,6 +127,7 @@ export function Welcome({ onPick, error, deriveName }: Props) {
             <span className="welcome__logo-name">Claake Code</span>
           </span>
           <nav className="welcome__nav">
+            <AppModeSwitch />
             <button
               type="button"
               className="welcome__icon-btn"

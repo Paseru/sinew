@@ -1754,9 +1754,11 @@ pub(super) fn system_prompt_for_workspace(
     claaky: bool,
 ) -> Result<String> {
     let mut sections = Vec::new();
-    // The CLAAKE.md skill comes first: it defines the base rules of every agent.
-    if let Some(rules) = claakecode_app::skill::priority_skill_section(workspace_root, skill_settings) {
-        sections.push(rules);
+    let taff = crate::taff::system_prompt(workspace_root);
+    let base = taff.as_deref().unwrap_or(base);
+    // The CLAAKE.md skill comes first: it defines the base rules of every coding agent.
+    if taff.is_none() {
+        sections.extend(claakecode_app::skill::priority_skill_section(workspace_root, skill_settings));
     }
     if claaky {
         sections.push(claakecode_app::skill::CLAAKY_PERSONA.to_string());

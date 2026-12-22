@@ -161,6 +161,7 @@ mod rlm_verify;
 mod state;
 mod stats;
 mod swarm;
+mod taff;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -456,6 +457,10 @@ pub fn run() {
             speech::speech_finish,
             speech::speech_cancel,
             speech::speech_open_settings,
+            taff::spaces::taff_home,
+            taff::spaces::taff_create_project,
+            taff::spaces::taff_rename_project,
+            taff::spaces::taff_archive_project,
             workspace::open_workspace,
             workspace::open_new_window,
             workspace::reset_window_title,
