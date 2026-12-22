@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import { ChatPane, type ExternalDropFeed, type SimpleChat } from "../../components/chat/ChatPane";
 import { Claaky } from "../../components/claaky/Claaky";
+import { RememberMethod } from "../methods/RememberMethod";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
 import { CHAT_TEXT } from "./text";
@@ -9,8 +10,9 @@ import type { SpaceChat } from "./useSpaceChat";
 const NO_DROPS: ExternalDropFeed = { subscribe: () => () => {}, subscribeDrag: () => () => {} };
 
 /** The shared chat of Claake Code, without anything technical. */
-export function TaffChat({ spacePath, chat, onOpenSettings }: {
+export function TaffChat({ spacePath, projectId, chat, onOpenSettings }: {
   spacePath: string;
+  projectId: string | null;
   chat: SpaceChat;
   onOpenSettings: () => void;
 }) {
@@ -53,6 +55,7 @@ export function TaffChat({ spacePath, chat, onOpenSettings }: {
       onOpenSettings={onOpenSettings}
       externalDrops={NO_DROPS}
       dropZoneRef={dropZone}
+      belowHead={<RememberMethod chat={chat} projectId={projectId} />}
     />
   );
 }

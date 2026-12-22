@@ -97,6 +97,7 @@ function installTaffMock(options: TaffMockOptions) {
       projects.unshift(project);
       return project;
     },
+    taff_method_packs: () => [],
     taff_rename_project: ({ id, name }) => Object.assign(projects.find((p) => p.id === id)!, { name }),
     taff_archive_project: ({ id }) => void projects.splice(projects.findIndex((p) => p.id === id), 1),
   };

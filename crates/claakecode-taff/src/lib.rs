@@ -3,5 +3,6 @@
 //! One module per feature slice. A slice owns its data, its rules and its tests; the matching
 //! Tauri commands live in `src-tauri/src/taff/<slice>.rs` and its screens in `src/taff/<slice>/`.
 
+pub mod methods;
 pub mod prompt;
 pub mod spaces;

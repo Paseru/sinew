@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { PackChoice } from "../methods/PackChoice";
 import { Dialog } from "../ui/Dialog";
 import { useText } from "../useText";
 import { SPACES_TEXT } from "./text";
@@ -21,13 +22,14 @@ function useSubmit(action: () => Promise<void>) {
 }
 
 export function NewProjectDialog({ onCreate, onClose }: {
-  onCreate: (name: string, goal: string) => Promise<void>;
+  onCreate: (name: string, goal: string, pack: string) => Promise<void>;
   onClose: () => void;
 }) {
   const t = useText(SPACES_TEXT);
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
-  const { busy, error, submit } = useSubmit(() => onCreate(name, goal));
+  const [pack, setPack] = useState("");
+  const { busy, error, submit } = useSubmit(() => onCreate(name, goal, pack));
   return (
     <Dialog title={t.dialogTitle} onClose={onClose}>
       <form onSubmit={submit}>
@@ -40,6 +42,7 @@ export function NewProjectDialog({ onCreate, onClose }: {
           <textarea value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t.goalPlaceholder} rows={4} />
           <small>{t.goalHint}</small>
         </label>
+        <PackChoice value={pack} onChange={setPack} />
         {error && <p role="alert">{error}</p>}
         <div className="taff-dialog__actions">
           <button type="button" className="taff-btn" onClick={onClose}>{t.cancel}</button>

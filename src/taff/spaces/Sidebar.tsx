@@ -48,7 +48,7 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
   projectActions: {
-    create: (name: string, goal: string) => Promise<void>;
+    create: (name: string, goal: string, pack: string) => Promise<void>;
     rename: (id: string, name: string) => Promise<void>;
     archive: (project: TaffProject) => Promise<void>;
   };
@@ -103,7 +103,7 @@ export function Sidebar({ home, spacePath, page, chat, onOpenSpace, onOpenPage, 
       </footer>
 
       {dialog?.kind === "new-project" && (
-        <NewProjectDialog onClose={close} onCreate={(name, goal) => then(projectActions.create(name, goal))} />
+        <NewProjectDialog onClose={close} onCreate={(name, goal, pack) => then(projectActions.create(name, goal, pack))} />
       )}
       {dialog?.kind === "rename-project" && (
         <RenameDialog title={t.renameProject} current={dialog.project.name} onClose={close}
