@@ -26,6 +26,9 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | fusionné |
 | Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | fusionné |
 
+Série complète verte le 22 décembre 2026 sur `8668a65` : types, 113 tests unitaires, 771 tests Rust, clippy, 84 e2e.
+**Prochaine étape : l'essai de la vraie app par William, puis son accord avant `main`.**
+
 Après la v1 : page Aujourd'hui, versions des créations, réunions enregistrées, recherche globale, espaces partagés
 (Party), modèles locaux, réglages réduits à l'essentiel, RLM dans Taff.
 
@@ -75,6 +78,8 @@ Les conversations restent dans la base SQLite, rangées par chemin de dossier. U
   ```sh
   cd /tmp/claake-wt/taff && touch crates/*/src/lib.rs && CARGO_TARGET_DIR=~/ClaakeCode/sinew/target cargo test -p claakecode-app --lib confined -- --nocapture
   ```
+
+  `sh /tmp/claake-audit/essai-taff.sh` fait ce test puis ouvre l'app d'essai (construite par `/tmp/claake-audit/build-taff.sh`).
 - **Bac à sable Linux de Taff** : seuls les arguments de `bwrap` sont testés, jamais une vraie commande.
 - **Vraie app** : créer un projet, demander un petit calcul en Python, joindre un document, voir l'aperçu d'un PDF, supprimer
   un document et le retrouver dans la corbeille.
