@@ -157,7 +157,7 @@ pub(super) async fn send_message(
     provider
         .capabilities(&conversation.model)
         .ok_or_else(|| format!("model `{}` is not supported", conversation.model.name))?;
-    let mcp_settings = state.store.load_mcp_settings().map_err(error_to_string)?;
+    let mcp_settings = crate::taff::apps::mcp_settings_for(&state, &workspace_root).map_err(error_to_string)?;
     let sub_agent_settings = state
         .store
         .load_sub_agent_settings()

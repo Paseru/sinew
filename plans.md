@@ -22,7 +22,7 @@ administrations, particuliers). Même application, même moteur, un bouton Code 
 | Documents | `work/taff-documents` | Onglets Documents et Créations, import, aperçu, cartes dans le chat | en cours |
 | Bureautique | `work/taff-office` | Lire et créer Word, Excel, PDF en Rust, sans Python installé | en cours |
 | Sécurité | `work/taff-safety` | Isolation entre projets, accords avant les actions sensibles | fusionné |
-| Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | en cours |
+| Applications | `work/taff-apps` | Catalogue MCP simple, connexion, accès par projet | fusionné |
 | Méthodes | `work/taff-methods` | Façons de faire réutilisables, modèles par métier | en cours |
 | Automatisations | `work/taff-automations` | Demandes planifiées, rattrapage, plafond | en cours |
 

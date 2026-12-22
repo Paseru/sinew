@@ -81,7 +81,7 @@ html[data-theme="light"] .taff {
 
 .taff-dialog { width: min(480px, 90vw); margin: auto; padding: 28px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg-float); color: var(--text-1); }
 .taff-dialog::backdrop { background: rgba(30, 28, 24, 0.45); }
-.taff-dialog h2 { margin: 0 0 20px; color: var(--text-0); font: 400 24px/1.2 var(--taff-serif); }
+.taff-dialog h2 { margin: 0 0 20px; color: var(--text-0); font: 400 24px/1.2 var(--taff-serif); letter-spacing: normal; text-transform: none; }
 .taff-dialog form { display: grid; gap: 18px; }
 .taff-dialog p { margin: 0; line-height: 1.5; font-size: 14px; }
 .taff-dialog p[role="alert"] { color: var(--danger); }

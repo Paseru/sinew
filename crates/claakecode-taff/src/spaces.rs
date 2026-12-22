@@ -55,12 +55,16 @@ pub fn root_in(home: &Path) -> PathBuf {
 /// True when `workspace` is a Taff space (free conversations or a project).
 pub fn is_space(root: &Path, workspace: &Path) -> bool {
     let (root, workspace) = (real_path(root), real_path(workspace));
-    workspace == root.join(FREE_DIR) || workspace.parent() == Some(&root.join(PROJECTS_DIR))
+    is_free_space(&root, &workspace) || workspace.parent() == Some(&root.join(PROJECTS_DIR))
 }
 
 /// `path` without symlinks, or unchanged when it is gone: a project archived during a turn keeps its limits.
 pub(crate) fn real_path(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub(crate) fn is_free_space(root: &Path, workspace: &Path) -> bool {
+    real_path(workspace) == real_path(root).join(FREE_DIR)
 }
 
 /// Folder of the free conversations, created on first use.
