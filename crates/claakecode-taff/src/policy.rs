@@ -38,7 +38,9 @@ pub struct SpacePolicy {
 
 /// Limits of `workspace`, or `None` when it is not a Taff space.
 pub fn policy(root: &Path, workspace: &Path) -> Option<SpacePolicy> {
-    spaces::is_space(root, workspace).then(|| SpacePolicy { space: spaces::real_path(workspace) })
+    spaces::is_space(root, workspace).then(|| SpacePolicy {
+        space: spaces::real_path(workspace),
+    })
 }
 
 impl SpacePolicy {
@@ -49,9 +51,19 @@ impl SpacePolicy {
         while existing.symlink_metadata().is_err() {
             existing = existing.parent().context("invalid path")?;
         }
-        let climbs = path.strip_prefix(existing)?.components().any(|part| part == Component::ParentDir);
-        if climbs || !existing.canonicalize().is_ok_and(|real| real.starts_with(&self.space)) {
-            bail!("{} is outside this project: only its own files can be used", path.display());
+        let climbs = path
+            .strip_prefix(existing)?
+            .components()
+            .any(|part| part == Component::ParentDir);
+        if climbs
+            || !existing
+                .canonicalize()
+                .is_ok_and(|real| real.starts_with(&self.space))
+        {
+            bail!(
+                "{} is outside this project: only its own files can be used",
+                path.display()
+            );
         }
         Ok(())
     }
@@ -62,7 +74,13 @@ impl SpacePolicy {
 
     /// Whether the user must accept this call. `unsafe_app_action`: a tool of a connected app that is
     /// not declared read-only. `sandboxed`: commands cannot leave the space on this computer.
-    pub fn needs_approval(&self, tool: &str, input: &Value, unsafe_app_action: bool, sandboxed: bool) -> bool {
+    pub fn needs_approval(
+        &self,
+        tool: &str,
+        input: &Value,
+        unsafe_app_action: bool,
+        sandboxed: bool,
+    ) -> bool {
         let runs_code = match tool {
             "bash" | "python" => true,
             // Without text, the call only reads the output of a command already accepted.
@@ -82,18 +100,24 @@ impl SpacePolicy {
         self.ensure_inside(&documents)?;
         let name = Path::new(picked.file_name().context("invalid path")?);
         let stem = name.file_stem().unwrap_or_default().to_string_lossy();
-        let extension = name.extension().map(|ext| format!(".{}", ext.to_string_lossy())).unwrap_or_default();
+        let extension = name
+            .extension()
+            .map(|ext| format!(".{}", ext.to_string_lossy()))
+            .unwrap_or_default();
         let content = fs::read(picked).context("unable to read the attached document")?;
         let mut target = documents.join(name);
         let mut n = 2;
         while target.symlink_metadata().is_ok() {
-            if self.ensure_inside(&target).is_ok() && fs::read(&target).is_ok_and(|same| same == content) {
+            if self.ensure_inside(&target).is_ok()
+                && fs::read(&target).is_ok_and(|same| same == content)
+            {
                 return Ok(target);
             }
             target = documents.join(format!("{stem} {n}{extension}"));
             n += 1;
         }
-        fs::write(&target, content).context("unable to copy the attached document into the project")?;
+        fs::write(&target, content)
+            .context("unable to copy the attached document into the project")?;
         Ok(target)
     }
 }
@@ -126,7 +150,12 @@ mod tests {
     #[test]
     fn the_limits_survive_the_archiving_of_the_project_during_a_turn() {
         let (_home, root, a, b) = two_projects();
-        let id = spaces::list(&root).unwrap().into_iter().find(|project| project.path == a).unwrap().id;
+        let id = spaces::list(&root)
+            .unwrap()
+            .into_iter()
+            .find(|project| project.path == a)
+            .unwrap()
+            .id;
         spaces::archive(&root, &id).unwrap();
         assert!(policy(&root, &a).unwrap().ensure_inside(&b).is_err());
     }
@@ -136,15 +165,25 @@ mod tests {
         let (_home, root, a, b) = two_projects();
         let policy = policy(&root, &a).unwrap();
         assert!(policy.ensure_inside(&a.join("AGENTS.md")).is_ok());
-        assert!(policy.ensure_inside(&a.join("Creations/new/report.txt")).is_ok());
-        assert!(policy.ensure_inside(&b.join("Documents/notes.txt")).is_err());
-        assert!(policy.ensure_inside(&a.join("../B/Documents/notes.txt")).is_err());
-        assert!(policy.ensure_inside(&a.join("Creations/missing/../../../B/new.txt")).is_err());
+        assert!(policy
+            .ensure_inside(&a.join("Creations/new/report.txt"))
+            .is_ok());
+        assert!(policy
+            .ensure_inside(&b.join("Documents/notes.txt"))
+            .is_err());
+        assert!(policy
+            .ensure_inside(&a.join("../B/Documents/notes.txt"))
+            .is_err());
+        assert!(policy
+            .ensure_inside(&a.join("Creations/missing/../../../B/new.txt"))
+            .is_err());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&b, a.join("link")).unwrap();
             std::os::unix::fs::symlink(b.join("missing"), a.join("dangling")).unwrap();
-            assert!(policy.ensure_inside(&a.join("link/Documents/notes.txt")).is_err());
+            assert!(policy
+                .ensure_inside(&a.join("link/Documents/notes.txt"))
+                .is_err());
             assert!(policy.ensure_inside(&a.join("link/new.txt")).is_err());
             assert!(policy.ensure_inside(&a.join("dangling")).is_err());
         }
@@ -157,7 +196,16 @@ mod tests {
         for name in ["database_execute_query", "team_run", "agent", "party_post"] {
             assert!(!policy.allows_tool(name), "{name}");
         }
-        for name in ["read", "write_file", "bash", "python", "web_search", "question", "todo_list", "mcp__gmail__send"] {
+        for name in [
+            "read",
+            "write_file",
+            "bash",
+            "python",
+            "web_search",
+            "question",
+            "todo_list",
+            "mcp__gmail__send",
+        ] {
             assert!(policy.allows_tool(name), "{name}");
         }
     }
@@ -166,7 +214,11 @@ mod tests {
     fn commands_need_an_approval_only_without_a_sandbox() {
         let (_home, root, a, _) = two_projects();
         let policy = policy(&root, &a).unwrap();
-        for (tool, input) in [("bash", json!({})), ("python", json!({})), ("bash_input", json!({ "input": "y\n" }))] {
+        for (tool, input) in [
+            ("bash", json!({})),
+            ("python", json!({})),
+            ("bash_input", json!({ "input": "y\n" })),
+        ] {
             assert!(policy.needs_approval(tool, &input, false, false), "{tool}");
             assert!(!policy.needs_approval(tool, &input, false, true), "{tool}");
         }
@@ -185,7 +237,10 @@ mod tests {
         assert_eq!(copy, a.join("Documents/budget.xlsx"));
         assert_eq!(policy.adopt_document(&picked).unwrap(), copy);
         fs::write(&picked, "v2").unwrap();
-        assert_eq!(policy.adopt_document(&picked).unwrap(), a.join("Documents/budget 2.xlsx"));
+        assert_eq!(
+            policy.adopt_document(&picked).unwrap(),
+            a.join("Documents/budget 2.xlsx")
+        );
         assert_eq!(fs::read_to_string(copy).unwrap(), "v1");
     }
 }

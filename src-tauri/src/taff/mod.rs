@@ -4,8 +4,9 @@ use crate::*;
 
 pub(super) mod apps;
 pub(super) mod automations;
-pub(super) mod methods;
+pub(super) mod documents;
 pub(super) mod memory;
+pub(super) mod methods;
 pub(super) mod safety;
 pub(super) mod spaces;
 

@@ -1,9 +1,11 @@
 import type { ComponentType } from "react";
 import { ApplicationsPage } from "./apps/ApplicationsPage";
 import { AutomationsPage } from "./automations/AutomationsPage";
-import { methodsSlice } from "./methods";
+import { CreationsTab, DocumentsTab } from "./documents/FolderView";
+import { DOCUMENTS_TEXT } from "./documents/text";
 import { PersonalMemory } from "./memory/PersonalMemory";
 import { ProjectMemory } from "./memory/ProjectMemory";
+import { methodsSlice } from "./methods";
 
 /** What a slice receives: the open space (a project, or the free conversations). */
 export type SliceProps = {
@@ -25,6 +27,8 @@ export type Slice = {
 
 /** Tabs of a project, after "Conversations". One line per slice. */
 export const PROJECT_TABS: Slice[] = [
+  { id: "documents", icon: "solar:folder-linear", label: { fr: DOCUMENTS_TEXT.fr.documents, en: DOCUMENTS_TEXT.en.documents }, Component: DocumentsTab },
+  { id: "creations", icon: "solar:magic-stick-3-linear", label: { fr: DOCUMENTS_TEXT.fr.creations, en: DOCUMENTS_TEXT.en.creations }, Component: CreationsTab },
   { id: "memory", icon: "solar:notebook-linear", label: { fr: "Mémoire", en: "Memory" }, Component: ProjectMemory },
 ];
 

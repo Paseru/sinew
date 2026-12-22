@@ -81,13 +81,23 @@ pub fn list(root: &Path) -> Result<Vec<Project>> {
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err).context("unable to list the projects"),
     };
-    let mut projects: Vec<Project> = entries.flatten().filter_map(|entry| load(&entry.path())).collect();
-    projects.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms).then_with(|| a.name.cmp(&b.name)));
+    let mut projects: Vec<Project> = entries
+        .flatten()
+        .filter_map(|entry| load(&entry.path()))
+        .collect();
+    projects.sort_by(|a, b| {
+        b.created_at_ms
+            .cmp(&a.created_at_ms)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     Ok(projects)
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Project> {
-    list(root)?.into_iter().find(|project| project.id == id).context("project not found")
+    list(root)?
+        .into_iter()
+        .find(|project| project.id == id)
+        .context("project not found")
 }
 
 pub fn create(root: &Path, name: &str, goal: &str, now_ms: u64) -> Result<Project> {
@@ -97,17 +107,32 @@ pub fn create(root: &Path, name: &str, goal: &str, now_ms: u64) -> Result<Projec
     let path = claim_folder(&projects, &folder_name(&name))?;
     create_layout(&path)?;
     let goal = goal.trim();
-    let goal = if goal.is_empty() { String::new() } else { format!("{GOAL_HEADING}\n\n{goal}\n\n") };
-    fs::write(path.join(MEMORY_FILE), format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"))
-        .context("unable to create the project memory")?;
-    let meta = Meta { id: uuid::Uuid::new_v4().to_string(), name, created_at_ms: now_ms };
+    let goal = if goal.is_empty() {
+        String::new()
+    } else {
+        format!("{GOAL_HEADING}\n\n{goal}\n\n")
+    };
+    fs::write(
+        path.join(MEMORY_FILE),
+        format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"),
+    )
+    .context("unable to create the project memory")?;
+    let meta = Meta {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        created_at_ms: now_ms,
+    };
     save_meta(&path, &meta)?;
     Ok(project(path, meta))
 }
 
 pub fn rename(root: &Path, id: &str, name: &str) -> Result<Project> {
     let current = find(root, id)?;
-    let meta = Meta { id: current.id, name: clean_name(name)?, created_at_ms: current.created_at_ms };
+    let meta = Meta {
+        id: current.id,
+        name: clean_name(name)?,
+        created_at_ms: current.created_at_ms,
+    };
     save_meta(&current.path, &meta)?;
     Ok(project(current.path, meta))
 }
@@ -117,7 +142,11 @@ pub fn archive(root: &Path, id: &str) -> Result<()> {
     let project = find(root, id)?;
     let archives = root.join(ARCHIVES_DIR);
     fs::create_dir_all(&archives).context("unable to create the archives folder")?;
-    let folder = project.path.file_name().and_then(|name| name.to_str()).unwrap_or("Projet");
+    let folder = project
+        .path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("Projet");
     let target = claim_folder(&archives, folder)?;
     // `rename` replaces an empty folder on Unix but not on Windows.
     fs::remove_dir(&target)?;
@@ -125,7 +154,12 @@ pub fn archive(root: &Path, id: &str) -> Result<()> {
 }
 
 fn project(path: PathBuf, meta: Meta) -> Project {
-    Project { id: meta.id, name: meta.name, path, created_at_ms: meta.created_at_ms }
+    Project {
+        id: meta.id,
+        name: meta.name,
+        path,
+        created_at_ms: meta.created_at_ms,
+    }
 }
 
 fn load(path: &Path) -> Option<Project> {
@@ -134,7 +168,8 @@ fn load(path: &Path) -> Option<Project> {
 }
 
 fn save_meta(path: &Path, meta: &Meta) -> Result<()> {
-    fs::write(path.join(META_FILE), serde_json::to_string_pretty(meta)?).context("unable to save the project")
+    fs::write(path.join(META_FILE), serde_json::to_string_pretty(meta)?)
+        .context("unable to save the project")
 }
 
 fn create_layout(path: &Path) -> Result<()> {
@@ -156,11 +191,23 @@ fn clean_name(name: &str) -> Result<String> {
 fn folder_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c })
+        .map(|c| {
+            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim_matches(|c: char| c == '.' || c == ' ');
-    let stem = cleaned.split('.').next().unwrap_or_default().to_ascii_uppercase();
-    let numbered = stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit());
+    let stem = cleaned
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let numbered = stem.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.ends_with(|c: char| c.is_ascii_digit());
     if cleaned.is_empty() {
         "Projet".into()
     } else if numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
@@ -173,7 +220,11 @@ fn folder_name(name: &str) -> String {
 /// Creates `<parent>/<name>`, or `<name> 2`, `<name> 3`… when it is taken.
 fn claim_folder(parent: &Path, name: &str) -> Result<PathBuf> {
     for n in 1.. {
-        let path = parent.join(if n == 1 { name.to_string() } else { format!("{name} {n}") });
+        let path = parent.join(if n == 1 {
+            name.to_string()
+        } else {
+            format!("{name} {n}")
+        });
         match fs::create_dir(&path) {
             Ok(()) => return Ok(path),
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
@@ -193,7 +244,9 @@ mod tests {
         let project = create(root.path(), "  Classe de  CM2 ", "Préparer mes cours.", 5).unwrap();
         assert_eq!(project.name, "Classe de CM2");
         assert_eq!(project.path, root.path().join("Projets/Classe de CM2"));
-        assert!(project.path.join(DOCUMENTS_DIR).is_dir() && project.path.join(CREATIONS_DIR).is_dir());
+        assert!(
+            project.path.join(DOCUMENTS_DIR).is_dir() && project.path.join(CREATIONS_DIR).is_dir()
+        );
         assert_eq!(
             fs::read_to_string(project.path.join(MEMORY_FILE)).unwrap(),
             "# Classe de CM2\n\n## Objectif\n\nPréparer mes cours.\n\n## À retenir\n"
@@ -215,7 +268,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         for name in ["../../etc", "/tmp/x", "..", "a/b\\c", "CON", "com1.txt"] {
             let project = create(root.path(), name, "", 1).unwrap();
-            assert_eq!(project.path.parent(), Some(root.path().join(PROJECTS_DIR).as_path()), "{name}");
+            assert_eq!(
+                project.path.parent(),
+                Some(root.path().join(PROJECTS_DIR).as_path()),
+                "{name}"
+            );
         }
         assert_eq!(folder_name(".."), "Projet");
         assert_eq!(folder_name("com1.txt"), "Projet com1.txt");
@@ -227,7 +284,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let before = create(root.path(), "Coaching", "", 1).unwrap();
         let after = rename(root.path(), &before.id, "Coaching 2027").unwrap();
-        assert_eq!((after.name.as_str(), &after.path), ("Coaching 2027", &before.path));
+        assert_eq!(
+            (after.name.as_str(), &after.path),
+            ("Coaching 2027", &before.path)
+        );
         assert_eq!(list(root.path()).unwrap(), [after]);
     }
 
@@ -238,7 +298,11 @@ mod tests {
             let project = create(root.path(), "Budget", "", 1).unwrap();
             fs::write(project.path.join("Documents/a.txt"), expected).unwrap();
             archive(root.path(), &project.id).unwrap();
-            let kept = root.path().join(ARCHIVES_DIR).join(expected).join("Documents/a.txt");
+            let kept = root
+                .path()
+                .join(ARCHIVES_DIR)
+                .join(expected)
+                .join("Documents/a.txt");
             assert_eq!(fs::read_to_string(kept).unwrap(), expected);
         }
         assert!(list(root.path()).unwrap().is_empty());

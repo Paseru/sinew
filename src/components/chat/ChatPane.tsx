@@ -236,6 +236,8 @@ export type SimpleChat = {
   step: (blocks: ChatBlock[]) => string;
   empty: ReactNode;
   placeholder: string;
+  /** Shown after a turn ends, given the time the turn started. */
+  turnEnd?: (startedAtMs: number) => ReactNode;
   /** Replaces the card of an action that waits for the user. */
   approval: (
     block: Extract<ChatBlock, { kind: "tool" }>,
@@ -3264,6 +3266,14 @@ export function ChatPane({
     simple && displayView.status === "streaming" && displayView.streamPhase !== "responding"
       ? simple.step(displayView.blocks)
       : undefined;
+  const turnEndOn = Boolean(simple?.turnEnd);
+  const turnBusy = view.status === "streaming" || isStreaming;
+  const [turnStarts, setTurnStarts] = useState<Record<string, number>>({});
+  const turnConversationRef = useRef(conversationId);
+  turnConversationRef.current = conversationId;
+  useEffect(() => {
+    if (turnEndOn && turnBusy) setTurnStarts((starts) => ({ ...starts, [turnConversationRef.current]: Date.now() }));
+  }, [turnEndOn, turnBusy]);
   const showPlanningNextMove = Boolean(simpleStep) || hiddenPythonRunning || shouldShowPlanningNextMove(displayView);
   const claakyOn = useClaakyEnabled();
   const claakyState = useClaakyFromView(displayView, true);
@@ -3539,6 +3549,11 @@ export function ChatPane({
                   activeAgentName={viewingSubAgent ? activeSubAgent?.name : undefined}
                   onStopVerify={() => void onStop().catch(() => {})}
                 />
+              )}
+              {!turnBusy && simple?.turnEnd && turnStarts[conversationId] !== undefined && (
+                <div className="msg" data-role="assistant" key={turnStarts[conversationId]}>
+                  {simple.turnEnd(turnStarts[conversationId])}
+                </div>
               )}
               {showPlanningNextMove && (
                 <div className="msg" data-role="assistant">
