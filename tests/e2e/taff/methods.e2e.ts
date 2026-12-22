@@ -62,7 +62,7 @@ test('Méthodes: install a template, edit, switch off, use and delete a method',
   await page.locator('[aria-label="Activer « Contrôle de maths »"]').click();
   await page.locator('.taff-methods__list li', { hasText: 'Contrôle de maths' }).getByText('Utiliser').click();
   await expect(browser.locator('.taff textarea').first()).toBeVisible();
-  expect(await page.locator('.taff textarea').first().inputValue()).toBe('Utilise ma façon de faire « Contrôle de maths ».');
+  await expect(browser.locator('.taff textarea').first()).toHaveValue('Utilise ma façon de faire « Contrôle de maths ».');
 
   await screen.getByText('Méthodes').tap();
   await page.locator('[aria-label="Supprimer : Contrôle de maths"]').click();
