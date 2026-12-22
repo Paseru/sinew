@@ -1,4 +1,6 @@
 import type { ComponentType } from "react";
+import { PersonalMemory } from "./memory/PersonalMemory";
+import { ProjectMemory } from "./memory/ProjectMemory";
 
 /** What a slice receives: the open space (a project, or the free conversations). */
 export type SliceProps = {
@@ -17,7 +19,11 @@ export type Slice = {
 };
 
 /** Tabs of a project, after "Conversations". One line per slice. */
-export const PROJECT_TABS: Slice[] = [];
+export const PROJECT_TABS: Slice[] = [
+  { id: "memory", icon: "solar:notebook-linear", label: { fr: "Mémoire", en: "Memory" }, Component: ProjectMemory },
+];
 
 /** Pages of the sidebar, above the settings. One line per slice. */
-export const APP_PAGES: Slice[] = [];
+export const APP_PAGES: Slice[] = [
+  { id: "me", icon: "solar:user-linear", label: { fr: "Ce que Claaky sait de moi", en: "What Claaky knows about me" }, Component: PersonalMemory },
+];
