@@ -129,6 +129,7 @@ test('Taff talk: a microphone unplugged, a lost end of reading, a start given up
   await listening.waitFor();
 
   const composerSends = async () => page.evaluate("window.__taff.calls.some((c) => c.cmd === 'send_message')");
+  await page.waitForTimeout(500);
   await page.evaluate("window.__words = 'Bonjour'; window.__voice(true)");
   await page.waitForTimeout(900);
   await page.evaluate('window.__voice(false)');

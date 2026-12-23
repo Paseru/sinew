@@ -85,6 +85,7 @@ function Discussion({ room, onLeave, onAsk }: { room: Room; onLeave: () => void;
   const language = useLanguage();
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const last = room.last?.n;
@@ -108,11 +109,13 @@ function Discussion({ room, onLeave, onAsk }: { room: Room; onLeave: () => void;
     });
   const send = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!text.trim()) return;
-    void attempt(roomsApi.send(room.id, "text", text).then(() => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    const sent = roomsApi.send(room.id, "text", text).then(() => {
       setText("");
       return null;
-    }));
+    });
+    void attempt(sent).finally(() => setSending(false));
   };
   const when = (at: number) => new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" }).format(at);
 
@@ -154,13 +157,13 @@ function Discussion({ room, onLeave, onAsk }: { room: Room; onLeave: () => void;
       {notice && <p className="taff-room__notice" role={notice.failed ? "alert" : "status"}>{notice.text}</p>}
       {room.line !== "closed" && (
         <form onSubmit={send}>
-          <textarea rows={2} value={text} placeholder={t.write} aria-label={t.write} onChange={(e) => setText(e.target.value)}
+          <textarea rows={2} value={text} readOnly={sending} placeholder={t.write} aria-label={t.write} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
               e.preventDefault();
               send();
             }} />
-          <button type="submit" className="taff-btn taff-btn--main" disabled={!text.trim()}>{t.send}</button>
+          <button type="submit" className="taff-btn taff-btn--main" disabled={!text.trim() || sending}>{t.send}</button>
         </form>
       )}
     </div>

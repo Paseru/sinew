@@ -7,11 +7,13 @@ use crate::*;
 use std::collections::BTreeMap;
 use claakecode_taff::rooms::{self, Message, MessageKind, Room};
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::{self, Message as Frame};
 
 const CHANGED_EVENT: &str = "taff-rooms-changed";
-const PING_EVERY: Duration = Duration::from_secs(30);
+const PING_EVERY: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(30) };
+/// Time for the server to give a message back.
+const LONGEST_SEND: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(10) };
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// Sent by the server when the owner closes the discussion.
 const CLOSED: u16 = 4001;
@@ -35,11 +37,34 @@ enum Line {
     Closed,
 }
 
+/// What the task of a socket is asked to do.
+enum Order {
+    Send(String),
+    /// Nobody answers on this line any more.
+    Reconnect,
+}
+
 struct Live {
     line: Line,
     messages: Vec<Shown>,
-    /// What this computer has to send. Dropping it ends the task of the socket.
-    outbox: mpsc::UnboundedSender<String>,
+    /// Dropping it ends the task of the socket.
+    orders: mpsc::UnboundedSender<Order>,
+    /// The messages on their way, by encrypted text. The server gives each one back: only then is it sent.
+    sending: BTreeMap<String, oneshot::Sender<()>>,
+}
+
+impl Live {
+    fn new(orders: mpsc::UnboundedSender<Order>) -> Live {
+        Live { line: Line::Connecting, messages: Vec::new(), orders, sending: BTreeMap::new() }
+    }
+
+    /// The receiver is told when the server has the message.
+    fn post(&mut self, body: String) -> oneshot::Receiver<()> {
+        let (told, arrived) = oneshot::channel();
+        self.sending.insert(body.clone(), told);
+        let _ = self.orders.send(Order::Send(body));
+        arrived
+    }
 }
 
 static LIVE: StdMutex<BTreeMap<String, Live>> = StdMutex::new(BTreeMap::new());
@@ -139,7 +164,7 @@ pub(crate) async fn taff_room_join(app: AppHandle, link: String, my_name: String
     }
     let hello = room.seal(MessageKind::Joined, "", None).map_err(error_to_string)?;
     let id = enter(&app, room)?;
-    with_live(&id, |live| live.outbox.send(hello));
+    with_live(&id, |live| live.post(hello));
     Ok(id)
 }
 
@@ -153,8 +178,21 @@ fn enter(app: &AppHandle, room: Room) -> std::result::Result<String, String> {
 #[tauri::command]
 pub(crate) async fn taff_room_send(id: String, kind: MessageKind, text: String, note: Option<String>) -> std::result::Result<(), String> {
     let body = find(&id)?.seal(kind, text.trim(), note).map_err(error_to_string)?;
-    let sent = with_live(&id, |live| live.line == Line::Online && live.outbox.send(body).is_ok());
-    if sent == Some(true) { Ok(()) } else { Err("offline".into()) }
+    deliver(&id, body).await
+}
+
+/// Error code: `offline`. The message is then not sent later either.
+async fn deliver(id: &str, body: String) -> std::result::Result<(), String> {
+    let arrived = with_live(id, |live| (live.line == Line::Online).then(|| live.post(body.clone()))).flatten();
+    let arrived = arrived.ok_or("offline")?;
+    if let Ok(Ok(())) = tokio::time::timeout(LONGEST_SEND, arrived).await {
+        return Ok(());
+    }
+    with_live(id, |live| {
+        live.sending.remove(&body);
+        let _ = live.orders.send(Order::Reconnect);
+    });
+    Err("offline".into())
 }
 
 /// The user saw every message received so far.
@@ -202,9 +240,8 @@ pub(crate) fn spawn(app: &AppHandle) {
 }
 
 fn follow(app: &AppHandle, room: Room) {
-    let (outbox, waiting) = mpsc::unbounded_channel();
-    let live = Live { line: Line::Connecting, messages: Vec::new(), outbox };
-    LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(room.id.clone(), live);
+    let (orders, todo) = mpsc::unbounded_channel();
+    LIVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(room.id.clone(), Live::new(orders));
     let app = app.clone();
     let on_change = move |arrived: bool| {
         changed(&app);
@@ -212,7 +249,7 @@ fn follow(app: &AppHandle, room: Room) {
             super::news::update(&app, true);
         }
     };
-    tauri::async_runtime::spawn(stay_connected(room, waiting, on_change));
+    tauri::async_runtime::spawn(stay_connected(server(), room, todo, on_change));
 }
 
 #[derive(Deserialize)]
@@ -229,8 +266,8 @@ struct Received {
 
 /// Keeps the socket of one discussion open until it is closed or left. `on_change` is told whether a message of
 /// someone else has just arrived.
-async fn stay_connected(room: Room, mut waiting: mpsc::UnboundedReceiver<String>, on_change: impl Fn(bool) + Send + 'static) {
-    let address = server().replacen("http", "ws", 1);
+async fn stay_connected(server: String, room: Room, mut todo: mpsc::UnboundedReceiver<Order>, on_change: impl Fn(bool) + Send + 'static) {
+    let address = server.replacen("http", "ws", 1);
     let mut wait = Duration::from_secs(1);
     let set_line = |line: Line| {
         with_live(&room.id, |live| live.line = line);
@@ -245,9 +282,10 @@ async fn stay_connected(room: Room, mut waiting: mpsc::UnboundedReceiver<String>
                 wait = Duration::from_secs(1);
                 set_line(Line::Online);
                 let mut ping = tokio::time::interval(PING_EVERY);
+                let mut answered = true;
                 loop {
                     tokio::select! {
-                        frame = socket.next() => match frame {
+                        frame = socket.next() => match frame.inspect(|_| answered = true) {
                             Some(Ok(Frame::Text(text))) => {
                                 if let Ok(batch) = serde_json::from_str::<Batch>(&text) {
                                     on_change(receive(&room, batch));
@@ -259,14 +297,19 @@ async fn stay_connected(room: Room, mut waiting: mpsc::UnboundedReceiver<String>
                             Some(Ok(_)) => {}
                             Some(Err(_)) | None => break,
                         },
-                        body = waiting.recv() => {
-                            let Some(body) = body else { return };
-                            if socket.send(Frame::text(body)).await.is_err() {
-                                break;
+                        order = todo.recv() => match order {
+                            Some(Order::Send(body)) => {
+                                let wanted = with_live(&room.id, |live| live.sending.contains_key(&body));
+                                if wanted == Some(true) && socket.send(Frame::text(body)).await.is_err() {
+                                    break;
+                                }
                             }
-                        }
+                            Some(Order::Reconnect) => break,
+                            None => return,
+                        },
+                        // After the sleep of the computer, the line looks open but nobody answers.
                         _ = ping.tick() => {
-                            if socket.send(Frame::text("ping")).await.is_err() {
+                            if !std::mem::take(&mut answered) || socket.send(Frame::text("ping")).await.is_err() {
                                 break;
                             }
                         }
@@ -289,6 +332,9 @@ fn receive(room: &Room, batch: Batch) -> bool {
         let known = live.messages.last().map_or(0, |shown| shown.n);
         let mut arrived = false;
         for Received { n, at, body } in batch.messages.into_iter().filter(|message| message.n > known) {
+            if let Some(told) = live.sending.remove(&body) {
+                let _ = told.send(());
+            }
             let Some(message) = room.open(&body) else { continue };
             let shown = Shown { n, at, mine: message.author == room.author, message };
             arrived |= n > seen && !shown.mine && shown.message.kind != MessageKind::Joined;
@@ -313,6 +359,20 @@ mod tests {
         panic!("nothing came");
     }
 
+    fn open(room: &Room) -> mpsc::UnboundedReceiver<Order> {
+        let (orders, todo) = mpsc::unbounded_channel();
+        LIVE.lock().unwrap().insert(room.id.clone(), Live::new(orders));
+        todo
+    }
+
+    fn line(room: &Room) -> Line {
+        with_live(&room.id, |live| live.line).unwrap()
+    }
+
+    fn texts(room: &Room) -> Vec<(bool, String)> {
+        with_live(&room.id, |live| live.messages.iter().map(|shown| (shown.mine, shown.message.text.clone())).collect()).unwrap()
+    }
+
     /// Against a real server, as in `pages.rs`.
     #[tokio::test]
     #[ignore]
@@ -322,29 +382,54 @@ mod tests {
         let mine = Room::new(created["id"].as_str().unwrap().into(), "Sortie", token.clone(), "William").unwrap();
         // Both sides run in this process: the guest gets another key in the table of sockets.
         let mut guest = Room::from_link(&server(), &mine.link(&server()), "Julie").unwrap();
-        let open = |room: &Room| {
-            let (outbox, waiting) = mpsc::unbounded_channel();
-            LIVE.lock().unwrap().insert(room.id.clone(), Live { line: Line::Connecting, messages: Vec::new(), outbox });
-            waiting
-        };
-        let texts = |room: &Room| with_live(&room.id, |live| live.messages.iter().map(|shown| (shown.mine, shown.message.text.clone())).collect::<Vec<_>>()).unwrap();
-        let line = |room: &Room| with_live(&room.id, |live| live.line).unwrap();
 
-        tokio::spawn(stay_connected(mine.clone(), open(&mine), |_| {}));
+        tokio::spawn(stay_connected(server(), mine.clone(), open(&mine), |_| {}));
         until(|| line(&mine) == Line::Online).await;
         let hello = guest.seal(MessageKind::Claaky, "Départ à 9 h", Some("Ça te va ?".into())).unwrap();
         let (mut socket, _) = tokio_tungstenite::connect_async(format!("{}/v1/rooms/{}", server().replacen("http", "ws", 1), guest.id)).await.unwrap();
         socket.send(Frame::text(hello)).await.unwrap();
         until(|| texts(&mine) == [(false, "Départ à 9 h".to_string())]).await;
         assert_eq!(with_live(&mine.id, |live| unread(&mine, &live.messages)), Some(1));
-        with_live(&mine.id, |live| live.outbox.send(mine.seal(MessageKind::Text, "Oui", None).unwrap()));
-        until(|| texts(&mine).last() == Some(&(true, "Oui".to_string()))).await;
+        deliver(&mine.id, mine.seal(MessageKind::Text, "Oui", None).unwrap()).await.unwrap();
+        assert_eq!(texts(&mine).last(), Some(&(true, "Oui".to_string())));
 
         let closed = reqwest::Client::new().delete(format!("{}/v1/rooms/{}", server(), mine.id)).bearer_auth(token).send().await.unwrap();
         assert!(closed.status().is_success());
         until(|| line(&mine) == Line::Closed).await;
         guest.id = mine.id.clone();
-        tokio::time::timeout(Duration::from_secs(5), stay_connected(guest.clone(), open(&guest), |_| {})).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), stay_connected(server(), guest.clone(), open(&guest), |_| {})).await.unwrap();
         assert!(line(&guest) == Line::Closed);
+    }
+
+    #[tokio::test]
+    async fn a_message_on_a_dead_line_is_not_called_sent_and_the_line_opens_again() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            // The first line opens, then nobody answers. The second one works.
+            let (first, _) = listener.accept().await.unwrap();
+            let _silent = tokio_tungstenite::accept_async(first).await.unwrap();
+            let (second, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(second).await.unwrap();
+            let mut n = 0;
+            while let Some(Ok(Frame::Text(text))) = socket.next().await {
+                let answer = if text.as_str() == "ping" {
+                    "pong".to_string()
+                } else {
+                    n += 1;
+                    serde_json::json!({ "messages": [{ "n": n, "at": 0, "body": text.as_str() }] }).to_string()
+                };
+                socket.send(Frame::text(answer)).await.unwrap();
+            }
+        });
+        let room = Room::new("dead-line".into(), "Sortie", String::new(), "William").unwrap();
+        tokio::spawn(stay_connected(address, room.clone(), open(&room), |_| {}));
+        let say = |text: &str| deliver(&room.id, room.seal(MessageKind::Text, text, None).unwrap());
+        until(|| line(&room) == Line::Online).await;
+        assert_eq!(say("perdu").await, Err("offline".to_string()));
+        until(|| line(&room) == Line::Offline).await;
+        until(|| line(&room) == Line::Online).await;
+        assert_eq!(say("reçu").await, Ok(()));
+        assert_eq!(texts(&room), [(true, "reçu".to_string())]);
     }
 }

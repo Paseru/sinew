@@ -2447,20 +2447,19 @@ mod tests {
         };
 
         let done = session("done", json!("THE-SUMMARY")).await;
-        assert_eq!(ask(done.clone(), "hi".into()).await, "SHORT");
+        assert_eq!(ask(done.clone(), mark_user_words("[Claake mode: Ask.]\n\nhi", "hi")).await, "SHORT");
         assert_eq!(compact_session(&socket, &done, None).await.unwrap(), ManualCompaction::NothingToCompact);
-        let noted = mark_user_words(&format!("[Claake mode: Ask.]\n\n{long}"), &long);
-        assert_eq!(ask(done.clone(), noted).await, "LONG");
+        assert_eq!(ask(done.clone(), long.clone()).await, "LONG");
         assert_eq!(compact_session(&socket, &done, Some("keep the names")).await.unwrap(), ManualCompaction::Done);
         resume_queue(&socket, &done).await;
         assert_eq!(ask(done.clone(), "and now?".into()).await, "AFTER");
         let messages = call(&socket, json!({"type":"get_messages","activeSessionId":done}), Duration::from_secs(30), |_| {}).await.unwrap();
         let messages = messages.to_string();
         assert!(messages.contains("THE-SUMMARY"), "{}", &messages[..600]);
+        // The long message is still in the conversation: only the one before it was summarized.
         let words = messages.split("<user-messages>").nth(1).and_then(|rest| rest.split("</user-messages>").next());
         let words = words.expect("the words of the user follow the summary");
-        assert!(words.contains("- hi") && words.contains("- a long message"), "{}", &words[..200]);
-        assert!(!words.contains("[Claake"), "{}", &words[..200]);
+        assert!(words.contains("- hi") && !words.contains("[Claake"), "{words}");
 
         let stopped = session("stopped", json!({"text":"TOO-LATE","delayMs":60_000})).await;
         ask(stopped.clone(), "hi".into()).await;

@@ -25,6 +25,9 @@ const me = saved ?? { author: crypto.randomUUID(), name: "" };
 let socket = null;
 let last = 0;
 let wait = 1000;
+let retry = 0;
+/** Messages on their way, by encrypted text: sent once the server gives them back. */
+const sending = new Map();
 
 document.documentElement.lang = language;
 $("title").textContent = document.title = decodeURIComponent(title) || t.title;
@@ -35,36 +38,58 @@ $("text").placeholder = t.write;
 $("text").setAttribute("aria-label", t.write);
 
 function connect() {
+  clearTimeout(retry);
+  retry = 0;
   $("state").textContent = t.connecting;
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/v1/rooms/${id}?after=${last}`);
+  const line = new WebSocket(`${scheme}://${location.host}/v1/rooms/${id}?after=${last}`);
   let queue = Promise.resolve();
-  socket.onmessage = ({ data }) => {
-    if (data === "pong") return;
-    // One after the other: decryption must not change the order.
-    queue = queue.then(() => receive(JSON.parse(data).messages));
-  };
-  const beat = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send("ping"), 30_000);
-  socket.onopen = () => {
-    wait = 1000;
-    $("state").textContent = t.online;
-    $("join").hidden = Boolean(me.name);
-    $("write").hidden = !me.name;
-  };
-  socket.onclose = async ({ code }) => {
+  let answered = true;
+  const beat = setInterval(() => {
+    if (line.readyState !== WebSocket.OPEN) return;
+    // The line looks open but nobody answers, as after a sleep.
+    if (!answered) return lost();
+    answered = false;
+    line.send("ping");
+  }, 30_000);
+  /** Opens another line, now or a little later. A dead one can take a minute to say that it is closed. */
+  const lost = async ({ code } = {}) => {
+    if (!line.onclose) return;
+    line.onclose = null;
+    line.close();
     clearInterval(beat);
-    // A refused socket has no reason: ask the address itself.
-    const gone = code === 4001 || (await fetch(`/v1/rooms/${id}`).then((answer) => answer.status === 404, () => false));
+    $("state").textContent = t.offline;
+    // A refused socket has no reason: ask the address itself. That answer may never come either.
+    const asked = { signal: AbortSignal.timeout(5000) };
+    const gone = code === 4001 || (await fetch(`/v1/rooms/${id}`, asked).then((answer) => answer.status === 404, () => false));
     if (gone) {
       $("state").textContent = t.closed;
       $("join").hidden = $("write").hidden = true;
       return;
     }
-    $("state").textContent = t.offline;
-    setTimeout(connect, wait);
+    retry = setTimeout(connect, wait);
     wait = Math.min(wait * 2, 30_000);
   };
+  line.onclose = lost;
+  line.onmessage = ({ data }) => {
+    answered = true;
+    if (data === "pong") return;
+    // One after the other: decryption must not change the order.
+    queue = queue.then(() => receive(JSON.parse(data).messages));
+  };
+  line.onopen = () => {
+    wait = 1000;
+    $("state").textContent = t.online;
+    $("join").hidden = Boolean(me.name);
+    $("write").hidden = !me.name;
+  };
+  socket = { line, lost };
 }
+
+// Back on the page or on the network: no reason to wait for the next try.
+const again = () => !document.hidden && retry && connect();
+addEventListener("online", again);
+document.addEventListener("visibilitychange", again);
 
 async function receive(rows) {
   const place = $("messages");
@@ -72,6 +97,7 @@ async function receive(rows) {
   for (const { n, at, body } of rows) {
     if (n <= last) continue;
     last = n;
+    sending.get(body)?.();
     try {
       place.append(view(await openMessage(body, key), at));
     } catch {
@@ -127,7 +153,20 @@ function inline(node, text) {
   return node;
 }
 
-const send = async (message) => socket.send(await sealMessage({ author: me.author, name: me.name, ...message }, key));
+/** False when the server did not give the message back. */
+async function send(message) {
+  const body = await sealMessage({ author: me.author, name: me.name, ...message }, key);
+  const { line, lost } = socket;
+  if (line.readyState !== WebSocket.OPEN) return false;
+  const sent = await new Promise((resolve) => {
+    sending.set(body, () => resolve(true));
+    setTimeout(() => resolve(false), 10_000);
+    line.send(body);
+  });
+  sending.delete(body);
+  if (!sent) void lost();
+  return sent;
+}
 
 $("join").onsubmit = async (event) => {
   event.preventDefault();
@@ -142,9 +181,11 @@ $("join").onsubmit = async (event) => {
 $("write").onsubmit = async (event) => {
   event.preventDefault();
   const text = $("text").value.trim();
-  if (!text || socket.readyState !== WebSocket.OPEN) return;
-  await send({ kind: "text", text });
-  $("text").value = "";
+  const button = $("write").querySelector("button");
+  if (!text || button.disabled) return;
+  button.disabled = $("text").readOnly = true;
+  if (await send({ kind: "text", text })) $("text").value = "";
+  button.disabled = $("text").readOnly = false;
 };
 $("text").onkeydown = (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || matchMedia("(pointer: coarse)").matches) return;
