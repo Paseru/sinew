@@ -521,10 +521,17 @@ mod tests {
     #[test]
     fn what_is_kept_outside_of_a_project_can_be_seen_and_corrected() {
         let root = tempfile::tempdir().unwrap();
-        for space in [spaces::free_space(root.path()).unwrap(), spaces::companion_space(root.path()).unwrap()] {
+        for space in [
+            spaces::free_space(root.path()).unwrap(),
+            spaces::companion_space(root.path()).unwrap(),
+        ] {
             let memory = read_space(root.path(), &space).unwrap();
             let items = strings(&["Paul est mon collègue"]);
-            assert!(save_space(root.path(), &space, "", &items, &memory.version).unwrap().saved);
+            assert!(
+                save_space(root.path(), &space, "", &items, &memory.version)
+                    .unwrap()
+                    .saved
+            );
             assert_eq!(read_space(root.path(), &space).unwrap().items, items);
         }
         assert!(read_space(root.path(), root.path()).is_err());

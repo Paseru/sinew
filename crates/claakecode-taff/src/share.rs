@@ -62,7 +62,8 @@ fn load(root: &Path) -> Result<Registry> {
 }
 
 fn save(root: &Path, registry: &Registry) -> Result<()> {
-    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?).context("unable to save the links")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?)
+        .context("unable to save the links")
 }
 
 /// Name of `file` in the registry.

@@ -105,6 +105,21 @@ pub struct Run {
     pub italic: bool,
 }
 
+/// In French a space goes before `: ; ! ?` and inside `« »`: it must not end a line.
+fn tie_signs(text: &str) -> String {
+    let mut tied = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let sign = matches!(chars.peek(), Some(':' | ';' | '!' | '?' | '»' | '€' | '%'));
+        tied.push(if c == ' ' && (sign || tied.ends_with('«')) {
+            '\u{a0}'
+        } else {
+            c
+        });
+    }
+    tied
+}
+
 impl Text {
     fn runs(&self) -> Vec<Run> {
         match self {

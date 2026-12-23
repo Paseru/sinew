@@ -100,7 +100,11 @@ fn file_of(root: &Path, id: &str) -> Result<PathBuf> {
 
 fn write(root: &Path, method: &Method) -> Result<()> {
     fs::create_dir_all(root.join(DIR)).context("unable to create the methods folder")?;
-    files::save(&file_of(root, &method.id)?, serde_json::to_string_pretty(method)?).context("unable to save the method")
+    files::save(
+        &file_of(root, &method.id)?,
+        serde_json::to_string_pretty(method)?,
+    )
+    .context("unable to save the method")
 }
 
 fn size(method: &Method) -> usize {

@@ -347,7 +347,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("claaky-says-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let mut claaky = companion(None, 0);
-        claaky.to_write.push(Said { label: "Rappel".into(), text: "Appelle Paul.".into() });
+        claaky.to_write.push(Said {
+            label: "Rappel".into(),
+            text: "Appelle Paul.".into(),
+        });
         assert!(claaky.write(|_| bail!("busy")).is_err());
         claaky.save(&root).unwrap();
 

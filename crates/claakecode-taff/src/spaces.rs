@@ -118,7 +118,8 @@ pub fn companion_space(root: &Path) -> Result<PathBuf> {
     create_layout(&path)?;
     let memory = path.join(MEMORY_FILE);
     if !memory.exists() {
-        files::save(&memory, format!("# Claaky\n\n{MEMORY_HEADING}\n")).context("unable to create the memory")?;
+        files::save(&memory, format!("# Claaky\n\n{MEMORY_HEADING}\n"))
+            .context("unable to create the memory")?;
     }
     Ok(path)
 }
@@ -178,8 +179,11 @@ pub fn create_kind(
     } else {
         format!("{GOAL_HEADING}\n\n{goal}\n\n")
     };
-    files::save(&path.join(MEMORY_FILE), format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"))
-        .context("unable to create the project memory")?;
+    files::save(
+        &path.join(MEMORY_FILE),
+        format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"),
+    )
+    .context("unable to create the project memory")?;
     let meta = Meta {
         id: uuid::Uuid::new_v4().to_string(),
         name,
@@ -234,7 +238,8 @@ fn load(path: &Path) -> Option<Project> {
 }
 
 fn save_meta(path: &Path, meta: &Meta) -> Result<()> {
-    files::save(&path.join(META_FILE), serde_json::to_string_pretty(meta)?).context("unable to save the project")
+    files::save(&path.join(META_FILE), serde_json::to_string_pretty(meta)?)
+        .context("unable to save the project")
 }
 
 fn create_layout(path: &Path) -> Result<()> {

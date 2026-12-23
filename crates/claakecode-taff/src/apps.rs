@@ -272,7 +272,8 @@ pub fn load(root: &Path) -> Result<Registry> {
 
 fn save(root: &Path, registry: &Registry) -> Result<()> {
     fs::create_dir_all(root).context("unable to create the Claake folder")?;
-    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?).context("unable to save the applications")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?)
+        .context("unable to save the applications")
 }
 
 /// Sets where an application is allowed. Unknown spaces are dropped; at least one must remain.

@@ -201,7 +201,14 @@ mod tests {
     fn developer_tools_are_removed_and_everyday_tools_stay() {
         let (_home, root, a, _) = two_projects();
         let policy = policy(&root, &a).unwrap();
-        for name in ["database_execute_query", "team_run", "agent", "party_post", "skill", "a_tool_of_tomorrow"] {
+        for name in [
+            "database_execute_query",
+            "team_run",
+            "agent",
+            "party_post",
+            "skill",
+            "a_tool_of_tomorrow",
+        ] {
             assert!(!policy.allows_tool(name), "{name}");
         }
         for name in [

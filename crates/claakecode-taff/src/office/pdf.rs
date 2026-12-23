@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use anyhow::Result;
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
-use super::{Block, CreateRequest, Run, Text};
+use super::{tie_signs, Block, CreateRequest, Run, Text};
 
 const PAGE_WIDTH: f32 = 595.0;
 const PAGE_HEIGHT: f32 = 842.0;
@@ -103,6 +103,15 @@ impl Font {
 struct Segment {
     font: Font,
     bytes: Vec<u8>,
+}
+
+/// Text between two spaces. It can mix styles, as in l'**élève**.
+#[derive(Default)]
+struct Word {
+    new_line: bool,
+    /// Font of the space before it.
+    space: Option<Font>,
+    segments: Vec<Segment>,
 }
 
 fn segments_width(segments: &[Segment], size: f32) -> f32 {
@@ -200,43 +209,63 @@ impl Writer {
             .collect()
     }
 
-    /// Cuts runs of text into lines no wider than `width`. A line break in the text forces a new line.
+    /// Cuts runs of text into lines no wider than `width`, at spaces and at the line breaks of the text.
     fn wrap(&mut self, runs: &[Run], size: f32, force_bold: bool, width: f32) -> Vec<Vec<Segment>> {
-        let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
-        let mut used = 0.0f32;
+        let mut words = vec![Word::default()];
         for run in runs {
             let font = Font::of(run.bold || force_bold, run.italic);
-            let space = font.width(b' ') * size / 1000.0;
-            for (index, part) in run.text.split('\n').enumerate() {
+            for (index, part) in tie_signs(&run.text).split('\n').enumerate() {
                 if index > 0 {
+                    words.push(Word {
+                        new_line: true,
+                        ..Word::default()
+                    });
+                }
+                for (index, piece) in part.split(' ').enumerate() {
+                    if index > 0 {
+                        words.push(Word {
+                            space: Some(font),
+                            ..Word::default()
+                        });
+                    }
+                    if !piece.is_empty() {
+                        let bytes = self.encode(piece);
+                        let word = words.last_mut().expect("one word");
+                        word.segments.push(Segment { font, bytes });
+                    }
+                }
+            }
+        }
+
+        let mut lines: Vec<Vec<Segment>> = vec![Vec::new()];
+        let mut used = 0.0f32;
+        for word in words {
+            if word.new_line {
+                lines.push(Vec::new());
+                used = 0.0;
+            }
+            let long: f32 = (word.segments.iter())
+                .map(|segment| bytes_width(segment.font, &segment.bytes, size))
+                .sum();
+            if let Some(font) = word.space.filter(|_| used > 0.0 && long > 0.0) {
+                let space = bytes_width(font, b" ", size);
+                if used + space + long > width {
                     lines.push(Vec::new());
                     used = 0.0;
+                } else {
+                    push(&mut lines, font, vec![b' ']);
+                    used += space;
                 }
-                for word in part.split(' ').filter(|word| !word.is_empty()) {
-                    let encoded = self.encode(word);
-                    for (piece, chunk) in split_to_fit(font, &encoded, size, width)
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let chunk_width = bytes_width(font, &chunk, size);
-                        let gap = if piece == 0 && used > 0.0 { space } else { 0.0 };
-                        if used > 0.0 && (piece > 0 || used + gap + chunk_width > width) {
-                            lines.push(Vec::new());
-                            used = 0.0;
-                        }
-                        let mut bytes = Vec::new();
-                        if used > 0.0 {
-                            bytes.push(b' ');
-                            used += space;
-                        }
-                        bytes.extend(chunk);
-                        used += chunk_width;
-                        let line = lines.last_mut().expect("one line");
-                        match line.last_mut() {
-                            Some(last) if last.font == font => last.bytes.extend(bytes),
-                            _ => line.push(Segment { font, bytes }),
-                        }
+            }
+            for Segment { font, bytes } in word.segments {
+                for chunk in split_to_fit(font, &bytes, size, width) {
+                    let chunk_width = bytes_width(font, &chunk, size);
+                    if used > 0.0 && used + chunk_width > width {
+                        lines.push(Vec::new());
+                        used = 0.0;
                     }
+                    push(&mut lines, font, chunk);
+                    used += chunk_width;
                 }
             }
         }
@@ -298,39 +327,11 @@ impl Writer {
     }
 
     fn table(&mut self, header: &[String], rows: &[Vec<String>]) {
-        let columns = rows
-            .iter()
-            .map(Vec::len)
-            .chain([header.len()])
-            .max()
-            .unwrap_or(0);
+        let widths = column_widths(header, rows, PAGE_WIDTH - 2.0 * MARGIN);
+        let columns = widths.len();
         if columns == 0 {
             return;
         }
-        let total = PAGE_WIDTH - 2.0 * MARGIN;
-        let mut natural = vec![30.0f32; columns];
-        for (row_index, row) in std::iter::once(header)
-            .chain(rows.iter().map(Vec::as_slice))
-            .enumerate()
-        {
-            for (column, text) in row.iter().enumerate() {
-                let font = if row_index == 0 && !header.is_empty() {
-                    Font::Bold
-                } else {
-                    Font::Regular
-                };
-                let width: f32 = text
-                    .chars()
-                    .filter_map(winansi)
-                    .map(|b| font.width(b))
-                    .sum::<f32>()
-                    * TABLE_SIZE
-                    / 1000.0;
-                natural[column] = natural[column].max(width.min(total / 2.0) + 2.0 * CELL_PADDING);
-            }
-        }
-        let scale = total / natural.iter().sum::<f32>();
-        let widths: Vec<f32> = natural.iter().map(|w| w * scale).collect();
         let leading = TABLE_SIZE * 1.35;
         let mut lines: Vec<(bool, &[String])> = Vec::new();
         if !header.is_empty() {
@@ -403,6 +404,31 @@ impl Writer {
             content.show(Str(&line[0].bytes));
             content.end_text();
         }
+    }
+}
+
+/// Widths of the columns of a table, in points: they follow the content and fill `total`.
+pub(super) fn column_widths(header: &[String], rows: &[Vec<String>], total: f32) -> Vec<f32> {
+    let lines = std::iter::once((Font::Bold, header))
+        .chain(rows.iter().map(|row| (Font::Regular, row.as_slice())));
+    let mut widths: Vec<f32> = Vec::new();
+    for (font, line) in lines {
+        widths.resize(widths.len().max(line.len()), 30.0);
+        for (width, text) in widths.iter_mut().zip(line) {
+            let bytes: Vec<u8> = text.chars().filter_map(winansi).collect();
+            let natural = bytes_width(font, &bytes, TABLE_SIZE).min(total / 2.0);
+            *width = width.max(natural + 2.0 * CELL_PADDING);
+        }
+    }
+    let scale = total / widths.iter().sum::<f32>();
+    widths.iter().map(|width| width * scale).collect()
+}
+
+fn push(lines: &mut [Vec<Segment>], font: Font, bytes: Vec<u8>) {
+    let line = lines.last_mut().expect("one line");
+    match line.last_mut() {
+        Some(last) if last.font == font => last.bytes.extend(bytes),
+        _ => line.push(Segment { font, bytes }),
     }
 }
 

@@ -215,7 +215,8 @@ pub fn forget(root: &Path, id: &str) -> Result<()> {
 
 fn save(root: &Path, rooms: &[Room]) -> Result<()> {
     fs::create_dir_all(root).context("unable to save the discussions")?;
-    files::save(&root.join(FILE), serde_json::to_vec_pretty(rooms)?).context("unable to save the discussions")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(rooms)?)
+        .context("unable to save the discussions")
 }
 
 #[cfg(test)]

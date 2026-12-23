@@ -3,20 +3,27 @@
 use anyhow::{anyhow, bail, Context, Result};
 use docx_rs::{
     AbstractNumbering, BreakType, Docx, IndentLevel, Level, LevelJc, LevelOverride, LevelText,
-    LineSpacing, NumberFormat, Numbering, NumberingId, Paragraph, Run as DocxRun, RunFonts,
-    SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableCellMargins, TableRow,
+    LineSpacing, NumberFormat, Numbering, NumberingId, PageMargin, Paragraph, Run as DocxRun,
+    RunFonts, Shading, ShdType, SpecialIndentType, Start, Style, StyleType, Table, TableCell,
+    TableCellMargins, TableRow, WidthType,
 };
 use rust_xlsxwriter::{ExcelDateTime, Format, FormatBorder, Formula, Workbook};
 
-use super::{Block, Cell, CreateRequest, Sheet, Text};
+use super::{pdf::column_widths, tie_signs, Block, Cell, CreateRequest, Sheet, Text};
 
 const BULLETS: usize = 101;
 const NUMBERS: usize = 102;
 /// First list id of the numbered lists: each list restarts at 1.
 const FIRST_LIST: usize = 110;
+/// 2.5 cm, in twentieths of a point like all the lengths of a Word file.
+const MARGIN: i32 = 1417;
+/// Between the margins of an A4 page.
+const TEXT_WIDTH: i32 = 11906 - 2 * MARGIN;
 
 pub fn docx(request: &CreateRequest) -> Result<Vec<u8>> {
+    let margin = PageMargin::new().top(MARGIN).right(MARGIN);
     let mut docx = Docx::new()
+        .page_margin(margin.bottom(MARGIN).left(MARGIN))
         .default_fonts(RunFonts::new().ascii("Calibri").hi_ansi("Calibri"))
         .default_size(22)
         .default_line_spacing(LineSpacing::new().after(120).line(276))
@@ -45,7 +52,7 @@ pub fn docx(request: &CreateRequest) -> Result<Vec<u8>> {
         docx = docx.add_paragraph(
             Paragraph::new()
                 .style("Title")
-                .add_run(DocxRun::new().add_text(title)),
+                .add_run(styled_run(title, false, false)),
         );
     }
     let mut lists = FIRST_LIST;
@@ -56,7 +63,7 @@ pub fn docx(request: &CreateRequest) -> Result<Vec<u8>> {
                 docx.add_paragraph(
                     Paragraph::new()
                         .style(&style)
-                        .add_run(DocxRun::new().add_text(text)),
+                        .add_run(styled_run(text, false, false)),
                 )
             }
             Block::Paragraph { text } => docx.add_paragraph(paragraph(text)),
@@ -112,7 +119,7 @@ fn paragraph(text: &Text) -> Paragraph {
 
 fn styled_run(text: &str, bold: bool, italic: bool) -> DocxRun {
     let mut run = DocxRun::new();
-    for (index, line) in text.split('\n').enumerate() {
+    for (index, line) in tie_signs(text).split('\n').enumerate() {
         if index > 0 {
             run = run.add_break(BreakType::TextWrapping);
         }
@@ -128,22 +135,27 @@ fn styled_run(text: &str, bold: bool, italic: bool) -> DocxRun {
 }
 
 fn table(header: &[String], rows: &[Vec<String>]) -> Table {
-    let columns = rows
+    let widths: Vec<usize> = column_widths(header, rows, TEXT_WIDTH as f32 / 20.0)
         .iter()
-        .map(Vec::len)
-        .chain([header.len()])
-        .max()
-        .unwrap_or(0);
-    let line = |cells: &[String], bold: bool| {
-        TableRow::new(
-            (0..columns)
-                .map(|column| {
-                    let text = cells.get(column).map_or("", String::as_str);
-                    TableCell::new()
-                        .add_paragraph(Paragraph::new().add_run(styled_run(text, bold, false)))
-                })
-                .collect(),
-        )
+        .map(|points| (points * 20.0) as usize)
+        .collect();
+    let line = |texts: &[String], head: bool| {
+        let cells = widths.iter().enumerate().map(|(column, width)| {
+            let text = texts.get(column).map_or("", String::as_str);
+            let cell = TableCell::new()
+                .width(*width, WidthType::Dxa)
+                .add_paragraph(
+                    Paragraph::new()
+                        .line_spacing(LineSpacing::new().after(0))
+                        .add_run(styled_run(text, head, false)),
+                );
+            if head {
+                cell.shading(Shading::new().shd_type(ShdType::Clear).fill("EBEBEB"))
+            } else {
+                cell
+            }
+        });
+        TableRow::new(cells.collect()).cant_split()
     };
     let mut lines = Vec::new();
     if !header.is_empty() {
@@ -152,7 +164,23 @@ fn table(header: &[String], rows: &[Vec<String>]) -> Table {
     lines.extend(rows.iter().map(|row| line(row, false)));
     Table::new(lines)
         .margins(TableCellMargins::new().margin(60, 100, 60, 100))
-        .set_grid(vec![9000 / columns.max(1); columns])
+        .set_grid(widths)
+}
+
+/// A formula that would contact an address when the file is opened: what the sheet holds could leave with it.
+fn contacts_an_address(formula: &str) -> bool {
+    let formula = formula.to_ascii_uppercase();
+    formula.contains(['|', '['])
+        || [
+            "WEBSERVICE(",
+            "IMAGE(",
+            "RTD(",
+            "CALL(",
+            "REGISTER",
+            "IMPORT",
+        ]
+        .iter()
+        .any(|function| formula.contains(function))
 }
 
 pub fn xlsx(request: &CreateRequest) -> Result<Vec<u8>> {
@@ -171,6 +199,8 @@ fn write_sheet(sheet: &mut rust_xlsxwriter::Worksheet, data: &Sheet) -> Result<(
     sheet
         .set_name(&data.name)
         .map_err(|_| anyhow!("The sheet name \"{}\" is not valid: use at most 31 characters, none of []:*?/\\, and a different name for each sheet.", data.name))?;
+    // Without a known result, viewers that do not calculate show an empty cell instead of a wrong 0.
+    sheet.set_formula_result_default("");
     let columns: Vec<Option<Format>> = (0..data
         .header
         .len()
@@ -199,7 +229,14 @@ fn write_sheet(sheet: &mut rust_xlsxwriter::Worksheet, data: &Sheet) -> Result<(
                 Cell::Empty(()) => &mut *sheet,
                 Cell::Bool(value) => sheet.write_boolean_with_format(r, c, *value, &format)?,
                 Cell::Number(value) => sheet.write_number_with_format(r, c, *value, &format)?,
+                Cell::Text(text) if text.starts_with('=') && !contacts_an_address(text) => {
+                    sheet.write_formula_with_format(r, c, Formula::new(text), &format)?
+                }
                 Cell::Text(text) => sheet.write_string_with_format(r, c, text, &format)?,
+                Cell::Formula(f) if contacts_an_address(&f.formula) => bail!(
+                    "The formula \"{}\" would contact the Internet when the file is opened. Write the value instead.",
+                    f.formula
+                ),
                 Cell::Formula(f) => {
                     let mut formula = Formula::new(&f.formula);
                     if let Some(result) = f.result {
@@ -253,6 +290,11 @@ pub fn csv(request: &CreateRequest) -> Result<Vec<u8>> {
                 Cell::Empty(()) => Ok(String::new()),
                 Cell::Bool(value) => Ok(value.to_string()),
                 Cell::Number(value) => Ok(value.to_string()),
+                Cell::Text(text)
+                    if text.starts_with(['=', '+', '-', '@']) && contacts_an_address(text) =>
+                {
+                    Ok(format!("'{text}"))
+                }
                 Cell::Text(text) => Ok(text.clone()),
                 Cell::Date(date) => Ok(date.date.clone()),
                 Cell::Formula(_) => Err(anyhow!(

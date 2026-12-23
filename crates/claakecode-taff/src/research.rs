@@ -375,7 +375,8 @@ pub fn remove_source(space: &Path, id: &str) -> Result<()> {
 }
 
 fn save_sources(space: &Path, all: &[Source]) -> Result<()> {
-    files::save(&space.join(SOURCES_FILE), serde_json::to_vec_pretty(all)?).context("unable to save the sources")
+    files::save(&space.join(SOURCES_FILE), serde_json::to_vec_pretty(all)?)
+        .context("unable to save the sources")
 }
 
 fn one_line(text: &str) -> String {

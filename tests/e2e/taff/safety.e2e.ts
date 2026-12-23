@@ -67,5 +67,5 @@ test('Taff: a failure is told in plain words, with the way out', async ({ app, b
   await page.waitForTimeout(400);
   await page.screenshot({ path: '.e2e/shots/taff-trouble-light.png' });
   await page.locator('.taff-trouble button').click();
-  await expect(browser.locator('.taff-side__page[data-active="true"], .taff-side__page[aria-current="page"]')).toContainText('Réglages');
+  await expect(browser.locator('.taff-side__page[aria-current="true"]')).toContainText('Réglages');
 });
