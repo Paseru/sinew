@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
+
 pub const MEMORY_FILE: &str = "AGENTS.md";
 pub const DOCUMENTS_DIR: &str = "Documents";
 pub const CREATIONS_DIR: &str = "Creations";
@@ -29,7 +31,8 @@ const RESEARCH_DIR: &str = "Recherche";
 const COMPANION_DIR: &str = "Claaky";
 const PROJECTS_DIR: &str = "Projets";
 const ARCHIVES_DIR: &str = "Archives";
-const META_FILE: &str = ".claake.json";
+/// Id, name and kind of a project. Commands cannot change it.
+pub const META_FILE: &str = ".claake.json";
 const MAX_NAME_CHARS: usize = 80;
 
 /// What a space is for. It decides the instructions and the tools of its conversations.
@@ -115,8 +118,7 @@ pub fn companion_space(root: &Path) -> Result<PathBuf> {
     create_layout(&path)?;
     let memory = path.join(MEMORY_FILE);
     if !memory.exists() {
-        fs::write(memory, format!("# Claaky\n\n{MEMORY_HEADING}\n"))
-            .context("unable to create the memory")?;
+        files::save(&memory, format!("# Claaky\n\n{MEMORY_HEADING}\n")).context("unable to create the memory")?;
     }
     Ok(path)
 }
@@ -176,11 +178,8 @@ pub fn create_kind(
     } else {
         format!("{GOAL_HEADING}\n\n{goal}\n\n")
     };
-    fs::write(
-        path.join(MEMORY_FILE),
-        format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"),
-    )
-    .context("unable to create the project memory")?;
+    files::save(&path.join(MEMORY_FILE), format!("# {name}\n\n{goal}{MEMORY_HEADING}\n"))
+        .context("unable to create the project memory")?;
     let meta = Meta {
         id: uuid::Uuid::new_v4().to_string(),
         name,
@@ -235,8 +234,7 @@ fn load(path: &Path) -> Option<Project> {
 }
 
 fn save_meta(path: &Path, meta: &Meta) -> Result<()> {
-    fs::write(path.join(META_FILE), serde_json::to_string_pretty(meta)?)
-        .context("unable to save the project")
+    files::save(&path.join(META_FILE), serde_json::to_string_pretty(meta)?).context("unable to save the project")
 }
 
 fn create_layout(path: &Path) -> Result<()> {

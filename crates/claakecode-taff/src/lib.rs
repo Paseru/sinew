@@ -7,6 +7,7 @@ pub mod apps;
 pub mod automations;
 pub mod companion;
 pub mod documents;
+mod files;
 pub mod memory;
 pub mod methods;
 pub mod office;

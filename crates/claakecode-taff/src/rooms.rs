@@ -12,6 +12,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::pages::decoded;
 use crate::share::random;
 
@@ -214,9 +215,7 @@ pub fn forget(root: &Path, id: &str) -> Result<()> {
 
 fn save(root: &Path, rooms: &[Room]) -> Result<()> {
     fs::create_dir_all(root).context("unable to save the discussions")?;
-    let tmp = root.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(rooms)?).context("unable to save the discussions")?;
-    fs::rename(&tmp, root.join(FILE)).context("unable to save the discussions")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(rooms)?).context("unable to save the discussions")
 }
 
 #[cfg(test)]

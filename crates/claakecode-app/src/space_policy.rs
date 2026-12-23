@@ -91,4 +91,14 @@ mod tests {
         assert_eq!(space_policy(&projects.a), None);
         assert_eq!(space_policy(Path::new(env!("CARGO_MANIFEST_DIR"))), None);
     }
+
+    #[test]
+    fn a_taff_space_keeps_its_own_tools() {
+        let projects = Projects::new();
+        let policy = projects.policy.as_ref().unwrap();
+        let own = [crate::office::descriptors(), crate::research::descriptors(), vec![crate::planning::descriptor()]];
+        for tool in own.into_iter().flatten() {
+            assert!(policy.allows_tool(&tool.name), "{}", tool.name);
+        }
+    }
 }

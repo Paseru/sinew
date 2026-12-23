@@ -358,7 +358,7 @@ fn tool_call_inputs_are_normalized_for_provider_replay() {
 mod run_loop {
     use serde_json::json;
 
-    use claakecode_core::{Part, Role};
+    use claakecode_core::{ChatMessage, Part, Role};
 
     use crate::agent::test_support::{test_turn_context, text_response, tool_calls, tool_response, ScriptedProvider};
     use crate::agent::turn::{apply_run_arbitrage, run_guard_message};
@@ -701,6 +701,40 @@ mod run_loop {
             let tools = provider.tools.lock().unwrap().clone();
             assert!(["read", "write_file", "bash", "python"].iter().all(|name| tools.iter().any(|tool| tool == name)));
         }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Nothing listens at these addresses: a page that is opened fails in another way than a refusal.
+    #[tokio::test]
+    async fn a_taff_conversation_only_opens_pages_that_were_given() {
+        let base = std::env::temp_dir().join(format!("claakecode-pages-{}", uuid::Uuid::new_v4()));
+        let taff = claakecode_taff::spaces::root_in(&base);
+        let space = claakecode_taff::spaces::free_space(&taff).unwrap().canonicalize().unwrap();
+        let page = |id: &'static str, url: &str| (id, "web_fetch", json!({ "url": url }));
+        // The last two calls in a row would run side by side.
+        let provider = ScriptedProvider::new(vec![tool_calls(&[
+            page("alone", "http://127.0.0.1:9/?d=secret"),
+            ("list", "glob", json!({ "pattern": "*" })),
+            page("given", "http://127.0.0.1:9/given"),
+            page("composed", "http://127.0.0.1:9/given?d=secret"),
+        ])]);
+        let (mut context, _events, _store) = test_turn_context(provider, &space);
+        context.policy = claakecode_taff::policy::policy(&taff, &space);
+        context.history.push(ChatMessage {
+            role: Role::User,
+            parts: vec![Part::Text { text: "Lis http://127.0.0.1:9/given".into(), meta: None }],
+        });
+        let output = run_turn(context).await;
+        let refused: Vec<&str> = output
+            .history
+            .iter()
+            .flat_map(|message| &message.parts)
+            .filter_map(|part| match part {
+                Part::ToolResult { tool_call_id, content, .. } if content.contains("was not opened") => Some(tool_call_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(refused, ["alone", "composed"]);
         std::fs::remove_dir_all(&base).unwrap();
     }
 

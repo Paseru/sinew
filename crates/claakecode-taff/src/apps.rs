@@ -16,6 +16,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::spaces::{self, Kind};
 
 /// Id of the free conversations in an access list.
@@ -271,10 +272,7 @@ pub fn load(root: &Path) -> Result<Registry> {
 
 fn save(root: &Path, registry: &Registry) -> Result<()> {
     fs::create_dir_all(root).context("unable to create the Claake folder")?;
-    let tmp = root.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(registry)?)
-        .context("unable to save the applications")?;
-    fs::rename(&tmp, root.join(FILE)).context("unable to save the applications")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?).context("unable to save the applications")
 }
 
 /// Sets where an application is allowed. Unknown spaces are dropped; at least one must remain.

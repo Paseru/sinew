@@ -11,9 +11,10 @@ use std::hash::{Hash, Hasher};
 use std::io::ErrorKind;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
+use crate::files;
 use crate::spaces::{self, GOAL_HEADING, MEMORY_FILE, MEMORY_HEADING};
 
 const PERSONAL_FILE: &str = "Moi.md";
@@ -86,7 +87,7 @@ pub fn save_project(
         }
     }
     let text = lines.concat();
-    fs::write(&path, &text).context("unable to save the memory")?;
+    files::save(&path, &text).context("unable to save the memory")?;
     Ok(SaveOutcome {
         saved: true,
         memory: parse(&text),
@@ -108,7 +109,7 @@ pub fn save_personal(root: &Path, items: &[String]) -> Result<Vec<String>> {
     let end = lines.len();
     rewrite_bullets(&mut lines, 0, end, end, &clean_items(items));
     fs::create_dir_all(root).context("unable to create the folder")?;
-    fs::write(&path, lines.concat()).context("unable to save the memory")?;
+    files::save(&path, lines.concat()).context("unable to save the memory")?;
     read_personal(root)
 }
 
@@ -129,6 +130,10 @@ fn memory_path(root: &Path, project_id: &str) -> Result<std::path::PathBuf> {
 }
 
 fn read_text(path: &Path) -> Result<String> {
+    // A command of a project could plant a link here to show a personal file as a memory.
+    if path.is_symlink() {
+        bail!("the memory is a link to another file");
+    }
     match fs::read_to_string(path) {
         Ok(text) => Ok(text),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(String::new()),
@@ -494,5 +499,18 @@ mod tests {
             fs::read_to_string(root.path().join(PERSONAL_FILE)).unwrap(),
             "# Moi\n\n- B\n- C\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_memory_shows_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let project = spaces::create(root.path(), "A", "", 1).unwrap();
+        let outside = root.path().join("letter.txt");
+        fs::write(&outside, "## À retenir\n- secret\n").unwrap();
+        fs::remove_file(project.path.join(MEMORY_FILE)).unwrap();
+        std::os::unix::fs::symlink(&outside, project.path.join(MEMORY_FILE)).unwrap();
+        assert!(read_project(root.path(), &project.id).is_err());
+        assert!(save_project(root.path(), &project.id, "", &[], "").is_err());
     }
 }

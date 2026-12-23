@@ -16,6 +16,7 @@ use crate::{
     read::{fingerprint_path, ReadFingerprint},
     tool_run::{diff_snapshots, snapshot_workspace_paths, ToolRunResult},
     workspace::normalize_workspace_relative_path,
+    write::write_in_workspace,
 };
 
 const MAX_EDIT_COUNT: usize = 128;
@@ -186,12 +187,12 @@ impl EditFileTool {
         let before = snapshot_workspace_paths(&self.workspace_root, &affected_paths);
         let mut written: Vec<(&String, &PathBuf, &String)> = Vec::new();
         for (relative_path, absolute_path, content, original) in &writes {
-            if let Err(err) = fs::write(absolute_path, content) {
+            if let Err(err) = write_in_workspace(&self.workspace_root, absolute_path, content.as_bytes()) {
                 let mut message = format!(
                     "edit_file applied nothing: write failed on {relative_path}. Error: {err}"
                 );
                 for (path, abs, orig) in written.iter().chain(std::iter::once(&(relative_path, absolute_path, original))) {
-                    if let Err(restore_err) = fs::write(abs, orig) {
+                    if let Err(restore_err) = write_in_workspace(&self.workspace_root, abs, orig.as_bytes()) {
                         message.push_str(&format!("\nRestore failed on {path}: {restore_err}"));
                     }
                 }

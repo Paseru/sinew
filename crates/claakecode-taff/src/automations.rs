@@ -18,6 +18,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{Datelike, Duration, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::spaces;
 
 pub const FILE: &str = ".automatisations.json";
@@ -227,13 +228,9 @@ impl Store {
         }
     }
 
-    /// Writes next to the file then renames, so a crash never leaves half a file.
     pub fn save(&self, root: &Path) -> Result<()> {
         fs::create_dir_all(root).context("unable to create the Claake folder")?;
-        let temp = root.join(format!("{FILE}.tmp"));
-        fs::write(&temp, serde_json::to_string_pretty(self)?)
-            .context("unable to save the automations")?;
-        fs::rename(&temp, root.join(FILE)).context("unable to save the automations")
+        files::save(&root.join(FILE), serde_json::to_string_pretty(self)?).context("unable to save the automations")
     }
 
     pub fn find(&self, id: &str) -> Option<&Automation> {

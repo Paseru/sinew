@@ -488,7 +488,10 @@ impl BashTool {
 
 #[cfg(not(windows))]
 fn shell_command_builder(workspace_root: &std::path::Path, command: String) -> CommandBuilder {
-    let command = match crate::browser_guard::source_line() {
+    // The guard is a file outside a Taff space, and a command there cannot start the browser of the user.
+    let guard = crate::browser_guard::source_line()
+        .filter(|_| crate::space_policy::space_policy(workspace_root).is_none());
+    let command = match guard {
         Some(guard) => format!("{guard}\n{command}"),
         None => command,
     };

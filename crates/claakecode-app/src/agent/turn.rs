@@ -30,6 +30,7 @@ use super::{
         normalize_tool_call_inputs, repair_missing_tool_results, strip_all_visible_tool_result_ids,
         successful_read_fingerprints,
     },
+    known_pages,
     mode::{run_update_goal, system_prompt_for_turn, update_goal_descriptor},
     tool_dispatch::{
         is_parallel_safe, run_parallel_safe_tool, run_tool, should_wait_for_cooperative_cancel,
@@ -819,10 +820,15 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
         let mut tool_results = Vec::new();
         let mut round_edited = false;
         // `run_tool` holds the limits of a turn that nobody watches: every call goes through it.
+        let mut refused_pages = if policy.is_some() && !cancel.is_unattended() {
+            known_pages::refusals(&assistant.parts, &history)
+        } else {
+            HashMap::new()
+        };
         let batch_end = if cancel.is_unattended() {
             HashMap::new()
         } else {
-            parallel_batches(&assistant.parts, &tool_settings)
+            parallel_batches(&assistant.parts, &tool_settings, &refused_pages)
         };
         let mut prefetched = HashMap::<String, ToolRunResult>::new();
         for (part_index, part) in assistant.parts.iter().enumerate() {
@@ -878,6 +884,8 @@ pub async fn run_turn(ctx: TurnContext) -> TurnOutput {
             {
                 let result = if let Some(preflight_error) = preflight_error_result(part) {
                     preflight_error
+                } else if let Some(refusal) = refused_pages.remove(id) {
+                    refusal
                 } else if name == "clean_context" {
                     run_clean_context(&mut history, input.clone(), &current_turn_tool_result_ids)
                 } else if name == "update_goal" {
@@ -1277,7 +1285,11 @@ pub(super) fn retain_cancelled_visible_parts(message: &mut ChatMessage) {
 
 /// Indice du premier appel d'un lot -> indice exclusif de fin. Un lot = au moins 2 appels
 /// consécutifs, parallélisables, activés, sans approbation.
-fn parallel_batches(parts: &[Part], settings: &crate::ToolSettings) -> HashMap<usize, usize> {
+fn parallel_batches(
+    parts: &[Part],
+    settings: &crate::ToolSettings,
+    refused: &HashMap<String, ToolRunResult>,
+) -> HashMap<usize, usize> {
     let mut batches = HashMap::new();
     let mut run: Option<(usize, usize, usize)> = None; // (début, fin exclue, nombre d'appels)
     let mut close = |run: &mut Option<(usize, usize, usize)>| {
@@ -1288,10 +1300,11 @@ fn parallel_batches(parts: &[Part], settings: &crate::ToolSettings) -> HashMap<u
         }
     };
     for (index, part) in parts.iter().enumerate() {
-        let Part::ToolCall { name, .. } = part else {
+        let Part::ToolCall { id, name, .. } = part else {
             continue; // texte et réflexion entre deux appels n'exécutent rien
         };
         let batchable = is_parallel_safe(name)
+            && !refused.contains_key(id)
             && settings.is_enabled(name)
             && !settings.requires_approval(name)
             && preflight_error_result(part).is_none();
@@ -1821,14 +1834,14 @@ mod parallel_tests {
     #[test]
     fn parallel_batches_groups_consecutive_reads() {
         let parts = [call("read"), call("read"), call("edit_file"), call("read"), call("grep")];
-        let batches = parallel_batches(&parts, &crate::ToolSettings::default());
+        let batches = parallel_batches(&parts, &crate::ToolSettings::default(), &HashMap::new());
         assert_eq!(batches, HashMap::from([(0, 2), (3, 5)]));
     }
 
     #[test]
     fn parallel_batches_ignores_lone_reads() {
         let parts = [call("read"), call("edit_file"), call("read")];
-        assert!(parallel_batches(&parts, &crate::ToolSettings::default()).is_empty());
+        assert!(parallel_batches(&parts, &crate::ToolSettings::default(), &HashMap::new()).is_empty());
     }
 
     #[test]
@@ -1836,7 +1849,7 @@ mod parallel_tests {
         let settings: crate::ToolSettings =
             serde_json::from_str(r#"{"tools":[{"name":"grep","requireApproval":true}]}"#).unwrap();
         let parts = [call("read"), call("grep"), call("read"), call("glob")];
-        assert_eq!(parallel_batches(&parts, &settings), HashMap::from([(2, 4)]));
+        assert_eq!(parallel_batches(&parts, &settings, &HashMap::new()), HashMap::from([(2, 4)]));
     }
 }
 

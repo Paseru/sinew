@@ -27,3 +27,8 @@ test("the details are lines, without raw syntax", () => {
   ]);
   assert.deepEqual(approvalDetails("{", t), []);
 });
+
+test("a long text never hides who receives it", () => {
+  const args = JSON.stringify({ body: "x".repeat(3000), bcc: "autre@ailleurs.fr", to: "a@b.fr" });
+  assert.deepEqual(approvalDetails(args, t).map(({ value }) => value.length), [17, 6, 3000]);
+});

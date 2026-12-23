@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
 use crate::spaces;
 
 /// Title, when and how of one method together.
@@ -99,11 +100,7 @@ fn file_of(root: &Path, id: &str) -> Result<PathBuf> {
 
 fn write(root: &Path, method: &Method) -> Result<()> {
     fs::create_dir_all(root.join(DIR)).context("unable to create the methods folder")?;
-    fs::write(
-        file_of(root, &method.id)?,
-        serde_json::to_string_pretty(method)?,
-    )
-    .context("unable to save the method")
+    files::save(&file_of(root, &method.id)?, serde_json::to_string_pretty(method)?).context("unable to save the method")
 }
 
 fn size(method: &Method) -> usize {

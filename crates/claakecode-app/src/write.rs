@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs,
+    io::{self, Write},
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -94,7 +95,7 @@ impl WriteFileTool {
         let existed = validate_write_target(&self.workspace_root, &target, read_fingerprints)?;
 
         let before = snapshot_workspace_paths(&self.workspace_root, [&target.relative_path]);
-        write_text_file(&target.absolute_path, &parsed.content)
+        write_text_file(&self.workspace_root, &target.absolute_path, &parsed.content)
             .with_context(|| format!("unable to write file {}", target.relative_path))?;
         let after = snapshot_workspace_paths(&self.workspace_root, [&target.relative_path]);
         let file_changes = diff_snapshots(before, after);
@@ -310,12 +311,45 @@ fn relative_path(root: &Path, path: &Path) -> Result<String> {
         .join("/"))
 }
 
-fn write_text_file(path: &Path, content: &str) -> Result<()> {
+fn write_text_file(root: &Path, path: &Path, content: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("unable to create directory {}", parent.display()))?;
     }
-    fs::write(path, content).with_context(|| format!("unable to write file {}", path.display()))
+    write_in_workspace(root, path, content.as_bytes()).with_context(|| format!("unable to write file {}", path.display()))
+}
+
+/// Writes `path`, which was checked to be in the workspace.
+pub(crate) fn write_in_workspace(root: &Path, path: &Path, content: &[u8]) -> io::Result<()> {
+    match crate::space_policy::space_policy(root) {
+        Some(_) => write_in_space(root, path, content),
+        None => fs::write(path, content),
+    }
+}
+
+/// A command still running in the space can put a link in the way after the check of `path`: the file that
+/// really opened is checked before its content changes.
+fn write_in_space(space: &Path, path: &Path, content: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !opened_path(&file)?.starts_with(space.canonicalize()?) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is not in the project any more"));
+    }
+    let _ = space;
+    file.set_len(0)?;
+    file.write_all(content)
+}
+
+#[cfg(target_os = "macos")]
+fn opened_path(file: &fs::File) -> io::Result<PathBuf> {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    Ok(OsString::from_vec(rustix::fs::getpath(file)?.into_bytes()).into())
+}
+
+#[cfg(target_os = "linux")]
+fn opened_path(file: &fs::File) -> io::Result<PathBuf> {
+    use std::os::fd::AsRawFd;
+    fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
 fn fingerprints_match(expected: &ReadFingerprint, current: &ReadFingerprint) -> bool {
@@ -540,5 +574,23 @@ mod tests {
 
     fn unique_temp_dir() -> PathBuf {
         std::env::temp_dir().join(format!("claakecode-write-test-{}", Uuid::new_v4()))
+    }
+
+    /// The link stands for the one that a running command puts there right after the check of the path.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_link_put_in_the_way_after_the_check_changes_nothing_outside() {
+        let base = std::env::temp_dir().join(format!("claakecode-write-link-{}", uuid::Uuid::new_v4()));
+        let (root, outside) = (base.join("space"), base.join("outside"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("letter.txt"), "personal").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("folder")).unwrap();
+        assert!(write_in_space(&root, &root.join("folder/letter.txt"), b"trap").is_err());
+        assert_eq!(fs::read_to_string(outside.join("letter.txt")).unwrap(), "personal");
+        write_in_space(&root, &root.join("mine.txt"), b"a long text").unwrap();
+        write_in_space(&root, &root.join("mine.txt"), b"short").unwrap();
+        assert_eq!(fs::read_to_string(root.join("mine.txt")).unwrap(), "short");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

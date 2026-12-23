@@ -20,7 +20,10 @@ export function approvalSentence(tool: string, summary: string | undefined, t: S
 
 export type Detail = { label: string; value: string };
 
-/** The arguments of the action as "label: value" lines. */
+/** Longer than this, a value would push the others out of sight. */
+const LONG = 200;
+
+/** The arguments of the action as "label: value" lines. Long texts come last: who receives it must be seen first. */
 export function approvalDetails(argsPretty: string | undefined, t: SafetyText): Detail[] {
   let args: unknown;
   try {
@@ -38,5 +41,5 @@ export function approvalDetails(argsPretty: string | undefined, t: SafetyText): 
     }
     return [{ label: labels.join(" › "), value: String(value) }];
   };
-  return lines(args, []);
+  return lines(args, []).sort((a, b) => Number(a.value.length > LONG) - Number(b.value.length > LONG));
 }

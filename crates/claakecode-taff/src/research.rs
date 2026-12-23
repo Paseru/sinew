@@ -11,6 +11,7 @@ use quick_xml::{events::Event, Reader};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::files;
 use crate::office::push_entity;
 
 pub const PROMPT: &str = "\
@@ -374,9 +375,7 @@ pub fn remove_source(space: &Path, id: &str) -> Result<()> {
 }
 
 fn save_sources(space: &Path, all: &[Source]) -> Result<()> {
-    let tmp = space.join(format!("{SOURCES_FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(all)?).context("unable to save the sources")?;
-    fs::rename(&tmp, space.join(SOURCES_FILE)).context("unable to save the sources")
+    files::save(&space.join(SOURCES_FILE), serde_json::to_vec_pretty(all)?).context("unable to save the sources")
 }
 
 fn one_line(text: &str) -> String {

@@ -678,7 +678,7 @@ impl CreateImageTool {
         fs::create_dir_all(&dir).context("unable to create .claakecode/images")?;
         let name = format!("{}-{}.{}", now_ms(), idx + 1, extension);
         let relative_path = format!(".claakecode/images/{name}");
-        fs::write(self.workspace_root.join(&relative_path), bytes)
+        crate::write::write_in_workspace(&self.workspace_root, &self.workspace_root.join(&relative_path), bytes)
             .context("unable to save generated image")?;
         Ok(relative_path)
     }

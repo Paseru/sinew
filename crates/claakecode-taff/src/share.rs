@@ -16,6 +16,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::documents::{self, Kind};
+use crate::files;
 use crate::{pages, spaces};
 
 const FILE: &str = ".partages.json";
@@ -61,9 +62,7 @@ fn load(root: &Path) -> Result<Registry> {
 }
 
 fn save(root: &Path, registry: &Registry) -> Result<()> {
-    let tmp = root.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, serde_json::to_vec_pretty(registry)?).context("unable to save the links")?;
-    fs::rename(&tmp, root.join(FILE)).context("unable to save the links")
+    files::save(&root.join(FILE), serde_json::to_vec_pretty(registry)?).context("unable to save the links")
 }
 
 /// Name of `file` in the registry.

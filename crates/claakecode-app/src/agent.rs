@@ -6,6 +6,7 @@ mod compaction;
 mod context;
 mod events;
 mod history;
+mod known_pages;
 mod mode;
 #[cfg(test)]
 pub(crate) mod test_support;

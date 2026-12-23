@@ -11,23 +11,30 @@ use serde_json::Value;
 
 use crate::spaces;
 
-/// Tools for developers: production databases, agent teams, Party, and the cloud code search.
-const DEVELOPER_TOOLS: [&str; 15] = [
-    "database_list_sources",
-    "database_describe_schema",
-    "database_execute_query",
-    "team_run",
-    "team_create",
-    "team_status",
-    "team_stop",
-    "agent",
-    "send_message",
-    "task_create",
-    "task_list",
-    "task_update",
-    "party_post",
-    "party_read",
-    "mgrep",
+/// Tools of a Taff space, besides the connected applications. Any other tool, now or later, stays in
+/// Claake Code: databases, agent teams and Party are for developers, and `skill` opens files for the
+/// agent without the limits below.
+const TOOLS: [&str; 20] = [
+    "bash",
+    "bash_input",
+    "python",
+    "read",
+    "glob",
+    "grep",
+    "edit_file",
+    "write_file",
+    "read_document",
+    "create_document",
+    "create_image",
+    "web_search",
+    "web_fetch",
+    "search_papers",
+    "read_paper",
+    "plan_request",
+    "question",
+    "todo_list",
+    "clean_context",
+    "load_mcp_tool",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +76,7 @@ impl SpacePolicy {
     }
 
     pub fn allows_tool(&self, name: &str) -> bool {
-        !DEVELOPER_TOOLS.contains(&name)
+        name.starts_with("mcp__") || TOOLS.contains(&name)
     }
 
     /// Whether the user must accept this call. `unsafe_app_action`: a tool of a connected app that is
@@ -194,7 +201,7 @@ mod tests {
     fn developer_tools_are_removed_and_everyday_tools_stay() {
         let (_home, root, a, _) = two_projects();
         let policy = policy(&root, &a).unwrap();
-        for name in ["database_execute_query", "team_run", "agent", "party_post"] {
+        for name in ["database_execute_query", "team_run", "agent", "party_post", "skill", "a_tool_of_tomorrow"] {
             assert!(!policy.allows_tool(name), "{name}");
         }
         for name in [

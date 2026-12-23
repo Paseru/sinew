@@ -21,6 +21,7 @@ eventsource-stream = { workspace = true }
 flate2 = { workspace = true }
 futures-util = { workspace = true }
 kuchikiki = "0.8.8-speedreader"
+percent-encoding = "2.3"
 reqwest = { workspace = true }
 regex = { workspace = true }
 sha2 = { workspace = true }
@@ -48,6 +49,9 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 walkdir = { workspace = true }
 zip = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 
 [dev-dependencies]
 async-trait = { workspace = true }

@@ -14,6 +14,8 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
+use crate::files;
+
 const FILE: &str = ".claaky.json";
 const HOUR_MS: u64 = 3_600_000;
 /// Looks happen between these hours, local time.
@@ -92,9 +94,7 @@ impl Companion {
     }
 
     pub fn save(&self, root: &Path) -> Result<()> {
-        let tmp = root.join(format!("{FILE}.tmp"));
-        fs::write(&tmp, serde_json::to_vec_pretty(self)?).context("unable to save")?;
-        fs::rename(&tmp, root.join(FILE)).context("unable to save")
+        files::save(&root.join(FILE), serde_json::to_vec_pretty(self)?).context("unable to save")
     }
 
     /// New settings. The next look is counted from now.

@@ -71,7 +71,7 @@ pub fn plan(args: &ExecArgs, workspace: &Path) -> Result<(String, Vec<String>)> 
             data: Some(args.data.clone()),
             writable: args.writable.clone(),
             kernel: true,
-            confined: false,
+            confined: None,
         };
         if sandbox::covers_home(workspace, &scope) {
             eprintln!(
@@ -95,7 +95,7 @@ pub fn plan(args: &ExecArgs, workspace: &Path) -> Result<(String, Vec<String>)> 
         #[cfg(target_os = "linux")]
         {
             let bwrap = sandbox::bwrap_path()
-                .context("`bwrap` is not installed: install bubblewrap or turn the sandbox off")?;
+                .context("`bwrap` is missing or refused by this system: install or allow bubblewrap, or turn the sandbox off")?;
             Ok((
                 bwrap,
                 sandbox::bwrap_args_in(workspace, &scope, program, rest),

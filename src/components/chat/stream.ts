@@ -957,6 +957,8 @@ function displayToolInput(name: string, input: unknown): unknown {
     return input;
   }
   const record = input as Record<string, unknown>;
+  // The user approves what goes out to an app: nothing is left out.
+  if (name.startsWith("mcp__")) return record;
   const cleaned = omitInternalTeamFields(record);
   if (!isToolName(name, "team_run")) return cleaned;
   const agent = typeof record.agent === "string" ? record.agent.trim() : "";
