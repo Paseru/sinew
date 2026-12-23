@@ -977,6 +977,7 @@ pub(super) async fn send_rlm_message(
     let party_bridge_note = crate::party::rlm_party_bridge_note(&app, &state, &root, &bridge_file).await;
     let party_block = party_turn_block(party_bridge_note, party_digest);
     let prompt = turn_prompt_with_party(&text_for_mode, learning, &lessons_update, party_block.as_deref());
+    let prompt = prime::mark_user_words(&prompt, &text);
     prime::call(&socket, serde_json::json!({"type":"prompt","activeSessionId":session_id,"message":prompt,"streamingBehavior":"followUp"}),
         Duration::from_secs(30), |_| {}).await.map_err(error_to_string)?;
     if learning {

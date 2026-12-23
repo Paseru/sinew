@@ -536,6 +536,17 @@ pub enum ManualCompaction {
     Stopped,
 }
 
+/// Goes between the notes added to a turn and the words of the user. The engine finds the words by
+/// this line, to keep them unchanged after a compaction (`USER_WORDS_START` in its `compaction_exec.rs`).
+const USER_WORDS_START: &str = "[Claake: what follows is the user's own message.]";
+
+pub fn mark_user_words(prompt: &str, text: &str) -> String {
+    match prompt.strip_suffix(text) {
+        Some(notes) if !notes.is_empty() => format!("{notes}{USER_WORDS_START}\n\n{text}"),
+        _ => prompt.to_string(),
+    }
+}
+
 /// Compacts the conversation now. Prime interrupts a running turn for it, so call it between turns,
 /// then `resume_queue`. The end event is awaited, not the answer: Prime answers only after its own
 /// memory review.
@@ -2378,6 +2389,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn the_words_of_the_user_are_marked_after_the_notes() {
+        assert_eq!(
+            mark_user_words("[Claake mode: Ask.]\n\ncorrige", "corrige"),
+            format!("[Claake mode: Ask.]\n\n{USER_WORDS_START}\n\ncorrige")
+        );
+        assert_eq!(mark_user_words("corrige", "corrige"), "corrige");
+    }
+
     /// The Compact button against a live engine: nothing to do, done, then stopped; the chat answers
     /// after each of them.
     #[tokio::test]
@@ -2429,12 +2449,18 @@ mod tests {
         let done = session("done", json!("THE-SUMMARY")).await;
         assert_eq!(ask(done.clone(), "hi".into()).await, "SHORT");
         assert_eq!(compact_session(&socket, &done, None).await.unwrap(), ManualCompaction::NothingToCompact);
-        assert_eq!(ask(done.clone(), long.clone()).await, "LONG");
+        let noted = mark_user_words(&format!("[Claake mode: Ask.]\n\n{long}"), &long);
+        assert_eq!(ask(done.clone(), noted).await, "LONG");
         assert_eq!(compact_session(&socket, &done, Some("keep the names")).await.unwrap(), ManualCompaction::Done);
         resume_queue(&socket, &done).await;
         assert_eq!(ask(done.clone(), "and now?".into()).await, "AFTER");
         let messages = call(&socket, json!({"type":"get_messages","activeSessionId":done}), Duration::from_secs(30), |_| {}).await.unwrap();
-        assert!(messages.to_string().contains("THE-SUMMARY"), "{}", &messages.to_string()[..600]);
+        let messages = messages.to_string();
+        assert!(messages.contains("THE-SUMMARY"), "{}", &messages[..600]);
+        let words = messages.split("<user-messages>").nth(1).and_then(|rest| rest.split("</user-messages>").next());
+        let words = words.expect("the words of the user follow the summary");
+        assert!(words.contains("- hi") && words.contains("- a long message"), "{}", &words[..200]);
+        assert!(!words.contains("[Claake"), "{}", &words[..200]);
 
         let stopped = session("stopped", json!({"text":"TOO-LATE","delayMs":60_000})).await;
         ask(stopped.clone(), "hi".into()).await;
