@@ -6,13 +6,16 @@ import { openTaff } from './taffMock';
 const MOCK = `
   let gain, id = 0;
   window.__spoken = [];
+  window.__mics = [];
   navigator.mediaDevices.getUserMedia = async () => {
+    await window.__micGate;
     const ctx = new AudioContext();
     const tone = new OscillatorNode(ctx, { frequency: 440 });
     gain = new GainNode(ctx, { gain: 0.0005 });
     const out = ctx.createMediaStreamDestination();
     tone.connect(gain).connect(out);
     tone.start();
+    window.__mics.push(out.stream);
     return out.stream;
   };
   window.__voice = (on) => { gain.gain.value = on ? 0.4 : 0.0005; };
@@ -22,9 +25,11 @@ const MOCK = `
   let current = null;
   Object.defineProperty(window, 'speechSynthesis', { value: {
     getVoices: () => voices,
+    get speaking() { return current !== null; },
     cancel: () => { current = null; },
     speak: (words) => { current = words; window.__spoken.push({ text: words.text, voice: words.voice?.name, rate: words.rate }); },
   } });
+  window.__loseSpeech = () => { current = null; };
   window.__endOfSpeech = () => { const words = current; current = null; words?.onend?.(); };
   Object.assign(window.__taff.handlers, {
     speech_supported: () => true,
@@ -111,4 +116,34 @@ test('Taff talk: a one-word answer is sent, and the microphone can be switched o
   await page.evaluate('window.__voice(false)');
   await page.waitForFunction("window.__taff.calls.some((c) => c.cmd === 'send_message')");
   expect(await page.evaluate("window.__taff.calls.find((c) => c.cmd === 'send_message').args.input.text")).toBe('Oui');
+});
+
+test('Taff talk: a microphone unplugged, a lost end of reading, a start given up', async ({ app }) => {
+  const page = await openTaff(app, {}, MOCK);
+  const dock = page.locator('.taff-talk');
+  const listening = dock.getByText("Je t'écoute");
+  await page.locator('.composer__voice').click();
+  await listening.waitFor();
+  await page.evaluate("window.__mics[0].getAudioTracks()[0].dispatchEvent(new Event('ended'))");
+  await page.waitForFunction('window.__mics.length === 2');
+  await listening.waitFor();
+
+  const composerSends = async () => page.evaluate("window.__taff.calls.some((c) => c.cmd === 'send_message')");
+  await page.evaluate("window.__words = 'Bonjour'; window.__voice(true)");
+  await page.waitForTimeout(900);
+  await page.evaluate('window.__voice(false)');
+  await expect.poll(composerSends).toBe(true);
+  await page.evaluate("window.__writes('<spoken>Bonjour William.</spoken>')");
+  await dock.getByText('Je te réponds').waitFor();
+  await page.evaluate('window.__loseSpeech(); window.__taff.stop()');
+  await listening.waitFor();
+
+  await dock.locator('button', { hasText: 'Terminer' }).click();
+  await page.evaluate('window.__micGate = new Promise((open) => (window.__openGate = open))');
+  await page.locator('.composer__voice').click();
+  await dock.locator('button', { hasText: 'Terminer' }).click();
+  await page.evaluate('window.__openGate()');
+  await page.waitForFunction('window.__mics.length === 3');
+  await expect.poll(() => page.evaluate('window.__mics[2].getAudioTracks()[0].readyState')).toBe('ended');
+  expect(await dock.count()).toBe(0);
 });

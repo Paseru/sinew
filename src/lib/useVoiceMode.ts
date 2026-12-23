@@ -131,6 +131,8 @@ export function useVoiceMode(opts: Options) {
   /** Sentences of a conversation waiting for the current one to end. */
   const toSayRef = useRef<string[]>([]);
   const saidCountRef = useRef(0);
+  /** What is being read. Without this reference, WebKit can drop the utterance and never tell its end. */
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const resourcesRef = useRef<{
     stream: MediaStream;
     ctx: AudioContext;
@@ -185,6 +187,14 @@ export function useVoiceMode(opts: Options) {
     [changePhase, idlePhase, resetCapture],
   );
 
+  const speechEnded = useCallback(() => {
+    utteranceRef.current = null;
+    if (phaseRef.current !== "speaking") return;
+    const next = toSayRef.current.shift();
+    if (next) speakRef.current(next);
+    else resumeListening();
+  }, [resumeListening]);
+
   const speak = useCallback(
     (text: string) => {
       if (!canSpeak) return resumeListening();
@@ -196,28 +206,36 @@ export function useVoiceMode(opts: Options) {
       const voice = pickVoice(window.speechSynthesis.getVoices(), lang);
       if (voice) utterance.voice = voice;
       utterance.rate = readRate();
-      const generation = generationRef.current;
-      const done = () => {
-        if (generation !== generationRef.current || phaseRef.current !== "speaking") return;
-        const next = toSayRef.current.shift();
-        if (next) speakRef.current(next);
-        else resumeListening();
+      utterance.onend = utterance.onerror = () => {
+        if (utteranceRef.current === utterance) speechEnded();
       };
-      utterance.onend = done;
-      utterance.onerror = done;
+      utteranceRef.current = utterance;
       resetCapture();
       changePhase("speaking");
       window.speechSynthesis.speak(utterance);
     },
-    [canSpeak, changePhase, resetCapture, resumeListening],
+    [canSpeak, changePhase, resetCapture, resumeListening, speechEnded],
   );
 
   const speakRef = useRef(speak);
   speakRef.current = speak;
 
+  // WebKit sometimes loses the end of a reading: the microphone would stay deaf.
+  useEffect(() => {
+    if (phase !== "speaking") return;
+    let silentTicks = 0;
+    const timer = window.setInterval(() => {
+      const { speaking, pending } = window.speechSynthesis;
+      silentTicks = speaking || pending ? 0 : silentTicks + 1;
+      if (silentTicks === 3) speechEnded();
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [phase, speechEnded]);
+
   const stopSpeaking = useCallback(() => {
     if (phaseRef.current !== "speaking") return;
     toSayRef.current = [];
+    utteranceRef.current = null;
     window.speechSynthesis.cancel();
     resumeListening();
   }, [resumeListening]);
@@ -240,6 +258,7 @@ export function useVoiceMode(opts: Options) {
     setDeafened(next);
     if (next && phaseRef.current === "speaking") {
       toSayRef.current = [];
+      utteranceRef.current = null;
       window.speechSynthesis.cancel();
       resumeListening(false);
     }
@@ -249,6 +268,7 @@ export function useVoiceMode(opts: Options) {
     generationRef.current += 1;
     finalQueueRef.current = new VoiceFinalQueue();
     toSayRef.current = [];
+    utteranceRef.current = null;
     if (canSpeak) window.speechSynthesis.cancel();
     const res = resourcesRef.current;
     resourcesRef.current = null;
@@ -514,6 +534,11 @@ export function useVoiceMode(opts: Options) {
     detectorRef.current = new PhraseDetector(readPause() ?? (talk ? TALK_PAUSE_MS : undefined));
     setError(null);
     changePhase("starting");
+    // The user can leave during any wait below: what is already open must then close.
+    const generation = generationRef.current;
+    const left = () => generation !== generationRef.current;
+    const opened: (() => void)[] = [];
+    const closeAll = () => opened.splice(0).forEach((close) => close());
     try {
       const engine = readVoiceEngine();
       const apple = engine !== "whisper" && (await api.speechSupported());
@@ -527,25 +552,31 @@ export function useVoiceMode(opts: Options) {
       }
       setEngineName(engineLabel(engine, apple, whisperModelRef.current, correctionRef.current ?? readVoiceGeminiModel()));
       if (apple) {
-        unlistenRef.current = [
+        opened.push(
           await listen<{ id: number; text: string }>("speech-partial", (e) => {
             if (e.payload.id === speechIdRef.current) showDraft(e.payload.text);
           }),
+        );
+        opened.push(
           await listen<{ id: number; code: string }>("speech-error", (e) => {
             if (e.payload.id === speechIdRef.current) onSpeechFailure(new Error(e.payload.code));
           }),
-        ];
+        );
       } else {
         const ready = await ensureDictationModel(whisperModelRef.current, setModelProgress);
+        if (left()) return;
         setModelProgress(null);
         if (!ready) return changePhase("off");
       }
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      opened.push(() => stream.getTracks().forEach((track) => track.stop()));
       const ctx = new AudioContext();
+      opened.push(() => void ctx.close());
       // Created after awaits, so outside the click gesture: WebKit may start it suspended.
       await ctx.resume();
+      if (left()) return closeAll();
       const source = ctx.createMediaStreamSource(stream);
       // Keep the voice band: drops hum and rumble (AC, fans, desk knocks) and hiss above speech.
       const highpass = new BiquadFilterNode(ctx, { type: "highpass", frequency: 100 });
@@ -554,15 +585,31 @@ export function useVoiceMode(opts: Options) {
       node.onaudioprocess = (e) => onFrame(e.inputBuffer.getChannelData(0), ctx.sampleRate);
       source.connect(highpass).connect(lowpass).connect(node);
       node.connect(ctx.destination);
+      // The microphone went away (headphones unplugged): take the one that is there now.
+      stream.getAudioTracks()[0].onended = () => {
+        exitRef.current();
+        void startRef.current();
+      };
+      // Another app, or the sleep of the computer, can suspend the sound.
+      ctx.onstatechange = () => {
+        if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+      };
+      if (apple) unlistenRef.current = opened.slice(0, 2);
       resourcesRef.current = { stream, ctx, node, source };
       resumeListening();
     } catch (e) {
+      closeAll();
+      if (left()) return;
       release();
       setModelProgress(null);
       setError(micErrorMessage(e, messages().voice));
       changePhase("off");
     }
   }, [changePhase, onFrame, onSpeechFailure, release, resumeListening, showDraft]);
+  const startRef = useRef(start);
+  startRef.current = start;
+  const exitRef = useRef(exit);
+  exitRef.current = exit;
 
   /** Answer to "Dictation is disabled": open Settings, allow Apple servers, or use Whisper. */
   const chooseEngine = useCallback(
