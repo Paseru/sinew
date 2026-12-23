@@ -14,7 +14,7 @@ Source code: https://github.com/WilliamPeynichou/ClaakeCode
 Latest release: https://github.com/WilliamPeynichou/ClaakeCode/releases/latest
 Author / Creator: William Peynichou
 License: MIT (free and open source)
-Current stable release: 0.7.4
+Current stable release: 0.7.5
 Platforms: macOS (Universal Intel + Apple Silicon `.dmg`), Windows (`x64-setup.exe`), Linux (`amd64.AppImage`)
 
 ---
@@ -110,6 +110,7 @@ R : Sur le site officiel https://claake.com/ ou directement depuis les releases 
 
 ## 7. Recent Changelog
 
+- **v0.7.5**: Claake Taff, a second mode for everyday work without code (conversations, projects that remember their context, documents, 43 connectable apps, files made by Claaky), and a Research mode for papers; long RLM tasks compact while they run, the context meter shows the real size, and compaction works on Claude Sonnet 5.5 and 5.6.
 - **v0.7.4**: RLM chats compact again on Claude Opus 5.6, a failed compaction is shown in the chat, and sub-agents no longer add extra Claakys to the room.
 - **v0.7.3**: quieter RLM chats by default (one-line trust notice, finished sub-agents folded into a count, Python cells and turn usage hidden) with an "RLM details" switch in Settings → Tools to show everything.
 - **v0.7.2**: visible RLM Python cells and sub-agents; verified thrift grades and optional game layer; compaction Duel with conservative reversible advice; prompt-cache, database, Party approval, RLM concurrency and release-gate reliability fixes.
