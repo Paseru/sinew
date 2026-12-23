@@ -1,0 +1,50 @@
+name: Engine check
+on:
+  push:
+    branches:
+      - work/engine-check
+permissions:
+  contents: read
+jobs:
+  rust:
+    name: Real engine
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      # Same packages as the Linux release build: Tauri (webkit2gtk) and whisper-rs (cmake, libclang).
+      # bubblewrap lets `sandbox_bwrap_blocks_writes_outside_workspace` really run (it is skipped
+      # when `bwrap` is missing).
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bubblewrap \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libasound2-dev \
+            build-essential \
+            cmake \
+            libclang-dev
+
+      - name: Build the pinned engine
+        run: node scripts/prepare-prime-sidecar.mjs --force
+
+      - name: Real engine tests
+        env:
+          GGML_NATIVE: "OFF"
+        run: |
+          export PRIME_AGENT_BIN="$PWD/src-tauri/binaries/prime-agent-x86_64-unknown-linux-gnu"
+          ls -la src-tauri/binaries
+          cargo test -p claakecode-app --lib --locked -- --ignored --test-threads=1 --nocapture real_sidecar_compacts real_sidecar_round real_sidecar_reads
