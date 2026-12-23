@@ -413,7 +413,7 @@ test('RLM chat: the Compact button keeps the messages, leaves a mark and wakes n
   // Nothing to compact: a sentence, and no card left spinning.
   await compactWith('empty');
   await page.getByText('Rien à compacter pour l\'instant', { exact: false }).waitFor();
-  expect(await page.locator('.tool-card__spinner').count()).toBe(0);
+  await page.locator('.tool-card__spinner').waitFor({ state: 'detached' });
   // Says what it does for as long as it lasts. Stop gives the chat back at once.
   await compactWith('slow');
   expect(await button.isDisabled()).toBe(true);
@@ -422,7 +422,7 @@ test('RLM chat: the Compact button keeps the messages, leaves a mark and wakes n
   expect(await page.getByText('Compactage du contexte…').isVisible()).toBe(true);
   await browser.locator('.composer__send-label', { hasText: 'Arrêter' }).first().tap();
   await expect(browser.locator('.composer__send-label', { hasText: 'Envoyer' }).first()).toBeVisible();
-  expect(await page.locator('.tool-card__spinner').count()).toBe(0);
+  await page.locator('.tool-card__spinner').waitFor({ state: 'detached' });
   expect(await page.locator('.compaction-marker').count()).toBe(0);
 
   await compactWith('garde les décisions');
