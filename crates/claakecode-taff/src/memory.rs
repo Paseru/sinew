@@ -1,6 +1,6 @@
 //! Memory: what Claaky remembers, shown to the user who can correct it.
 //!
-//! The memory of a project is its `AGENTS.md`, which the agent also writes. We only understand the goal
+//! The memory of a space is its `AGENTS.md`, which the agent also writes. We only understand the goal
 //! (under `## Objectif`) and the bullets under `## À retenir`; every other line is kept byte for byte.
 //! The personal memory is `<root>/Moi.md`: bullets that hold in every project, written by the user only.
 
@@ -48,18 +48,19 @@ pub struct SaveOutcome {
     pub memory: ProjectMemory,
 }
 
-pub fn read_project(root: &Path, project_id: &str) -> Result<ProjectMemory> {
-    Ok(parse(&read_text(&memory_path(root, project_id)?)?))
+/// Memory of a space: a project, the free conversations, or the conversation with Claaky.
+pub fn read_space(root: &Path, space: &Path) -> Result<ProjectMemory> {
+    Ok(parse(&read_text(&memory_path(root, space)?)?))
 }
 
-pub fn save_project(
+pub fn save_space(
     root: &Path,
-    project_id: &str,
+    space: &Path,
     goal: &str,
     items: &[String],
     version: &str,
 ) -> Result<SaveOutcome> {
-    let path = memory_path(root, project_id)?;
+    let path = memory_path(root, space)?;
     let text = read_text(&path)?;
     let current = parse(&text);
     if current.version != version {
@@ -125,8 +126,11 @@ pub fn personal_prompt(root: &Path) -> Option<String> {
 }
 
 /// The folder comes from the project list, never from the caller.
-fn memory_path(root: &Path, project_id: &str) -> Result<std::path::PathBuf> {
-    Ok(spaces::find(root, project_id)?.path.join(MEMORY_FILE))
+fn memory_path(root: &Path, space: &Path) -> Result<std::path::PathBuf> {
+    if !spaces::is_space(root, space) {
+        bail!("this is not a project folder");
+    }
+    Ok(space.join(MEMORY_FILE))
 }
 
 fn read_text(path: &Path) -> Result<String> {
@@ -357,12 +361,12 @@ mod tests {
 
     const FILE: &str = "# Budget\n\n## Objectif\n\nSuivre les dépenses.\n\n## À retenir\n- Parle-moi en euros\n-   Pas de jargon  \nnote libre\n* Chaque lundi\n\n## Contacts\n- Marie : comptable\n";
 
-    fn project(content: &str) -> (tempfile::TempDir, String, std::path::PathBuf) {
+    fn project(content: &str) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
         let root = tempfile::tempdir().unwrap();
         let project = spaces::create(root.path(), "Budget", "", 1).unwrap();
         let file = project.path.join(MEMORY_FILE);
         fs::write(&file, content).unwrap();
-        (root, project.id, file)
+        (root, project.path, file)
     }
 
     fn strings(items: &[&str]) -> Vec<String> {
@@ -371,8 +375,8 @@ mod tests {
 
     #[test]
     fn the_goal_the_bullets_and_the_other_sections_are_read() {
-        let (root, id, _) = project(FILE);
-        let memory = read_project(root.path(), &id).unwrap();
+        let (root, space, _) = project(FILE);
+        let memory = read_space(root.path(), &space).unwrap();
         assert_eq!(memory.goal, "Suivre les dépenses.");
         assert_eq!(
             memory.items,
@@ -389,8 +393,8 @@ mod tests {
 
     #[test]
     fn saving_changes_only_the_goal_and_the_bullets() {
-        let (root, id, file) = project(FILE);
-        let version = read_project(root.path(), &id).unwrap().version;
+        let (root, space, file) = project(FILE);
+        let version = read_space(root.path(), &space).unwrap().version;
         let items = strings(&[
             "Parle-moi en euros",
             "Réponses courtes",
@@ -398,7 +402,7 @@ mod tests {
             "Tutoie-moi",
         ]);
         let outcome =
-            save_project(root.path(), &id, "Suivre le budget.", &items, &version).unwrap();
+            save_space(root.path(), &space, "Suivre le budget.", &items, &version).unwrap();
         assert!(outcome.saved);
         assert_eq!(outcome.memory.items, items);
         assert_eq!(
@@ -409,12 +413,12 @@ mod tests {
 
     #[test]
     fn an_unchanged_save_leaves_the_file_identical() {
-        let (root, id, file) = project(FILE);
-        let memory = read_project(root.path(), &id).unwrap();
+        let (root, space, file) = project(FILE);
+        let memory = read_space(root.path(), &space).unwrap();
         assert!(
-            save_project(
+            save_space(
                 root.path(),
-                &id,
+                &space,
                 &memory.goal,
                 &memory.items,
                 &memory.version
@@ -427,11 +431,11 @@ mod tests {
 
     #[test]
     fn a_missing_goal_or_list_is_created() {
-        let (root, id, file) = project("# Budget\n");
-        let version = read_project(root.path(), &id).unwrap().version;
-        save_project(
+        let (root, space, file) = project("# Budget\n");
+        let version = read_space(root.path(), &space).unwrap().version;
+        save_space(
             root.path(),
-            &id,
+            &space,
             "Mon but",
             &strings(&["Un fait"]),
             &version,
@@ -445,10 +449,10 @@ mod tests {
 
     #[test]
     fn a_save_is_refused_when_the_agent_wrote_meanwhile() {
-        let (root, id, file) = project(FILE);
-        let version = read_project(root.path(), &id).unwrap().version;
+        let (root, space, file) = project(FILE);
+        let version = read_space(root.path(), &space).unwrap().version;
         fs::write(&file, format!("{FILE}## Autre\n- nouveau\n")).unwrap();
-        let outcome = save_project(root.path(), &id, "Autre but", &[], &version).unwrap();
+        let outcome = save_space(root.path(), &space, "Autre but", &[], &version).unwrap();
         assert!(!outcome.saved);
         assert_eq!(outcome.memory.groups.len(), 2);
         assert_eq!(
@@ -459,11 +463,11 @@ mod tests {
 
     #[test]
     fn a_text_cannot_turn_into_a_heading() {
-        let (root, id, _) = project(FILE);
-        let version = read_project(root.path(), &id).unwrap().version;
-        let outcome = save_project(
+        let (root, space, _) = project(FILE);
+        let version = read_space(root.path(), &space).unwrap().version;
+        let outcome = save_space(
             root.path(),
-            &id,
+            &space,
             "Un but\n## Piège",
             &strings(&["## Piège"]),
             &version,
@@ -510,7 +514,19 @@ mod tests {
         fs::write(&outside, "## À retenir\n- secret\n").unwrap();
         fs::remove_file(project.path.join(MEMORY_FILE)).unwrap();
         std::os::unix::fs::symlink(&outside, project.path.join(MEMORY_FILE)).unwrap();
-        assert!(read_project(root.path(), &project.id).is_err());
-        assert!(save_project(root.path(), &project.id, "", &[], "").is_err());
+        assert!(read_space(root.path(), &project.path).is_err());
+        assert!(save_space(root.path(), &project.path, "", &[], "").is_err());
+    }
+
+    #[test]
+    fn what_is_kept_outside_of_a_project_can_be_seen_and_corrected() {
+        let root = tempfile::tempdir().unwrap();
+        for space in [spaces::free_space(root.path()).unwrap(), spaces::companion_space(root.path()).unwrap()] {
+            let memory = read_space(root.path(), &space).unwrap();
+            let items = strings(&["Paul est mon collègue"]);
+            assert!(save_space(root.path(), &space, "", &items, &memory.version).unwrap().saved);
+            assert_eq!(read_space(root.path(), &space).unwrap().items, items);
+        }
+        assert!(read_space(root.path(), root.path()).is_err());
     }
 }

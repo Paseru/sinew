@@ -20,9 +20,9 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     button.dataset.src = src;
     button.dataset.alt = node.getAttribute("alt") ?? "";
     try {
-      button.textContent = `Load remote image (${new URL(src, "https://placeholder.invalid").host})`;
+      button.textContent = `Afficher l'image (${new URL(src, "https://placeholder.invalid").host})`;
     } catch {
-      button.textContent = "Load remote image";
+      button.textContent = "Afficher l'image";
     }
     node.replaceWith(button);
   }

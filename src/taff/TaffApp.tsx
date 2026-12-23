@@ -113,7 +113,7 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
   // The quick questions of the research have tabs too: their sources must be visible.
   const title = withClaaky ? "Claaky" : project?.name ?? (research ? t.noProject : null);
   const tabs = withClaaky ? COMPANION_TABS
-    : PROJECT_TABS.filter((entry) => (!entry.researchOnly || research) && (!entry.projectOnly || project));
+    : PROJECT_TABS.filter((entry) => !entry.researchOnly || research);
 
   const showChat = () => {
     setPage(null);
@@ -233,7 +233,8 @@ function Space({ mode, home, companion, spacePath, onOpenSpace, reloadHome, pend
         )}
         {/* The chat stays mounted: a draft or a running turn survives a visit to another page. */}
         <div className="taff-chat" hidden={page !== null || tab !== "chat" || !settled}>
-          <TaffChat welcome={welcome} methods={!withClaaky} spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")} />
+          <TaffChat welcome={welcome} methods={!withClaaky} research={research} spacePath={spacePath} projectId={project?.id ?? null} chat={chat} onOpenSettings={() => setPage("settings")}
+            onOpenMemory={() => (title ? setTab("memory") : setPage("me"))} />
         </div>
         {page === "settings" ? <SettingsPane workspacePath={spacePath} /> : slice && <slice.Component {...sliceProps} />}
       </main>

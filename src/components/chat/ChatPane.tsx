@@ -239,12 +239,14 @@ export type SimpleChat = {
   step: (blocks: ChatBlock[]) => string;
   empty: ReactNode;
   placeholder: string;
-  /** Shown after a turn ends, given the time the turn started. */
-  turnEnd?: (startedAtMs: number) => ReactNode;
+  /** Shown after a turn ends, given the time the turn started and the blocks of the conversation. */
+  turnEnd?: (startedAtMs: number, blocks: ChatBlock[]) => ReactNode;
   /** Replaces the text field while the user talks. `heard` is the live transcript, `step` what the assistant does. */
   talk?: (voice: ReturnType<typeof useVoiceMode>, heard: string, step: string | undefined) => ReactNode;
   /** Shown under the last words of each answer, while no turn runs. */
   answerActions?: (text: string, last: boolean) => ReactNode;
+  /** Says what went wrong, instead of the message of the backend. */
+  trouble: (message: string) => ReactNode;
   /** Replaces the card of an action that waits for the user. */
   approval: (
     block: Extract<ChatBlock, { kind: "tool" }>,
@@ -3581,7 +3583,7 @@ export function ChatPane({
               )}
               {!turnBusy && simple?.turnEnd && turnStarts[conversationId] !== undefined && (
                 <div className="msg" data-role="assistant" key={turnStarts[conversationId]}>
-                  {simple.turnEnd(turnStarts[conversationId])}
+                  {simple.turnEnd(turnStarts[conversationId], view.blocks)}
                 </div>
               )}
               {showPlanningNextMove && (
@@ -3630,7 +3632,8 @@ export function ChatPane({
                 ))}
               </div>
             ))}
-          {displayView.lastError && (
+          {displayView.lastError && simple && simple.trouble(displayView.lastError)}
+          {displayView.lastError && !simple && (
             <div
               className="tool-card__pre"
               data-error="true"

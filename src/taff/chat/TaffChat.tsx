@@ -1,17 +1,20 @@
 import { useMemo, useRef, useState } from "react";
 import { ChatPane, type ExternalDropFeed, type SimpleChat } from "../../components/chat/ChatPane";
 import { Claaky } from "../../components/claaky/Claaky";
+import { TurnMemory } from "../memory/TurnMemory";
 import { RememberMethod } from "../methods/RememberMethod";
 import { documentsApi } from "../documents/api";
 import { DOCUMENTS_TEXT } from "../documents/text";
 import { TurnFiles } from "../documents/TurnFiles";
 import { Dialog } from "../ui/Dialog";
+import { TurnSources } from "../research/TurnSources";
 import { AnswerActions } from "../rooms/AnswerActions";
 import { ApprovalCard } from "../safety/ApprovalCard";
 import { TalkDock } from "../talk/TalkDock";
 import { useText } from "../useText";
 import { currentStep, showsInTaff } from "./simpleView";
 import { CHAT_TEXT } from "./text";
+import { TroubleCard } from "./TroubleCard";
 import type { SpaceChat } from "./useSpaceChat";
 
 const NO_DROPS: ExternalDropFeed = { subscribe: () => () => {}, subscribeDrag: () => () => {} };
@@ -20,26 +23,40 @@ const NO_DROPS: ExternalDropFeed = { subscribe: () => () => {}, subscribeDrag: (
 export type Welcome = { title: string; sub: string; placeholder: string; starts: { label: string; run: () => void }[] };
 
 /** The shared chat of Claake Code, without anything technical. */
-export function TaffChat({ welcome, spacePath, projectId, chat, onOpenSettings, methods }: {
+export function TaffChat({ welcome, spacePath, projectId, chat, onOpenSettings, onOpenMemory, methods, research }: {
   welcome: Welcome;
   spacePath: string;
   projectId: string | null;
   chat: SpaceChat;
   onOpenSettings: () => void;
+  onOpenMemory: () => void;
   /** Offers to keep a way of working after a turn. Off where the conversation is not about one task. */
   methods: boolean;
+  /** The answers must cite what was really read. */
+  research: boolean;
 }) {
   const t = useText(CHAT_TEXT);
   const docs = useText(DOCUMENTS_TEXT);
   const [cannotOpen, setCannotOpen] = useState(false);
   const dropZone = useRef<HTMLDivElement>(null);
+  const openMemory = useRef(onOpenMemory);
+  openMemory.current = onOpenMemory;
+  const openSettings = useRef(onOpenSettings);
+  openSettings.current = onOpenSettings;
   const simple = useMemo<SimpleChat>(() => ({
     shows: showsInTaff,
     step: (blocks) => t.steps[currentStep(blocks)],
     placeholder: welcome.placeholder,
     talk: (voice, heard, step) => <TalkDock voice={voice} heard={heard} step={step} />,
     answerActions: (text, last) => <AnswerActions text={text} last={last} />,
-    turnEnd: (startedAtMs) => <TurnFiles spacePath={spacePath} startedAtMs={startedAtMs} />,
+    turnEnd: (startedAtMs, blocks) => (
+      <>
+        <TurnFiles spacePath={spacePath} startedAtMs={startedAtMs} />
+        <TurnMemory blocks={blocks} onCorrect={() => openMemory.current()} />
+        {research && <TurnSources spacePath={spacePath} blocks={blocks} />}
+      </>
+    ),
+    trouble: (message) => <TroubleCard message={message} onOpenSettings={() => openSettings.current()} />,
     approval: (block, onDecide) => <ApprovalCard block={block} onDecide={onDecide} />,
     empty: (
       <div className="taff-welcome">
@@ -53,7 +70,7 @@ export function TaffChat({ welcome, spacePath, projectId, chat, onOpenSettings, 
         )}
       </div>
     ),
-  }), [t, welcome, spacePath]);
+  }), [t, welcome, spacePath, research]);
   if (!chat.boot) return null;
   const conversation = chat.boot.activeConversation;
   return (

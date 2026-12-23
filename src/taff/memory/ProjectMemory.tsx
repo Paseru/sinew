@@ -7,12 +7,18 @@ import { MEMORY_TEXT } from "./text";
 import { useRefresh } from "./useRefresh";
 import "./memory.css";
 
-/** Tab "Mémoire" of a project: its goal and what Claaky remembers about it. */
-export function ProjectMemory({ projectId }: SliceProps) {
-  return projectId ? <Loaded projectId={projectId} /> : null;
+/** Tab "Mémoire": what Claaky remembers in this space, and the goal of a project. */
+export function ProjectMemory({ spacePath, projectId }: SliceProps) {
+  return <section className="memory"><SpaceMemory spacePath={spacePath} withGoal={projectId !== null} /></section>;
 }
 
-function Loaded({ projectId }: { projectId: string }) {
+/** `ifAny`: shows nothing while there is nothing to correct. */
+export function SpaceMemory({ spacePath, withGoal = false, title, ifAny = false }: {
+  spacePath: string;
+  withGoal?: boolean;
+  title?: string;
+  ifAny?: boolean;
+}) {
   const t = useText(MEMORY_TEXT);
   const [memory, setMemory] = useState<ProjectMemoryData | null>(null);
   /** The goal being typed; null while the user is not editing it. */
@@ -22,19 +28,19 @@ function Loaded({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     try {
-      setMemory(await memoryApi.project(projectId));
+      setMemory(await memoryApi.space(spacePath));
       setFailed(false);
     } catch (err) {
       console.error(err);
       setFailed(true);
     }
-  }, [projectId]);
+  }, [spacePath]);
   useRefresh(load);
 
   const save = async (goal: string, items: string[]) => {
     if (!memory) return;
     try {
-      const outcome = await memoryApi.saveProject(projectId, goal, items, memory.version);
+      const outcome = await memoryApi.saveSpace(spacePath, goal, items, memory.version);
       setMemory(outcome.memory);
       setNotice(outcome.saved ? null : t.changed);
       if (!outcome.saved || goal !== memory.goal) setDraft(null);
@@ -45,20 +51,24 @@ function Loaded({ projectId }: { projectId: string }) {
   };
 
   if (failed) return <Failed text={t.loadFailed} retry={t.retry} onRetry={() => void load()} />;
-  if (!memory) return null;
+  if (!memory || (ifAny && !memory.items.length && !memory.groups.length)) return null;
   const goal = draft ?? memory.goal;
   return (
-    <section className="memory">
+    <>
       {notice && <p className="memory__notice" role="status">{notice}</p>}
-      <h2>{t.goal}</h2>
-      <textarea value={goal} rows={3} maxLength={2000} placeholder={t.goalPlaceholder} aria-label={t.goal}
-        onChange={(e) => setDraft(e.target.value)} />
-      <div className="memory__save">
-        <button type="button" className="taff-btn taff-btn--main" disabled={goal.trim() === memory.goal}
-          onClick={() => void save(goal, memory.items)}>{t.save}</button>
-      </div>
-      <h2>{t.remembered}</h2>
-      <MemoryList items={memory.items} empty={t.projectEmpty} onChange={(items) => save(memory.goal, items)} />
+      {withGoal && (
+        <>
+          <h2>{t.goal}</h2>
+          <textarea value={goal} rows={3} maxLength={2000} placeholder={t.goalPlaceholder} aria-label={t.goal}
+            onChange={(e) => setDraft(e.target.value)} />
+          <div className="memory__save">
+            <button type="button" className="taff-btn taff-btn--main" disabled={goal.trim() === memory.goal}
+              onClick={() => void save(goal, memory.items)}>{t.save}</button>
+          </div>
+        </>
+      )}
+      <h2>{title ?? t.remembered}</h2>
+      <MemoryList items={memory.items} empty={withGoal ? t.projectEmpty : t.spaceEmpty} onChange={(items) => save(memory.goal, items)} />
       {memory.groups.map((group) => (
         <div key={group.title} className="memory__group">
           <h2>{group.title}</h2>
@@ -66,7 +76,7 @@ function Loaded({ projectId }: { projectId: string }) {
         </div>
       ))}
       {memory.groups.length > 0 && <p className="memory__hint">{t.notesHint}</p>}
-    </section>
+    </>
   );
 }
 

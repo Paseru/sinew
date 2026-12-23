@@ -1,0 +1,48 @@
+name: Isolation
+
+# The commands of a Taff project run in the sandbox of the system: these tests try to get out of it for real.
+# Linux does it in CI, with bubblewrap. The Mac machines of GitHub can take hours to come, so this is a
+# workflow of its own: a release never waits for it.
+on:
+  pull_request:
+    paths:
+      - crates/claakecode-app/src/sandbox.rs
+      - crates/claakecode-app/src/sandbox_exec.rs
+      - crates/claakecode-app/src/space_policy.rs
+      - crates/claakecode-app/src/write.rs
+      - .github/workflows/isolation.yml
+  push:
+    branches:
+      - main
+    paths:
+      - crates/claakecode-app/src/sandbox.rs
+      - crates/claakecode-app/src/sandbox_exec.rs
+      - crates/claakecode-app/src/space_policy.rs
+      - crates/claakecode-app/src/write.rs
+      - .github/workflows/isolation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Escape attempts on macOS
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      # A test that finds no sandbox says "skipped" and passes: here, it must not.
+      - name: Escape attempts
+        run: |
+          set -o pipefail
+          cargo test -p claakecode-app --lib --locked -- --nocapture sandbox write:: space_policy | tee isolation.log
+          ! grep -q '^skipped: ' isolation.log

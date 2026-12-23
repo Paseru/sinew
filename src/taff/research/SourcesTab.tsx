@@ -6,10 +6,10 @@ import { api } from "../../lib/ipc";
 import { automationsApi } from "../automations/api";
 import type { SliceProps } from "../slices";
 import { useText } from "../useText";
+import type { Source } from "./cited";
 import { RESEARCH_TEXT } from "./text";
 import "./research.css";
 
-type Source = { id: string; title: string; url: string; readMs: number };
 const MONDAY_AT_8 = { repeat: { kind: "weekly" as const, days: [1] }, hour: 8, minute: 0 };
 
 /** What the agent opened for this topic, and a weekly watch in one click. */

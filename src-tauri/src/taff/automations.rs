@@ -143,7 +143,7 @@ fn begin(
 async fn finish(app: &AppHandle, automation: Automation) {
     let (conversation, done) = conduct(app, &automation).await;
     if let Err(err) = edit_store(app, |_, store| {
-        store.finish(&automation.id, done, conversation)
+        store.finish(&automation.id, done, conversation, &Local)
     }) {
         tracing::warn!(error = %err, "automation result not saved");
     }
@@ -192,6 +192,7 @@ fn to_tell(automation: &Automation, answer: Option<String>) -> Option<String> {
 /// late comes up once, at the next check.
 pub(crate) fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        tell_cut_short(&app).await;
         loop {
             while run_next_due(&app).await {}
             companion::write_waiting(&app).await;
@@ -199,6 +200,18 @@ pub(crate) fn spawn(app: AppHandle) {
             tokio::time::sleep(CHECK_EVERY).await;
         }
     });
+}
+
+/// The app closed during a run: a reminder whose time passed is still said.
+async fn tell_cut_short(app: &AppHandle) {
+    if !read_store().is_ok_and(|store| store.automations.iter().any(|automation| automation.running)) {
+        return;
+    }
+    for reminder in edit_store(app, |_, store| Ok(store.cut_short(&Local))).unwrap_or_default() {
+        if let Some(text) = to_tell(&reminder, None) {
+            companion::tell(app, &reminder.title, &text).await;
+        }
+    }
 }
 
 /// Runs the automation that is due, if the gate is free. True when something was handled.

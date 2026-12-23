@@ -48,3 +48,24 @@ test('Taff approval: refusing a calculation tells the backend', async ({ app, sc
   expect(await page.evaluate("window.__taff.calls.some((c) => c.cmd === 'reject_question')")).toBe(true);
   expect(await page.evaluate("window.__taff.calls.some((c) => c.cmd === 'answer_question')")).toBe(false);
 });
+
+test('Taff: a failure is told in plain words, with the way out', async ({ app, browser }) => {
+  const page = await openTaff(app);
+  const composer = browser.locator('.taff textarea').first();
+  await composer.fill('Bonjour');
+  await composer.press('Enter');
+  await expect.poll(() => page.evaluate("window.__taff.calls.some((c) => c.cmd === 'send_message')")).toBe(true);
+  const fails = (message: string) => page.evaluate(`(() => {
+    const { input } = window.__taff.calls.find((c) => c.cmd === 'send_message').args;
+    window.__taff.emit('agent-event', { workspaceId: input.workspacePath, conversationId: input.conversationId, event: { type: 'error', message: ${JSON.stringify(message)} } });
+  })()`);
+  await fails('network error: error sending request for url (https://api.anthropic.com/v1/messages)');
+  await expect(browser.locator('.taff-trouble')).toHaveText('La connexion s\'est coupée. Vérifie ton accès à Internet, puis réessaie.');
+  await fails('auth error: Anthropic login expired. Please reconnect Anthropic in Settings > Providers.');
+  await expect(browser.locator('.taff-trouble')).toContainText('Claaky ne peut pas utiliser ton abonnement');
+  expect(await page.locator('.taff').innerText()).not.toMatch(/anthropic|error|login/i);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/taff-trouble-light.png' });
+  await page.locator('.taff-trouble button').click();
+  await expect(browser.locator('.taff-side__page[data-active="true"], .taff-side__page[aria-current="page"]')).toContainText('Réglages');
+});

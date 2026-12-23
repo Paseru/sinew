@@ -10,3 +10,5 @@
 .taff-sources__open strong { color: var(--text-0); font-weight: 500; font-size: 15px; line-height: 1.4; }
 .taff-sources__open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .taff-sources__open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13px; }
+
+.taff-unread { margin: 10px 0 0; padding-left: 10px; border-left: 2px solid var(--accent); color: var(--text-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

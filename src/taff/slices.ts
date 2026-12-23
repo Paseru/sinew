@@ -30,21 +30,22 @@ export type Slice = {
   label: { fr: string; en: string };
   Component: ComponentType<SliceProps>;
   researchOnly?: boolean;
-  /** Hidden in conversations that belong to no project. */
-  projectOnly?: boolean;
 };
 
-/** Tabs of a project, after "Conversations". One line per slice. */
+const MEMORY_TAB: Slice = { id: "memory", icon: "solar:notebook-linear", label: { fr: "Mémoire", en: "Memory" }, Component: ProjectMemory };
+
+/** Tabs of a space, after "Conversations". One line per slice. */
 export const PROJECT_TABS: Slice[] = [
   { id: "sources", icon: "solar:book-bookmark-linear", label: { fr: "Sources", en: "Sources" }, Component: SourcesTab, researchOnly: true },
   { id: "documents", icon: "solar:folder-linear", label: { fr: DOCUMENTS_TEXT.fr.documents, en: DOCUMENTS_TEXT.en.documents }, Component: DocumentsTab },
   { id: "creations", icon: "solar:magic-stick-3-linear", label: { fr: DOCUMENTS_TEXT.fr.creations, en: DOCUMENTS_TEXT.en.creations }, Component: CreationsTab },
-  { id: "memory", icon: "solar:notebook-linear", label: { fr: "Mémoire", en: "Memory" }, Component: ProjectMemory, projectOnly: true },
+  MEMORY_TAB,
 ];
 
 /** Tabs of the conversation with Claaky, after the conversation itself. */
 export const COMPANION_TABS: Slice[] = [
   { id: "follow", icon: "solar:eye-linear", label: { fr: COMPANION_TEXT.fr.tab, en: COMPANION_TEXT.en.tab }, Component: FollowTab },
+  MEMORY_TAB,
 ];
 
 /** Pages of the sidebar, above the settings. One line per slice. */

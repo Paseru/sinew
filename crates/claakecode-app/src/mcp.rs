@@ -46,8 +46,9 @@ pub const MCP_OAUTH_CALLBACK_PATH: &str = "/mcp/oauth/callback";
 const OAUTH_REDIRECT_URI: &str = "http://localhost:1458/mcp/oauth/callback";
 const OAUTH_AUTH_FILE: &str = "mcp-auth.json";
 const OAUTH_REFRESH_SKEW_MS: i64 = 60_000;
-const OAUTH_CLIENT_NAME: &str = "Sinew";
-const OAUTH_CLIENT_URI: &str = "https://github.com/Paseru/sinew";
+/// Shown to the user on the sign-in page of each application.
+const OAUTH_CLIENT_NAME: &str = "Claake";
+const OAUTH_CLIENT_URI: &str = "https://claake.com";
 const OAUTH_CLIENT_ID: &str = "sinew-mcp-client";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -240,6 +241,8 @@ pub struct McpToolRegistry {
     settings: McpSettings,
     bindings: RwLock<HashMap<String, McpToolBinding>>,
     loaded: RwLock<HashSet<String>>,
+    /// Connected servers whose tools could not be listed, with the reason.
+    missing: RwLock<Vec<String>>,
 }
 
 impl McpToolRegistry {
@@ -248,11 +251,13 @@ impl McpToolRegistry {
             settings,
             bindings: RwLock::new(HashMap::new()),
             loaded: RwLock::new(HashSet::new()),
+            missing: RwLock::new(Vec::new()),
         }
     }
 
     pub async fn refresh_catalog(&self, history: &[ChatMessage]) -> Vec<ToolDescriptor> {
         let mut next_bindings = HashMap::new();
+        let mut missing = Vec::new();
 
         let listed = enabled_servers(&self.settings).map(|server| async move {
             let tools = async { McpClient::connect(server).await?.list_tools().await }.await;
@@ -263,6 +268,8 @@ impl McpToolRegistry {
                 Ok(tools) => tools,
                 Err(err) => {
                     warn!("unable to list MCP tools for {}: {err}", server.name);
+                    let why = if err.is::<McpAuthRequired>() { "the user must sign in again" } else { "does not answer" };
+                    missing.push(format!("{} ({why})", display_mcp_server_name(&server.name)));
                     continue;
                 }
             };
@@ -297,17 +304,19 @@ impl McpToolRegistry {
 
         *self.bindings.write().await = next_bindings;
         *self.loaded.write().await = loaded;
+        *self.missing.write().await = missing;
         self.descriptors().await
     }
 
     pub async fn descriptors(&self) -> Vec<ToolDescriptor> {
         let bindings = self.bindings.read().await;
-        if bindings.is_empty() {
+        let missing = self.missing.read().await;
+        if bindings.is_empty() && missing.is_empty() {
             return Vec::new();
         }
 
         let loaded = self.loaded.read().await;
-        let mut descriptors = vec![load_mcp_tool_descriptor(&bindings)];
+        let mut descriptors = vec![load_mcp_tool_descriptor(&bindings, &missing)];
         let mut names = bindings.keys().cloned().collect::<Vec<_>>();
         names.sort();
 
@@ -396,7 +405,7 @@ struct McpToolRequest {
     tool: Option<String>,
 }
 
-fn load_mcp_tool_descriptor(bindings: &HashMap<String, McpToolBinding>) -> ToolDescriptor {
+fn load_mcp_tool_descriptor(bindings: &HashMap<String, McpToolBinding>, missing: &[String]) -> ToolDescriptor {
     let mut entries = bindings
         .values()
         .map(|binding| {
@@ -408,11 +417,17 @@ fn load_mcp_tool_descriptor(bindings: &HashMap<String, McpToolBinding>) -> ToolD
         })
         .collect::<Vec<_>>();
     entries.sort();
+    // Without this the agent answers that the application was never connected.
+    let missing = if missing.is_empty() {
+        String::new()
+    } else {
+        format!("\nConnected but not available now, tell the user if you need them: {}.", missing.join(", "))
+    };
 
     ToolDescriptor {
         name: LOAD_MCP_TOOL_NAME.to_string(),
         description: format!(
-            "Load one MCP tool before calling it. Available MCP tools:\n{}\nCall with the exact `server` and `tool` strings shown around `/`. Tools not loaded yet do not expose their full description or input schema.",
+            "Load one MCP tool before calling it. Available MCP tools:\n{}{missing}\nCall with the exact `server` and `tool` strings shown around `/`. Tools not loaded yet do not expose their full description or input schema.",
             entries.join("\n")
         ),
         input_schema: json!({
@@ -1121,7 +1136,7 @@ impl McpHttpClient {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {},
                 "clientInfo": {
-                    "name": "sinew",
+                    "name": "claake",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }),
@@ -1214,24 +1229,36 @@ impl McpHttpClient {
                 HeaderValue::from_str(session_id).context("invalid MCP session id")?,
             );
         }
-        if !headers.contains_key(AUTHORIZATION) {
-            if let Some(token) = bearer_token_for_server(&self.config, &self.http).await? {
+        let signs_in = !headers.contains_key(AUTHORIZATION);
+        let mut refused: Option<String> = None;
+        let response = loop {
+            let mut headers = headers.clone();
+            let mut used = None;
+            if signs_in {
+                used = bearer_token_for_server(&self.config, &self.http, refused.as_deref()).await?;
+            }
+            if let Some(token) = &used {
                 let value = HeaderValue::from_str(&format!("Bearer {token}"))
                     .context("invalid MCP bearer token")?;
                 headers.insert(AUTHORIZATION, value);
             }
-        }
-
-        let response = self
-            .http
-            .post(self.url.clone())
-            .headers(headers)
-            .header(CONTENT_TYPE, "application/json")
-            .header(ACCEPT, MCP_HTTP_ACCEPT)
-            .json(&message)
-            .send()
-            .await
-            .with_context(|| format!("MCP HTTP request `{method}` failed"))?;
+            let response = self
+                .http
+                .post(self.url.clone())
+                .headers(headers)
+                .header(CONTENT_TYPE, "application/json")
+                .header(ACCEPT, MCP_HTTP_ACCEPT)
+                .json(&message)
+                .send()
+                .await
+                .with_context(|| format!("MCP HTTP request `{method}` failed"))?;
+            // Withdrawn before its end: the token is renewed once.
+            if response.status() == StatusCode::UNAUTHORIZED && refused.is_none() && used.is_some() {
+                refused = used;
+                continue;
+            }
+            break response;
+        };
 
         if let Some(session_id) = response
             .headers()
@@ -1314,6 +1341,7 @@ fn apply_mcp_config_headers(headers: &mut HeaderMap, config: &McpServerConfig) -
 async fn bearer_token_for_server(
     config: &McpServerConfig,
     http: &reqwest::Client,
+    refused: Option<&str>,
 ) -> Result<Option<String>> {
     if mcp_auth_type(config).as_deref() == Some("none") {
         return Ok(None);
@@ -1321,7 +1349,7 @@ async fn bearer_token_for_server(
     if let Some(token) = explicit_bearer_token(config) {
         return Ok(Some(token));
     }
-    stored_mcp_oauth_bearer(config, http).await
+    stored_mcp_oauth_bearer(config, http, refused).await
 }
 
 fn bearer_token_from_server(config: &McpServerConfig) -> Option<String> {
@@ -1554,9 +1582,9 @@ pub fn delete_mcp_oauth(settings: &McpSettings, server_id: &str) -> Result<()> {
     let Some(key) = mcp_auth_key(server) else {
         return Ok(());
     };
-    let mut file = load_mcp_auth_file()?;
-    file.servers.remove(&key);
-    save_mcp_auth_file(&file)
+    change_mcp_auth_file(|file| {
+        file.servers.remove(&key);
+    })
 }
 
 fn find_mcp_server<'a>(settings: &'a McpSettings, server_id: &str) -> Result<&'a McpServerConfig> {
@@ -1595,7 +1623,7 @@ async fn discover_resource_metadata_url(
         "params": {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": { "name": "sinew", "version": env!("CARGO_PKG_VERSION") }
+            "clientInfo": { "name": "claake", "version": env!("CARGO_PKG_VERSION") }
         }
     });
     let response = http
@@ -1983,48 +2011,64 @@ struct StoredMcpOAuthTokens {
 
 fn save_mcp_oauth_token(plan: &McpOAuthLoginPlan, token: OAuthTokenResponse) -> Result<()> {
     let key = mcp_auth_key(&plan.server).ok_or_else(|| anyhow!("MCP OAuth server has no URL"))?;
-    let mut file = load_mcp_auth_file()?;
-    file.servers.insert(
-        key,
-        StoredMcpAuth {
-            server_name: plan.server.name.clone(),
-            url: mcp_server_url(&plan.server).unwrap_or_default().to_string(),
-            auth_mode: "oauth".into(),
-            client: plan.client.clone(),
-            resource: plan.resource.clone(),
-            metadata: plan.metadata.clone(),
-            tokens: StoredMcpOAuthTokens {
-                access_token: token.access_token,
-                refresh_token: token.refresh_token.unwrap_or_default(),
-                token_type: token.token_type,
-                scope: token.scope,
-                expires_at_ms: oauth_expires_at(token.expires_in),
-            },
-            last_refresh_ms: Some(now_ms()),
+    let entry = StoredMcpAuth {
+        server_name: plan.server.name.clone(),
+        url: mcp_server_url(&plan.server).unwrap_or_default().to_string(),
+        auth_mode: "oauth".into(),
+        client: plan.client.clone(),
+        resource: plan.resource.clone(),
+        metadata: plan.metadata.clone(),
+        tokens: StoredMcpOAuthTokens {
+            access_token: token.access_token,
+            refresh_token: token.refresh_token.unwrap_or_default(),
+            token_type: token.token_type,
+            scope: token.scope,
+            expires_at_ms: oauth_expires_at(token.expires_in),
         },
-    );
-    save_mcp_auth_file(&file)
+        last_refresh_ms: Some(now_ms()),
+    };
+    change_mcp_auth_file(|file| {
+        file.servers.insert(key, entry);
+    })
 }
 
+/// The access token of a signed-in server, renewed when it is over. `refused`: the token that the server just
+/// refused although it looked valid. When the sign-in itself is over it is forgotten, so that the user sees it.
 async fn stored_mcp_oauth_bearer(
     config: &McpServerConfig,
     http: &reqwest::Client,
+    refused: Option<&str>,
 ) -> Result<Option<String>> {
     let Some(key) = mcp_auth_key(config) else {
         return Ok(None);
     };
-    let mut file = load_mcp_auth_file()?;
-    let Some(entry) = file.servers.get(&key).cloned() else {
+    let stored = || Ok::<_, anyhow::Error>(load_mcp_auth_file()?.servers.get(&key).cloned());
+    let usable = |entry: &StoredMcpAuth| {
+        let token = entry.tokens.access_token.trim();
+        !token.is_empty() && Some(token) != refused && !oauth_expired(entry.tokens.expires_at_ms)
+    };
+    match stored()? {
+        Some(entry) if usable(&entry) => return Ok(Some(entry.tokens.access_token)),
+        Some(_) => {}
+        None => return Ok(None),
+    }
+    // One renewal at a time: many servers accept a refresh token only once.
+    static RENEWAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _renewal = RENEWAL.lock().await;
+    let Some(entry) = stored()? else {
         return Ok(None);
     };
-    if !oauth_expired(entry.tokens.expires_at_ms) && !entry.tokens.access_token.trim().is_empty() {
+    if usable(&entry) {
         return Ok(Some(entry.tokens.access_token));
     }
+    let signed_out = || {
+        change_mcp_auth_file(|file| {
+            file.servers.remove(&key);
+        })?;
+        Err(McpAuthRequired::new(config.name.clone(), None, None).into())
+    };
     if entry.tokens.refresh_token.trim().is_empty() {
-        bail!(
-            "MCP OAuth token for `{}` is expired; reconnect the server",
-            config.name
-        );
+        return signed_out();
     }
 
     let mut form = vec![
@@ -2045,9 +2089,12 @@ async fn stored_mcp_oauth_bearer(
         .send()
         .await
         .context("MCP OAuth refresh failed")?;
-    if !response.status().is_success() {
-        let status = response.status();
+    let status = response.status();
+    if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
+        if sign_in_is_over(status, &body) {
+            return signed_out();
+        }
         bail!("MCP OAuth refresh failed with {status}: {body}");
     }
     let token: OAuthTokenResponse = response
@@ -2055,24 +2102,29 @@ async fn stored_mcp_oauth_bearer(
         .await
         .context("invalid MCP OAuth refresh response")?;
     let access = token.access_token.clone();
-    file.servers.insert(
-        key,
-        StoredMcpAuth {
-            tokens: StoredMcpOAuthTokens {
-                access_token: token.access_token,
-                refresh_token: token
-                    .refresh_token
-                    .unwrap_or_else(|| entry.tokens.refresh_token.clone()),
-                token_type: token.token_type.or(entry.tokens.token_type),
-                scope: token.scope.or(entry.tokens.scope),
-                expires_at_ms: oauth_expires_at(token.expires_in).or(entry.tokens.expires_at_ms),
-            },
-            last_refresh_ms: Some(now_ms()),
-            ..entry
+    let entry = StoredMcpAuth {
+        tokens: StoredMcpOAuthTokens {
+            access_token: token.access_token,
+            refresh_token: token
+                .refresh_token
+                .unwrap_or_else(|| entry.tokens.refresh_token.clone()),
+            token_type: token.token_type.or(entry.tokens.token_type),
+            scope: token.scope.or(entry.tokens.scope),
+            expires_at_ms: oauth_expires_at(token.expires_in).or(entry.tokens.expires_at_ms),
         },
-    );
-    save_mcp_auth_file(&file)?;
+        last_refresh_ms: Some(now_ms()),
+        ..entry
+    };
+    change_mcp_auth_file(|file| {
+        file.servers.insert(key.clone(), entry);
+    })?;
     Ok(Some(access))
+}
+
+/// The answer to a renewal says that the user must sign in again. Anything else can be a passing failure.
+fn sign_in_is_over(status: StatusCode, body: &str) -> bool {
+    matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED)
+        && ["invalid_grant", "invalid_client", "invalid_token"].iter().any(|code| body.contains(code))
 }
 
 fn stored_mcp_oauth_access_token(config: &McpServerConfig) -> Result<Option<String>> {
@@ -2098,6 +2150,13 @@ fn mcp_auth_key(config: &McpServerConfig) -> Option<String> {
     Some(url.to_string())
 }
 
+/// The tests must not touch the sign-ins of the user.
+#[cfg(test)]
+fn mcp_auth_file_path() -> Result<PathBuf> {
+    Ok(std::env::temp_dir().join(format!("claake-mcp-{}", std::process::id())).join(OAUTH_AUTH_FILE))
+}
+
+#[cfg(not(test))]
 fn mcp_auth_file_path() -> Result<PathBuf> {
     let dirs = directories::ProjectDirs::from("dev", "hyrak", "sinew")
         .ok_or_else(|| anyhow!("unable to resolve local data directory"))?;
@@ -2108,8 +2167,21 @@ fn load_mcp_auth_file() -> Result<StoredMcpAuthFile> {
     read_private_json(&mcp_auth_file_path()?)
 }
 
-fn save_mcp_auth_file(file: &StoredMcpAuthFile) -> Result<()> {
-    write_private_json(&mcp_auth_file_path()?, file)
+fn change_mcp_auth_file(edit: impl FnOnce(&mut StoredMcpAuthFile)) -> Result<()> {
+    change_private_json(&mcp_auth_file_path()?, edit)
+}
+
+/// Reads the file again right before the change, one change at a time: applications renew their sign-in
+/// together, and an old copy saved over the file would lose the renewal of the others.
+fn change_private_json<T: Default + Serialize + serde::de::DeserializeOwned>(
+    path: &Path,
+    edit: impl FnOnce(&mut T),
+) -> Result<()> {
+    static CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = CHANGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut file: T = read_private_json(path)?;
+    edit(&mut file);
+    write_private_json(path, &file)
 }
 
 fn read_private_json<T: Default + serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
@@ -2688,6 +2760,111 @@ mod tests {
         assert!(!read_only(json!({ "readOnlyHint": false })));
         assert!(!read_only(json!({ "destructiveHint": false })));
         assert!(!read_only(Value::Null));
+    }
+
+    #[test]
+    fn sign_ins_renewed_together_are_all_kept() {
+        let path = std::env::temp_dir().join(format!("claake-renewals-{}/auth.json", uuid::Uuid::new_v4()));
+        std::thread::scope(|scope| {
+            for n in 0..24 {
+                let path = &path;
+                scope.spawn(move || {
+                    change_private_json(path, |file: &mut HashMap<String, u32>| {
+                        file.insert(n.to_string(), n);
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        let kept: HashMap<String, u32> = read_private_json(&path).unwrap();
+        assert_eq!(kept.len(), 24);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// An application that only accepts the token "new", and a sign-in server that gives it for "valid".
+    async fn fake_application() -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut request = String::new();
+                    loop {
+                        let mut chunk = vec![0; 8192];
+                        let Ok(read) = socket.read(&mut chunk).await else { return };
+                        request.push_str(&String::from_utf8_lossy(&chunk[..read]));
+                        let Some((head, body)) = request.split_once("\r\n\r\n") else { continue };
+                        let length = head.to_ascii_lowercase().split("content-length: ").nth(1)
+                            .and_then(|rest| rest.lines().next()?.trim().parse().ok()).unwrap_or(0);
+                        if read == 0 || body.len() >= length {
+                            break;
+                        }
+                    }
+                    let (status, body) = if request.starts_with("POST /token") {
+                        if request.contains("refresh_token=valid") {
+                            ("200 OK", json!({ "access_token": "new", "refresh_token": "next" }))
+                        } else {
+                            ("400 Bad Request", json!({ "error": "invalid_grant" }))
+                        }
+                    } else if !request.to_ascii_lowercase().contains("authorization: bearer new") {
+                        ("401 Unauthorized", json!({ "error": "invalid_token" }))
+                    } else {
+                        let tools = json!([{ "name": "search", "inputSchema": { "type": "object" } }]);
+                        let id = if request.contains("tools/list") { 2 } else { 1 };
+                        ("200 OK", json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } }))
+                    };
+                    let body = body.to_string();
+                    let answer = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        address
+    }
+
+    fn signed_in(address: &str, refresh_token: &str) -> McpServerConfig {
+        let config: McpServerConfig = serde_json::from_value(json!({
+            "id": "app-agenda", "name": "Agenda", "url": format!("{address}/mcp"), "auth": { "scopes": [] }
+        }))
+        .unwrap();
+        let entry: StoredMcpAuth = serde_json::from_value(json!({
+            "serverName": "Agenda", "url": format!("{address}/mcp"), "authMode": "oauth",
+            "client_id": "claake", "resource": "",
+            "metadata": {
+                "issuer": address, "authorization_endpoint": format!("{address}/authorize"),
+                "token_endpoint": format!("{address}/token")
+            },
+            // Withdrawn by the application: nothing here says that it is over.
+            "tokens": { "accessToken": "old", "refreshToken": refresh_token }
+        }))
+        .unwrap();
+        let key = mcp_auth_key(&config).unwrap();
+        change_mcp_auth_file(|file| {
+            file.servers.insert(key, entry);
+        })
+        .unwrap();
+        config
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_sign_in_is_renewed_or_shown_as_over() {
+        let address = fake_application().await;
+        let renewed = signed_in(&address, "valid");
+        let settings = McpSettings { servers: vec![renewed.clone()] };
+        let tools = McpToolRegistry::new(settings).refresh_catalog(&[]).await;
+        assert!(tools[0].description.contains("Agenda / search"), "{}", tools[0].description);
+        assert!(mcp_server_oauth_connected(&renewed));
+
+        let address = fake_application().await;
+        let over = signed_in(&address, "refused");
+        let settings = McpSettings { servers: vec![over.clone()] };
+        let tools = McpToolRegistry::new(settings).refresh_catalog(&[]).await;
+        assert!(tools[0].description.contains("Agenda (the user must sign in again)"), "{}", tools[0].description);
+        assert!(!mcp_server_oauth_connected(&over));
     }
 }
 

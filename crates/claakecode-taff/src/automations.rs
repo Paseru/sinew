@@ -87,6 +87,9 @@ pub struct Automation {
     pub last_conversation: Option<String>,
     pub failures_in_a_row: u32,
     pub off_reason: Option<OffReason>,
+    /// A run is going. Still true at launch: the app closed in the middle of it.
+    #[serde(default)]
+    pub running: bool,
 }
 
 impl Automation {
@@ -261,6 +264,7 @@ impl Store {
             last_conversation: None,
             failures_in_a_row: 0,
             off_reason: None,
+            running: false,
         });
         Ok(self.automations.last().expect("just pushed"))
     }
@@ -318,6 +322,7 @@ impl Store {
         let automation = self.find_mut(id)?;
         automation.armed_at_ms = now_ms;
         automation.last_run_ms = Some(now_ms);
+        automation.running = true;
         if self.today.day != day {
             self.today = DayCount { day, runs: 0 };
         }
@@ -335,10 +340,11 @@ impl Store {
         Ok(())
     }
 
-    /// A request made for one day leaves the list once it is done.
-    pub fn finish(&mut self, id: &str, done: bool, conversation: Option<String>) -> Result<()> {
+    /// A request made for one day leaves the list once it is done. Tried before its day, it stays.
+    pub fn finish<Tz: TimeZone>(&mut self, id: &str, done: bool, conversation: Option<String>, tz: &Tz) -> Result<()> {
         let automation = self.find_mut(id)?;
-        if done && automation.is_reminder() {
+        automation.running = false;
+        if done && automation.is_reminder() && next_run(&automation.schedule, automation.armed_at_ms, tz).is_none() {
             self.remove(id);
             return Ok(());
         }
@@ -355,6 +361,26 @@ impl Store {
             automation.off_reason = Some(OffReason::Failures);
         }
         Ok(())
+    }
+
+    /// To call at launch: runs that the closing of the app cut short. This is not counted as a failure. The
+    /// reminders whose time passed are returned and leave the list: the user must hear about them.
+    pub fn cut_short<Tz: TimeZone>(&mut self, tz: &Tz) -> Vec<Automation> {
+        for automation in self.automations.iter_mut().filter(|automation| automation.running) {
+            automation.last_result = Some(RunResult::Failed);
+            automation.last_conversation = None;
+        }
+        let lost = |automation: &Automation| {
+            automation.running
+                && automation.is_reminder()
+                && next_run(&automation.schedule, automation.armed_at_ms, tz).is_none()
+        };
+        let reminders = self.automations.iter().filter(|automation| lost(automation)).cloned().collect();
+        self.automations.retain(|automation| !lost(automation));
+        for automation in &mut self.automations {
+            automation.running = false;
+        }
+        reminders
     }
 }
 
@@ -533,10 +559,45 @@ mod tests {
             );
             store.start(&far.id, then, &Utc)?;
             assert!(store.due(then + 1000, &Utc).is_none());
-            store.finish(&far.id, true, None)
+            store.finish(&far.id, true, None, &Utc)
         })
         .unwrap();
         assert!(Store::load(root).unwrap().automations.is_empty());
+    }
+
+    #[test]
+    fn a_reminder_tried_before_its_day_still_comes() {
+        let (dir, free) = space_root();
+        let once = schedule(Repeat::Once { date: NaiveDate::from_ymd_opt(2027, 6, 3).unwrap() }, 10, 0);
+        let now = utc(2027, 1, 10, 10, 0);
+        let mut store = Store::default();
+        let id = store.add(dir.path(), Draft { schedule: once, ..draft(&free) }, now).unwrap().id.clone();
+        store.start(&id, now + 60_000, &Utc).unwrap();
+        store.finish(&id, true, None, &Utc).unwrap();
+        assert_eq!(store.find(&id).unwrap().next_run(&Utc), Some(utc(2027, 6, 3, 10, 0)));
+    }
+
+    #[test]
+    fn a_run_cut_short_by_a_closed_app_is_not_forgotten() {
+        let (dir, free) = space_root();
+        let once = schedule(Repeat::Once { date: NaiveDate::from_ymd_opt(2027, 6, 3).unwrap() }, 10, 0);
+        let (now, then) = (utc(2027, 6, 1, 10, 0), utc(2027, 6, 3, 10, 0));
+        change(dir.path(), |store| {
+            let daily = store.add(dir.path(), draft(&free), now)?.id.clone();
+            let reminder = store.add(dir.path(), Draft { schedule: once, ..draft(&free) }, now)?.id.clone();
+            store.start(&daily, then, &Utc)?;
+            store.start(&reminder, then, &Utc)
+        })
+        .unwrap();
+
+        // The app starts again: the reminder is given back once, the other one goes on.
+        let mut store = Store::load(dir.path()).unwrap();
+        let lost = store.cut_short(&Utc);
+        assert!(lost.len() == 1 && lost[0].is_reminder());
+        assert!(store.cut_short(&Utc).is_empty());
+        let [daily] = &store.automations[..] else { panic!("only the daily one stays") };
+        assert_eq!((daily.last_result, daily.failures_in_a_row, daily.running), (Some(RunResult::Failed), 0, false));
+        assert!(daily.next_run(&Utc).is_some());
     }
 
     #[test]
@@ -615,12 +676,12 @@ mod tests {
     fn three_failures_in_a_row_turn_it_off_with_a_reason() {
         let (_dir, mut store, ids) = store_with(1, 0);
         let id = &ids[0];
-        store.finish(id, false, None).unwrap();
-        store.finish(id, false, None).unwrap();
-        store.finish(id, true, Some("c1".into())).unwrap();
+        store.finish(id, false, None, &Utc).unwrap();
+        store.finish(id, false, None, &Utc).unwrap();
+        store.finish(id, true, Some("c1".into()), &Utc).unwrap();
         assert_eq!(store.find(id).unwrap().failures_in_a_row, 0);
         for _ in 0..MAX_FAILURES {
-            store.finish(id, false, None).unwrap();
+            store.finish(id, false, None, &Utc).unwrap();
         }
         let off = store.find(id).unwrap();
         assert!(!off.enabled);

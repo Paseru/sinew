@@ -3,18 +3,18 @@ use crate::*;
 use claakecode_taff::memory::{self, ProjectMemory, SaveOutcome};
 
 #[tauri::command]
-pub(crate) async fn taff_project_memory(project_id: String) -> std::result::Result<ProjectMemory, String> {
-    memory::read_project(&root()?, &project_id).map_err(error_to_string)
+pub(crate) async fn taff_space_memory(space_path: PathBuf) -> std::result::Result<ProjectMemory, String> {
+    memory::read_space(&root()?, &space_path).map_err(error_to_string)
 }
 
 #[tauri::command]
-pub(crate) async fn taff_save_project_memory(
-    project_id: String,
+pub(crate) async fn taff_save_space_memory(
+    space_path: PathBuf,
     goal: String,
     items: Vec<String>,
     version: String,
 ) -> std::result::Result<SaveOutcome, String> {
-    memory::save_project(&root()?, &project_id, &goal, &items, &version).map_err(error_to_string)
+    memory::save_space(&root()?, &space_path, &goal, &items, &version).map_err(error_to_string)
 }
 
 #[tauri::command]

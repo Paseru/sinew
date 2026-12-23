@@ -10,6 +10,8 @@ import { findEntry, modelEntries, thinkingOf, type ModelEntry, type Remote } fro
 import { BackButton, ConnectionBanner, NavBar, NavButton, Spinner, conversationTitle, duration } from "../ui/common";
 import { Icon, type IconName } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { CHAT_TEXT } from "../../../../src/taff/chat/text";
+import { troubleOf } from "../../../../src/taff/chat/trouble";
 
 const MODES: { value: AgentMode; label: string; icon: IconName; hint: string }[] = [
   { value: "act", label: "Agir", icon: "bolt", hint: "L'agent modifie le code et lance des commandes." },
@@ -410,7 +412,7 @@ export function ChatScreen({ remote, onBack, simple }: { remote: Remote; onBack(
                     <ToolRow block={item} />
                   </div>
                 ))}
-              {item.kind === "notice" && <Notice block={item} />}
+              {item.kind === "notice" && <Notice block={simple && item.tone === "error" ? { ...item, text: CHAT_TEXT.fr.troubles[troubleOf(item.text)] } : item} />}
             </Fragment>
           ),
         )}

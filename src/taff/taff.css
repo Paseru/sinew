@@ -71,6 +71,9 @@ html[data-theme="light"] .taff {
 .taff-project [role="tablist"] { display: flex; gap: 20px; flex: none; }
 .taff-project [role="tab"] { padding: 6px 0 12px; border-bottom: 2px solid transparent; color: var(--text-2); font-size: 14px; }
 .taff-project [role="tab"][aria-selected="true"] { border-color: var(--accent); color: var(--text-0); }
+.taff-trouble { display: grid; justify-items: start; gap: 12px; margin: 8px 0; padding: 14px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--text-0); font-size: 15px; line-height: 1.5; }
+.taff-trouble p { margin: 0; }
+
 .taff-failed { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; }
 
 .taff-welcome { display: grid; justify-items: center; gap: 10px; margin: auto; text-align: center; }

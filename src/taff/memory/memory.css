@@ -18,3 +18,6 @@
 .memory__group ul { margin: 0; padding: 0; list-style: none; }
 .memory__group li { padding: 6px 0; color: var(--text-2); font-size: 14px; line-height: 1.5; }
 .memory__group + .memory__hint { margin-top: 18px; }
+
+.memory-kept { margin: 10px 0 0; color: var(--text-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.memory-kept button { padding: 0; border: 0; background: none; color: var(--accent-hi); font: inherit; text-decoration: underline; cursor: pointer; }

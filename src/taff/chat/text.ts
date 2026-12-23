@@ -14,6 +14,16 @@ export const CHAT_TEXT = {
       papers: "Je cherche dans les articles…",
       source: "Je lis une source…",
     },
+    troubles: {
+      account: "Claaky ne peut pas utiliser ton abonnement : la connexion manque, ou elle a expiré. Reconnecte-toi dans les réglages.",
+      limit: "Tu as atteint la limite de ton abonnement pour l'instant. Réessaie un peu plus tard.",
+      long: "Cette conversation est devenue trop longue. Commence une nouvelle conversation : ce que Claaky a retenu est gardé.",
+      unfinished: "Claaky a beaucoup travaillé sans finir. Écris « continue » pour qu'il reprenne.",
+      busy: "Le service est très demandé en ce moment. Réessaie dans quelques minutes.",
+      connection: "La connexion s'est coupée. Vérifie ton accès à Internet, puis réessaie.",
+      other: "Claaky n'a pas pu finir. Réessaie. Si cela continue, commence une nouvelle conversation.",
+    },
+    openSettings: "Ouvrir les réglages",
   },
   en: {
     title: "What are we working on?",
@@ -30,6 +40,16 @@ export const CHAT_TEXT = {
       papers: "Searching the papers…",
       source: "Reading a source…",
     },
+    troubles: {
+      account: "Claaky cannot use your subscription: the connection is missing or has expired. Sign in again in the settings.",
+      limit: "You have reached the limit of your subscription for now. Try again a little later.",
+      long: "This conversation has become too long. Start a new one: what Claaky remembers is kept.",
+      unfinished: "Claaky worked for a long time without finishing. Write \"continue\" to let it go on.",
+      busy: "The service is very busy right now. Try again in a few minutes.",
+      connection: "The connection was lost. Check your internet access, then try again.",
+      other: "Claaky could not finish. Try again. If it goes on, start a new conversation.",
+    },
+    openSettings: "Open the settings",
   },
 };
 

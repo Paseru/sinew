@@ -78,3 +78,16 @@ test('Research: the sources really read, and a weekly watch in one click', async
   await page.locator('[aria-label="Retirer de la liste : Prompt caching"]').click();
   await page.waitForFunction("document.querySelectorAll('.taff-sources li').length === 1");
 });
+
+test('Research: an answer shows the citations that nobody opened', async ({ app, screen, browser }) => {
+  const page = await openTaff(app, { mode: 'research', projects: PROJECTS }, MOCK);
+  await screen.getByText('Agents', { exact: true }).first().tap();
+  const composer = browser.locator('.taff textarea').first();
+  await composer.fill('Compare arXiv:2310.08560 et arXiv:2401.00001');
+  await composer.press('Enter');
+  await expect.poll(async () => ((await calls(page, 'send_message')) as any).length).toBe(1);
+  await page.evaluate('window.__taff.finish()');
+  await expect(browser.locator('.taff-unread')).toHaveText('Cité sans avoir été ouvert, à vérifier : arXiv:2401.00001');
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: '.e2e/shots/research-unread-light.png' });
+});
